@@ -5,10 +5,11 @@ ci_build(){
     cmake -S "$CI_ROOT" -B "$CI_BUILD" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=ON \
         -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DATAROOTDIR=share \
-        -Dlibobs_DIR="$CI_SDK/lib/cmake/libobs"
+        -Dlibobs_DIR="$CI_SDK/lib/cmake/libobs" -DSTARTER_TEST_SDK_PREFIX="$CI_SDK"
     cmake --build "$CI_BUILD" --parallel 2
 }
 ci_test(){
+    export MESA_SHADER_CACHE_DISABLE=true
     python3 "$CI_ROOT/tests/test_init.py"
     OBS_TEMPLATE_LIBOBS_DIR="$CI_SDK/lib/cmake/libobs" python3 "$CI_ROOT/tests/test_source_package.py"
     OBS_TEMPLATE_LIBOBS_DIR="$CI_SDK/lib/cmake/libobs" python3 "$CI_ROOT/tests/test_feature_matrix.py"
@@ -27,5 +28,5 @@ ci_stage(){
     # Check staged content against source resources and execute the actual packaged module.
     diff -r "$CI_ROOT/data" "$base/data"
     cmp "$CI_ROOT/LICENSE" "$base/LICENSE"
-    xvfb-run -a "$CI_BUILD/template-module-test" "$bin/$MODULE.so" "$base/data"
+    (cd "$CI_SDK" && xvfb-run -a "$CI_BUILD/template-module-test" "$bin/$MODULE.so" "$base/data")
 }

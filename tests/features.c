@@ -1,6 +1,9 @@
 #include <obs.h>
 #include <graphics/vec4.h>
 #include <util/platform.h>
+#include <util/bmem.h>
+#include <stdlib.h>
+#include <util/threading.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -122,8 +125,9 @@ static bool test_audio_gain(void)
 }
 #endif
 
-#ifdef STARTER_SOLID_SOURCE
-static bool check_pixels(obs_source_t *source, uint32_t width, uint32_t height, const uint8_t expected[4])
+#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM)
+static bool check_pixels_with_tolerance(obs_source_t *source, uint32_t width, uint32_t height,
+					const uint8_t expected[4], int tolerance)
 {
 	bool ok = false;
 	obs_enter_graphics();
@@ -151,7 +155,10 @@ static bool check_pixels(obs_source_t *source, uint32_t width, uint32_t height, 
 			ok = stride >= width * 4;
 			for (uint32_t y = 0; ok && y < height; ++y)
 				for (uint32_t x = 0; ok && x < width; ++x)
-					ok = memcmp(bytes + y * stride + x * 4, expected, 4) == 0;
+					for (unsigned c = 0; ok && c < 4; ++c) {
+						const int diff = (int)bytes[y * stride + x * 4 + c] - (int)expected[c];
+						ok = diff >= -tolerance && diff <= tolerance;
+					}
 			if (!ok)
 				fprintf(stderr, "Unexpected pixel RGBA %u %u %u %u\n", bytes[0], bytes[1], bytes[2], bytes[3]);
 			gs_stagesurface_unmap(stage);
@@ -165,6 +172,13 @@ static bool check_pixels(obs_source_t *source, uint32_t width, uint32_t height, 
 	return ok;
 }
 
+static bool check_pixels(obs_source_t *source, uint32_t width, uint32_t height, const uint8_t expected[4])
+{
+	return check_pixels_with_tolerance(source, width, height, expected, 0);
+}
+#endif
+
+#ifdef STARTER_SOLID_SOURCE
 static bool test_solid_source(void)
 {
 	obs_data_t *settings = obs_data_create();
@@ -199,8 +213,114 @@ static bool test_solid_source(void)
 }
 #endif
 
-int test_starter_features(void)
+#ifdef STARTER_VIDEO_DIM
+static const char *fixture_name(void *unused)
 {
+	(void)unused;
+	return "Fixture red source";
+}
+static void *fixture_create(obs_data_t *settings, obs_source_t *source)
+{
+	(void)settings;
+	return source;
+}
+static void fixture_destroy(void *data)
+{
+	(void)data;
+}
+static uint32_t fixture_size(void *data)
+{
+	(void)data;
+	return 16;
+}
+static void fixture_render(void *data, gs_effect_t *unused)
+{
+	(void)data;
+	(void)unused;
+	gs_effect_t *effect = obs_get_base_effect(OBS_EFFECT_SOLID);
+	struct vec4 color;
+	vec4_set(&color, 1.0f, 0.0f, 0.0f, 1.0f);
+	gs_effect_set_vec4(gs_effect_get_param_by_name(effect, "color"), &color);
+	while (gs_effect_loop(effect, "Solid"))
+		gs_draw_sprite(NULL, 0, 16, 16);
+}
+static void updated(void *param, calldata_t *calldata)
+{
+	(void)calldata;
+	os_event_signal(param);
+}
+static bool update_dim(obs_source_t *filter, obs_data_t *settings, double value)
+{
+	os_event_t *event = NULL;
+	if (os_event_init(&event, OS_EVENT_TYPE_AUTO) != 0)
+		return false;
+	signal_handler_t *signals = obs_source_get_signal_handler(filter);
+	signal_handler_connect(signals, "update", updated, event);
+	obs_data_set_double(settings, "multiplier", value);
+	obs_source_update(filter, settings);
+	bool ok = os_event_timedwait(event, 2000) == 0;
+	signal_handler_disconnect(signals, "update", updated, event);
+	os_event_destroy(event);
+	return ok;
+}
+static bool test_video_dim(bool missing_effect)
+{
+	const struct obs_source_info info = {
+		.id = "starter-test-red-input", .type = OBS_SOURCE_TYPE_INPUT,
+		.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW | OBS_SOURCE_SRGB,
+		.get_name = fixture_name, .create = fixture_create, .destroy = fixture_destroy,
+		.get_width = fixture_size, .get_height = fixture_size, .video_render = fixture_render,
+	};
+	obs_register_source(&info);
+	obs_source_t *source = obs_source_create_private(info.id, "Test dim input", NULL);
+	obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".video-dim", "Test dim", NULL);
+	obs_data_t *settings = obs_data_create();
+	const uint8_t red[4] = {255, 0, 0, 255}, black[4] = {0, 0, 0, 255};
+	const uint8_t half_red[4] = {188, 0, 0, 255};
+	bool ok = source && filter && obs_source_get_type(filter) == OBS_SOURCE_TYPE_FILTER;
+	if (ok) {
+		ok = check_pixels(source, 16, 16, red);
+		obs_source_filter_add(source, filter);
+		ok = check_pixels(source, 16, 16, red) && ok;
+		ok = update_dim(filter, settings, 0.5) && ok;
+		// Linear 0.5 encoded as sRGB is 187.5/255; allow one code value for GPU rounding.
+		ok = check_pixels_with_tolerance(source, 16, 16, missing_effect ? red : half_red, 1) && ok;
+		ok = update_dim(filter, settings, 0.0) && ok;
+		ok = check_pixels(source, 16, 16, missing_effect ? red : black) && ok;
+		obs_source_set_enabled(filter, false);
+		ok = check_pixels(source, 16, 16, red) && ok;
+		obs_source_set_enabled(filter, true);
+		ok = update_dim(filter, settings, 2.0) && ok;
+		ok = check_pixels(source, 16, 16, red) && ok;
+		obs_source_filter_remove(source, filter);
+		ok = check_pixels(source, 16, 16, red) && ok;
+	}
+	obs_data_release(settings);
+	obs_source_release(filter);
+	obs_source_release(source);
+	fprintf(stderr, "Starter video dim: %s (%s)\n", ok ? "PASS" : "FAIL",
+		missing_effect ? "missing effect passthrough" : "real attached filter, settings, linear midpoint/black/red pixels, bypass and detach");
+	return ok;
+}
+#endif
+
+int test_starter_features(bool missing_effect)
+{
+#ifdef STARTER_TEST_LIBOBS_DATA
+	// Ensure the exact selected SDK supplies the effects, not the system OBS.
+	char *asset = obs_find_data_file("default.effect");
+	char *actual = asset ? realpath(asset, NULL) : NULL;
+	char *expected = realpath(STARTER_TEST_LIBOBS_DATA, NULL);
+	bool matched = actual && expected && strcmp(actual, expected) == 0;
+	if (!matched)
+		fprintf(stderr, "Wrong SDK graphics asset: %s (expected %s)\n",
+			actual ? actual : "(missing)", STARTER_TEST_LIBOBS_DATA);
+	free(actual);
+	free(expected);
+	bfree(asset);
+	if (!matched)
+		return 6;
+#endif
 	struct obs_video_info video = {
 		.graphics_module = "libobs-opengl.so",
 		.fps_num = 30, .fps_den = 1, .base_width = 64, .base_height = 64,
@@ -215,6 +335,11 @@ int test_starter_features(void)
 #endif
 #ifdef STARTER_SOLID_SOURCE
 	ok = test_solid_source() && ok;
+#endif
+#ifdef STARTER_VIDEO_DIM
+	ok = test_video_dim(missing_effect) && ok;
+#else
+	(void)missing_effect;
 #endif
 	return ok ? 0 : 6;
 }

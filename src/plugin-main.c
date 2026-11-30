@@ -29,8 +29,15 @@ void starter_register_audio_gain(void);
 void starter_register_solid_source(void);
 #endif
 
+#ifdef STARTER_VIDEO_DIM
+void starter_register_video_dim(void);
+#endif
+
 bool obs_module_load(void)
 {
+#ifdef STARTER_VIDEO_DIM
+	starter_register_video_dim();
+#endif
 #ifdef STARTER_AUDIO_GAIN
 	starter_register_audio_gain();
 #endif

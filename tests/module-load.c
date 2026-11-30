@@ -24,13 +24,28 @@ static int solid_registered(void)
 }
 #endif
 
+#ifndef STARTER_VIDEO_DIM
+static int dim_registered(void)
+{
+	const char *id;
+	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
+		if (strcmp(id, STARTER_MODULE_ID ".video-dim") == 0)
+			return 1;
+	return 0;
+}
+#endif
+
 #ifdef STARTER_HAS_FEATURES
-int test_starter_features(void);
+int test_starter_features(bool missing_effect);
 #endif
 
 int main(int argc, char **argv)
 {
-	if (argc != 3)
+	bool missing_effect = false;
+#ifdef STARTER_VIDEO_DIM
+	missing_effect = argc == 4 && strcmp(argv[3], "--missing-video-dim-effect") == 0;
+#endif
+	if (argc != 3 && !missing_effect)
 		return 1;
 	if (!obs_startup("en-US", NULL, NULL))
 		return 2;
@@ -69,8 +84,15 @@ int main(int argc, char **argv)
 		return 6;
 	}
 #endif
+#ifndef STARTER_VIDEO_DIM
+	if (dim_registered()) {
+		fprintf(stderr, "Unselected dim filter registered\n");
+		obs_shutdown();
+		return 6;
+	}
+#endif
 #ifdef STARTER_HAS_FEATURES
-	int features_result = test_starter_features();
+	int features_result = test_starter_features(missing_effect);
 	obs_shutdown();
 	return features_result;
 #else

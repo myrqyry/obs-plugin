@@ -18,7 +18,7 @@ ROOT_DIRS = {".github", "build-aux", "cmake", "data", "src", "tests", "scripts"}
 PORTABLE_SKILLS = ("obs-module-lifecycle", "obs-gpu-filter", "obs-realtime-worker",
                    "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification")
 ROOT_FILES.update({"skills/README.md", *(f"skills/{name}/SKILL.md" for name in PORTABLE_SKILLS)})
-FEATURES = ("audio-gain", "solid-source")
+FEATURES = ("audio-gain", "solid-source", "video-dim")
 RESERVED = {"all", "clean", "help", "install", "test", "package",
             "package_source", "edit_cache", "rebuild_cache", "plugin-support",
             "template-logging-test", "template-module-test"}

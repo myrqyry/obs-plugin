@@ -141,13 +141,14 @@ Pass repeatable `--feature` arguments to `scripts/init-plugin.py`, for example:
 python3 scripts/init-plugin.py ../example-plugin --name example-plugin \
   --display-name "Example Plugin" --author "Developer" \
   --email dev@example.com --website https://example.com \
-  --bundle-id org.example.plugin --feature audio-gain --feature solid-source
+  --bundle-id org.example.plugin --feature audio-gain --feature solid-source --feature video-dim
 ```
 
 | Feature | Registered type | Behavior |
 | --- | --- | --- |
 | `audio-gain` | Audio filter, `<module>.audio-gain` | Planar float gain, default unity, -60 to +24 dB, block-level control publication (not a limiter or smoothed automation) |
 | `solid-source` | Video input, `<module>.solid-source` | Opaque configurable color, dimensions 1–4096, coherent settings, OBS solid effect |
+| `video-dim` | Video filter, `<module>.video-dim` | SDR RGB multiplier 0–1, native effect, alpha retained, unity and missing-effect passthrough; HDR bypass policy |
 
 Omit `--feature` for the original minimal module. All combinations use
 libobs only; neither Qt nor a model runtime is added. The manifest is
@@ -161,6 +162,11 @@ without a deliberate scene migration.
 `python3 tests/test_feature_matrix.py` exercises every combination in an
 isolated Linux build/install directory using the actual libobs audio
 filter chain and OpenGL pixel readback. The shared Linux caller runs it
-against its selected SDK. This is not evidence of Windows/macOS runtime
+against its selected SDK. For a relocated Linux SDK, set
+`OBS_TEMPLATE_LIBOBS_DIR` to its CMake libobs package and set the matching
+loader library paths; direct native tests can set `STARTER_TEST_SDK_PREFIX`
+to the SDK root at configure time and run the staged probe from that root.
+The harness verifies actual SDK graphics data rather than system effects.
+This is not evidence of Windows/macOS runtime
 or hardware rendering qualification. Use the feature-specific skills and
 add tests for any behavior introduced by a derived project.

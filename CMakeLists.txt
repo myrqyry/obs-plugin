@@ -75,6 +75,17 @@ if(ENABLE_TESTS)
     endif()
     add_test(NAME module-load COMMAND template-module-test
       "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>" "${CMAKE_CURRENT_SOURCE_DIR}/data")
+    # Relocated SDKs can have baked-in data paths from the machine that
+    # built them. OBS also searches the process cwd for share/obs/libobs.
+    set(STARTER_TEST_SDK_PREFIX "" CACHE PATH "Exact SDK prefix for native feature test assets")
+    if(STARTER_FEATURES AND STARTER_TEST_SDK_PREFIX)
+      if(NOT EXISTS "${STARTER_TEST_SDK_PREFIX}/share/obs/libobs/default.effect")
+        message(FATAL_ERROR "Selected test SDK does not contain libobs graphics assets")
+      endif()
+      set_tests_properties(module-load PROPERTIES WORKING_DIRECTORY "${STARTER_TEST_SDK_PREFIX}")
+      target_compile_definitions(template-module-test PRIVATE
+        STARTER_TEST_LIBOBS_DATA="${STARTER_TEST_SDK_PREFIX}/share/obs/libobs/default.effect")
+    endif()
   endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_definitions(template-logging-test PRIVATE TEST_WRAP_MALLOC)

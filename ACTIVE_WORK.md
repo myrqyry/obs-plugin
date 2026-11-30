@@ -104,3 +104,37 @@ SHA-256 b3775615904e991fb64f1679c15f095f43c797f00c7e3a1bd07885b2511c3d6e.
 No live OBS changes, hosted dispatch or Windows/macOS qualification.
 Next feature candidates: deterministic video filter and optional native
 dock; expand feature manifest, real behavioral probes and staging together.
+
+## Native SDR dim filter and relocated SDK test qualification
+
+Added independently selectable video-dim (0..1 linear SDR RGB multiplier,
+module-relative effect, preserved alpha, unity and missing-effect passthrough,
+HDR bypass policy). Graphics resources owned by the filter; effect compile
+and parameter validation in the graphics context, bounded atomic setting
+publication, color-space-aware begin/end. Native tests render opaque known
+red through an actual attached filter: default/full red, half linear encoded
+as 187/188 sRGB (one code-value rounding tolerance), black, disabled,
+settings clamp, detach, plus staged missing-effect fallback. Initial shader
+compile failed because GLSL reserves input/output; corrected the identifiers.
+Transparent and HDR pixel behavior, hardware and non-Linux backends have
+not been qualified.
+
+Feature matrix now covers all eight subsets and verifies exact compiled
+sources, absent registration, three CTests and actual installed module
+behavior. The OBS 33 SDK was relocatable but baked-in libobs graphics
+data lookup failed in the original test cwd. Test configuration now
+selects the exact SDK prefix as the working directory and verifies the
+resolved default.effect, including staged test execution. Mesa disk
+cache disabled only in isolated tests after an observed cleanup race.
+Full eight-subset matrix passed actual OBS 33.0.3 with local FFmpeg 8.1.3
+loader paths; full pinned shared caller passed OBS 32.2.0, five generator
+tests, source privacy, invalid feature manifests, all eight configurations,
+three base CTests, staged load and archive inspection. Logs:
+  /tmp/obs-starter-dim33-qualified.kAjLrC/matrix.log
+  /tmp/obs-starter-dim32-qualified.21355t/qualification.log
+32.2.0 minimal package SHA-256
+1034226d7f2e7e4441c1b1bb416b0eff44cad7f8e7d0f10c892b232c37e5b31d.
+OBS 33 feature matrix was not a full hosted or shared caller qualification.
+No live OBS installation, push or hosted run. Next: native optional
+Qt/frontend archetype and actual isolated desktop visibility tests;
+remaining shared CI/installer and full metadata schema work still open.

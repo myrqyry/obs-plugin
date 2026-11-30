@@ -1,0 +1,36 @@
+// Multiply premultiplied RGB in the OBS filter's render space, retaining alpha.
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float multiplier;
+
+sampler_state linear_clamp {
+    Filter = Linear;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
+
+struct Vertex {
+    float4 pos : POSITION;
+    float2 uv : TEXCOORD0;
+};
+
+Vertex vertex_main(Vertex vert_in)
+{
+    Vertex vert_out;
+    vert_out.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
+    vert_out.uv = vert_in.uv;
+    return vert_out;
+}
+
+float4 pixel_main(Vertex vert_in) : TARGET
+{
+    float4 pixel = image.Sample(linear_clamp, vert_in.uv);
+    return float4(pixel.rgb * multiplier, pixel.a);
+}
+
+technique Draw {
+    pass {
+        vertex_shader = vertex_main(vert_in);
+        pixel_shader = pixel_main(vert_in);
+    }
+}
