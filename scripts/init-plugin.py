@@ -18,6 +18,7 @@ ROOT_DIRS = {".github", "build-aux", "cmake", "data", "src", "tests", "scripts"}
 PORTABLE_SKILLS = ("obs-module-lifecycle", "obs-gpu-filter", "obs-realtime-worker",
                    "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification")
 ROOT_FILES.update({"skills/README.md", *(f"skills/{name}/SKILL.md" for name in PORTABLE_SKILLS)})
+FEATURES = ("audio-gain", "solid-source")
 RESERVED = {"all", "clean", "help", "install", "test", "package",
             "package_source", "edit_cache", "rebuild_cache", "plugin-support",
             "template-logging-test", "template-module-test"}
@@ -41,11 +42,14 @@ def generate(args):
         raise ValueError("Website must be an HTTP(S) URL")
     if not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", args.bundle_id):
         raise ValueError("Invalid reverse-DNS bundle identifier")
+    if len(set(args.feature)) != len(args.feature):
+        raise ValueError("Duplicate starter feature")
     dest = args.destination.resolve()
     if dest == ROOT or ROOT in dest.parents or dest.exists():
         raise ValueError("Choose a new directory outside this template")
     spec = json.loads((ROOT / "buildspec.json").read_text())
     previous = spec["name"]
+    spec["starter"] = {"schemaVersion": 1, "features": sorted(args.feature)}
     spec.update(name=args.name, displayName=args.display_name, author=args.author,
                 email=args.email, website=args.website)
     spec["platformConfig"]["macos"]["bundleId"] = args.bundle_id
@@ -89,8 +93,11 @@ def generate(args):
     index.write_text(re.sub(r"<!-- starter-only:begin -->.*?<!-- starter-only:end -->\n?",
                             "", index_text, flags=re.DOTALL).rstrip() + "\n")
     (dest / "buildspec.json").write_text(json.dumps(spec, indent=4, ensure_ascii=False) + "\n")
-    (dest / "data/locale/en-US.ini").write_text(
-        f'Plugin.Name="{args.display_name}"\nPlugin.Description="{args.description}"\n')
+    locale = dest / "data/locale/en-US.ini"
+    labels = [line for line in locale.read_text().splitlines()
+              if not line.startswith(("Plugin.Name=", "Plugin.Description="))]
+    locale.write_text(f'Plugin.Name="{args.display_name}"\nPlugin.Description="{args.description}"\n'
+                      + "\n".join(labels) + "\n")
     (dest / ".github/workflows/shared-ci.yml").write_text(
         text.replace(marker, f"      module: {args.name}\n"))
     (dest / "README.md").write_text(
@@ -101,6 +108,9 @@ def generate(args):
         "`cmake --build --preset ubuntu-x86_64`; "
         "`xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure`.\n"
         "Run Shared OBS starter qualification manually for Linux test artifacts.\n"
+        f"Selected starter features: {', '.join(sorted(args.feature)) or 'none'}.\n"
+        "Feature manifest: buildspec.json (starter.schemaVersion and starter.features). "
+        "Keep registered source IDs stable after publishing.\n"
         "Engineering guidance: [native OBS guide](docs/ENGINEERING_GUIDE.md).\n"
         "License: see LICENSE.\n")
     (dest / "AGENTS.md").write_text(
@@ -124,6 +134,8 @@ def main():
     for field in ("name", "display-name", "author", "email", "website", "bundle-id"):
         parser.add_argument("--" + field, required=True)
     parser.add_argument("--description", default="Native OBS plugin")
+    parser.add_argument("--feature", choices=FEATURES, action="append", default=[],
+                        help="Repeat to compose optional native features")
     args = parser.parse_args()
     try:
         generate(args)

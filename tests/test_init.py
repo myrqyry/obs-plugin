@@ -51,6 +51,26 @@ class InitPluginTests(unittest.TestCase):
             self.assertEqual((dest / "build-aux/run-clang-format").read_bytes(),
                              (ROOT / "build-aux/.run-format.zsh").read_bytes())
 
+    def test_features_compose_with_canonical_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "created"
+            result = self.invoke(dest, "test-starter", "--feature", "solid-source",
+                                 "--feature", "audio-gain")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            spec = json.loads((dest / "buildspec.json").read_text())
+            self.assertEqual(spec["starter"], {"schemaVersion": 1,
+                             "features": ["audio-gain", "solid-source"]})
+            self.assertIn("AudioGain.Name", (dest / "data/locale/en-US.ini").read_text())
+            self.assertIn("SolidSource.Name", (dest / "data/locale/en-US.ini").read_text())
+
+    def test_rejects_unknown_and_duplicate_features(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for features in (("nonexistent",), ("audio-gain", "audio-gain")):
+                dest = Path(tmp) / "created"
+                args = [arg for feature in features for arg in ("--feature", feature)]
+                self.assertNotEqual(self.invoke(dest, "safe", *args).returncode, 0)
+                self.assertFalse(dest.exists())
+
     def test_rejects_unsafe_name_and_preserves_existing_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "created"

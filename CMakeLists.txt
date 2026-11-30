@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.28...3.30)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/bootstrap.cmake" NO_POLICY_SCOPE)
 
 project(${_name} VERSION ${_version})
+include(starter-features)
 
 option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" OFF)
 option(ENABLE_QT "Use Qt functionality" OFF)
@@ -43,6 +44,15 @@ endif()
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c)
 
+# Unselected features have no compiled code or linked dependencies.
+foreach(_feature IN LISTS STARTER_FEATURES)
+  string(REPLACE "-" "_" _define "${_feature}")
+  string(TOUPPER "${_define}" _define)
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE "src/features/${_feature}.cpp")
+  target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE "STARTER_${_define}")
+endforeach()
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE STARTER_MODULE_ID="${_name}")
+
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
 
 if(ENABLE_TESTS)
@@ -53,6 +63,16 @@ if(ENABLE_TESTS)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(template-module-test tests/module-load.c)
     target_link_libraries(template-module-test PRIVATE OBS::libobs)
+    target_compile_definitions(template-module-test PRIVATE STARTER_MODULE_ID="${_name}")
+    if(STARTER_FEATURES)
+      target_sources(template-module-test PRIVATE tests/features.c)
+      target_compile_definitions(template-module-test PRIVATE STARTER_HAS_FEATURES)
+      foreach(_feature IN LISTS STARTER_FEATURES)
+        string(REPLACE "-" "_" _define "${_feature}")
+        string(TOUPPER "${_define}" _define)
+        target_compile_definitions(template-module-test PRIVATE "STARTER_${_define}")
+      endforeach()
+    endif()
     add_test(NAME module-load COMMAND template-module-test
       "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>" "${CMAKE_CURRENT_SOURCE_DIR}/data")
   endif()

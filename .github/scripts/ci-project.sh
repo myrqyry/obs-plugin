@@ -11,6 +11,7 @@ ci_build(){
 ci_test(){
     python3 "$CI_ROOT/tests/test_init.py"
     OBS_TEMPLATE_LIBOBS_DIR="$CI_SDK/lib/cmake/libobs" python3 "$CI_ROOT/tests/test_source_package.py"
+    OBS_TEMPLATE_LIBOBS_DIR="$CI_SDK/lib/cmake/libobs" python3 "$CI_ROOT/tests/test_feature_matrix.py"
     verify_ctest
 }
 ci_stage(){

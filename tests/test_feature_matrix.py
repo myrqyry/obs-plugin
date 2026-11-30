@@ -1,0 +1,90 @@
+"""Linux real-SDK generation, registration, callback and staged-module checks."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(*args, env=None):
+    result = subprocess.run(args, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, timeout=120)
+    if result.returncode:
+        raise AssertionError(f"{args} failed ({result.returncode}):\n{result.stdout}")
+    return result.stdout
+
+
+def generate(dest, module, features):
+    run(sys.executable, str(ROOT / "scripts/init-plugin.py"), str(dest),
+        "--name", module, "--display-name", "Feature Matrix Probe",
+        "--author", "Developer", "--email", "dev@example.com",
+        "--website", "https://example.com", "--bundle-id", "org.example.featureprobe",
+        *(arg for feature in features for arg in ("--feature", feature)))
+
+
+def configure(src, build):
+    args = ["cmake", "-S", str(src), "-B", str(build), "-G", "Ninja",
+            "-DENABLE_TESTS=ON", "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_INSTALL_LIBDIR=lib", "-DCMAKE_INSTALL_DATAROOTDIR=share"]
+    if os.environ.get("OBS_TEMPLATE_LIBOBS_DIR"):
+        args.append("-Dlibobs_DIR=" + os.environ["OBS_TEMPLATE_LIBOBS_DIR"])
+    return args
+
+
+class FeatureMatrix(unittest.TestCase):
+    def test_composable_native_features(self):
+        for features in ((), ("audio-gain",), ("solid-source",), ("audio-gain", "solid-source")):
+            with self.subTest(features=features), tempfile.TemporaryDirectory(prefix="obs-starter-features-") as tmp:
+                work = Path(tmp)
+                src, build, installed = work / "src", work / "build", work / "installed"
+                module = "starter-feature-probe"
+                generate(src, module, features)
+                run(*configure(src, build))
+                run("cmake", "--build", str(build), "--parallel", "2")
+                commands = json.loads((build / "compile_commands.json").read_text())
+                compiled = {Path(entry["file"]).stem for entry in commands
+                            if Path(entry["file"]).parent.name == "features"}
+                self.assertEqual(compiled, set(features))
+                env = {**os.environ, "HOME": str(work), "XDG_CONFIG_HOME": str(work / "config"),
+                       "XDG_DATA_HOME": str(work / "data"), "XDG_CACHE_HOME": str(work / "cache"),
+                       "LIBGL_ALWAYS_SOFTWARE": "1"}
+                output = run("xvfb-run", "-a", "ctest", "--test-dir", str(build),
+                             "--output-on-failure", "--no-tests=error", "-V", env=env)
+                self.assertIn("100% tests passed", output)
+                run("cmake", "--install", str(build), "--prefix", str(installed))
+                output = run("xvfb-run", "-a", str(build / "template-module-test"),
+                             str(installed / "lib/obs-plugins" / f"{module}.so"),
+                             str(installed / "share/obs/obs-plugins" / module), env=env)
+                for feature, marker in (("audio-gain", "Starter gain: PASS"),
+                                        ("solid-source", "Starter solid source: PASS")):
+                    self.assertEqual(marker in output, feature in features)
+                print(f"Qualified installed configuration: {features or ('minimal',)}", flush=True)
+
+    def test_cmake_rejects_invalid_feature_manifests(self):
+        invalid = ({"schemaVersion": 2, "features": []},
+                   {"schemaVersion": 1, "features": "audio-gain"},
+                   {"schemaVersion": 1, "features": ["audio-gain", "audio-gain"]},
+                   {"schemaVersion": 1, "features": ["unknown"]},
+                   {"schemaVersion": 1, "features": [True]})
+        with tempfile.TemporaryDirectory(prefix="obs-starter-invalid-") as tmp:
+            work = Path(tmp)
+            src = work / "src"
+            generate(src, "starter-invalid", ())
+            manifest = src / "buildspec.json"
+            spec = json.loads(manifest.read_text())
+            for i, starter in enumerate(invalid):
+                with self.subTest(starter=starter):
+                    spec["starter"] = starter
+                    manifest.write_text(json.dumps(spec))
+                    result = subprocess.run(configure(src, work / f"build-{i}"),
+                                            capture_output=True, text=True, timeout=120)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertRegex(result.stderr, r"starter schemaVersion|starter.features|starter feature")
+
+
+if __name__ == "__main__":
+    unittest.main()

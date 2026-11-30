@@ -72,3 +72,35 @@ reader lease lifetime, teardown cancellation predicate, startup vs
 post-progress clock stall, and measurement boundaries. Documented the
 shared sanitizer runner from obs-plugin-ci df41373; not a new packaging
 engine. No upstream source copied; no production caller migration.
+
+## First composable native starter features
+
+Generator accepts repeatable --feature audio-gain and --feature solid-source;
+buildspec.json starter schema version 1 selects a unique known feature set.
+CMake independently validates the manifest and compiles only chosen features.
+No Qt/model dependency or default registration was added. IDs are
+module-scoped and must stay stable after distribution. Gain uses lock-free
+atomic scalar publication, finite/clamped dB control and planar samples,
+not a limiter or clickless automation. Opaque solid source uses a coherent
+color/size snapshot, OBS solid effect and graphics state restoration.
+
+Generator acceptance failed before implementation (unrecognized --feature).
+Native harness initially exposed OBS-added audio source flags and missing
+matrix/blend initialization; fixed the harness against real host behavior.
+Actual libobs 32.0.1 and pinned 32.2.0 tests passed minimal, audio-only,
+solid-only and composed module builds and staged installs. Gain test sends
+stereo samples through libobs filter/capture (unity, boost, cut, bypass,
+clamp and removal); video test checks every pixel of two known colors,
+deferred OBS settings update, size clamp and defaults using Xvfb/llvmpipe.
+The absent feature is not registered or compiled. Five invalid manifest
+cases are rejected during CMake configure. Shared Linux caller now runs
+this real matrix in addition to five generator tests, one source privacy
+test, three native CTests, staged load and ELF/archive checks.
+Pinned engine checkout used an isolated dependency snapshot because the
+primary checkout advanced concurrently; Rust engine sources were unchanged
+and the previously built pinned engine executable was reused. Qualification
+log /tmp/obs-starter-archetypes-pinned.sp5GEo/qualification.log, package
+SHA-256 b3775615904e991fb64f1679c15f095f43c797f00c7e3a1bd07885b2511c3d6e.
+No live OBS changes, hosted dispatch or Windows/macOS qualification.
+Next feature candidates: deterministic video filter and optional native
+dock; expand feature manifest, real behavioral probes and staging together.

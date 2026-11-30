@@ -22,8 +22,21 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 
+#ifdef STARTER_AUDIO_GAIN
+void starter_register_audio_gain(void);
+#endif
+#ifdef STARTER_SOLID_SOURCE
+void starter_register_solid_source(void);
+#endif
+
 bool obs_module_load(void)
 {
+#ifdef STARTER_AUDIO_GAIN
+	starter_register_audio_gain();
+#endif
+#ifdef STARTER_SOLID_SOURCE
+	starter_register_solid_source();
+#endif
 	obs_log(LOG_INFO, "plugin loaded successfully (version %s)", PLUGIN_VERSION);
 	return true;
 }

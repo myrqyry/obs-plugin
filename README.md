@@ -132,3 +132,35 @@ See [skills/README.md](skills/README.md) for six portable OBS development
 skills and one starter-maintenance skill. The generator inherits only the
 six portable skills and routes agents through the generated AGENTS.md.
 This is a repository-local convention, not a global skill installation.
+
+### Composable native starter features
+
+Pass repeatable `--feature` arguments to `scripts/init-plugin.py`, for example:
+
+```sh
+python3 scripts/init-plugin.py ../example-plugin --name example-plugin \
+  --display-name "Example Plugin" --author "Developer" \
+  --email dev@example.com --website https://example.com \
+  --bundle-id org.example.plugin --feature audio-gain --feature solid-source
+```
+
+| Feature | Registered type | Behavior |
+| --- | --- | --- |
+| `audio-gain` | Audio filter, `<module>.audio-gain` | Planar float gain, default unity, -60 to +24 dB, block-level control publication (not a limiter or smoothed automation) |
+| `solid-source` | Video input, `<module>.solid-source` | Opaque configurable color, dimensions 1–4096, coherent settings, OBS solid effect |
+
+Omit `--feature` for the original minimal module. All combinations use
+libobs only; neither Qt nor a model runtime is added. The manifest is
+`buildspec.json` → `starter`, with numeric `schemaVersion: 1` and a unique
+array of known feature names. CMake validates it independently of the
+generator, reconfigures on changes, and compiles only the selected files.
+The generated source keeps the feature recipes available for extension.
+Source IDs derive from the module name; do not rename a published ID
+without a deliberate scene migration.
+
+`python3 tests/test_feature_matrix.py` exercises every combination in an
+isolated Linux build/install directory using the actual libobs audio
+filter chain and OpenGL pixel readback. The shared Linux caller runs it
+against its selected SDK. This is not evidence of Windows/macOS runtime
+or hardware rendering qualification. Use the feature-specific skills and
+add tests for any behavior introduced by a derived project.
