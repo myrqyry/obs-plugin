@@ -81,3 +81,19 @@ only the failure mechanisms. Clock startup diagnostics validated in
 Streaming Media c74705d; isolated sanitizer runner in obs-plugin-ci
 df41373 catches actual UAF/UB/race canaries. No generic frame API or
 cross-platform runtime claim.
+
+
+## Lobster OBS scripting comparison (2026-11-30)
+
+Reference: https://github.com/Sheepolution/lobster (user-supplied architectural
+review and upstream API inspection). Transfer ownership, native property
+introspection, exact placement identity and grouped transform writes; do not
+introduce a Lua dependency or copy the framework. Timeline 28387a6 reproduces
+and fixes an exceptional visitor leaking the owner reference using the
+existing SDK RAII types. OBS Studio 32.2.0 libobs/obs-scene.c nudge_abs_values
+establishes half-pixel position snapping for ordinary placements. Existing
+native source actions, typed parameter automation, DSP smoothing, media
+lifecycle signals and worker health contracts are preferred to parallel APIs.
+The property and transform guidance describes mechanisms, not evidence that
+every plugin or target platform implements them. Native integration
+qualification remains project-specific.

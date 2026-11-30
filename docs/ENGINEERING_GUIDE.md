@@ -32,6 +32,26 @@ timers/workers, then release callbacks, widgets and owned data in an order
 that respects the actual dependency graph. Never let a destructor run while
 its callers can still enter it.
 
+**Scoped scene-item operations.** Resolve an exact placement using its
+owning scene identity, item ID and expected source UUID. Names are display
+labels, not persistent identity. Retain the owner and the scene item across
+any caller-supplied visitor, including exceptional exits; a borrowed source
+pointer or manual release after the visitor is not sufficient. Test failure
+with a throwing visitor and a weak reference that must expire. Batch related
+transform fields using a read-modify-write of obs_transform_info through
+obs_sceneitem_get_info2/set_info2 where available; preserve untouched fields
+and reject an invalid member before submitting the batch. One setter does
+not imply atomicity across threads. Respect host coordinate quantization:
+OBS 32.2 snaps ordinary scene positions to half pixels.
+
+**Native capability discovery.** Enumerate declared obs_properties rather
+than guessing from saved data or parsing widget labels. Re-resolve target
+identity at action time, validate filters against their actual owner and
+invalidate deferred work when a scene collection changes. Bound recursive
+property traversal and output. Read-only introspection should omit sensitive
+and compound setting values by default. Expose versioned optional source
+actions rather than making another plugin or script runtime mandatory.
+
 **Settings.** Defaults use obs_data_set_default_*; defaults do not migrate
 explicit stored values. Use a version or a narrowly recognizable legacy
 signature and preserve unrelated customized values. Test fresh defaults,
