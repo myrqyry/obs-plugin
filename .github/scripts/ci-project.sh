@@ -17,6 +17,7 @@ ci_test(){
     verify_ctest
 }
 ci_stage(){
+    local installed base bin
     installed="$CI_WORK/installed"
     cmake --install "$CI_BUILD" --prefix "$installed"
     base="$CI_STAGE/$MODULE"

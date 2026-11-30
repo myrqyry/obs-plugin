@@ -220,3 +220,14 @@ Package SHA-256 e9dcfbe51a1d0d78bd2ad5c058f4d2ff995460c2b23b81d34f6e29eb0d7dbfb8
 No live install or hosted dispatch. General package deployment belongs in
 obs-plugin-ci; reuse shared archive audit, payload hashes and upgrade verifier
 instead of a second archive/installer engine in the starter.
+
+Shared package deployment implemented in obs-plugin-ci 5062311, not
+a separate starter installer or hosted pin change. Actual generated
+all-feature OBS32 and OBS33 packages installed/upgraded/rolled back
+in isolated /tmp/obs-managed-real.PuNTUJ; post-install audio and video
+probes passed all three times, stale owned binary/resource removed,
+user preset edited after upgrade preserved through rollback. Full
+desktop dock test not part of that installer run. The initial exploratory
+package command exposed caller shell-variable leakage from ci_stage
+(global bin); made installed/base/bin local and verified the actual
+OBS33 staging path plus caller variable preservation. No live install.

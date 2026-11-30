@@ -227,3 +227,18 @@ software OpenGL and no network; it retains receipts and logs in its
 printed temporary workspace. It fails on nonmatching SDK/desktop
 versions, timeout or missing normal unload. This desktop test is not
 automatically dispatched by the libobs-only shared CI environment.
+
+### Managed package installation and rollback
+
+Use the shared `obs-plugin-ci/scripts/install_package.py` installer,
+available in local shared engine commit `5062311` (not a change to the
+pinned hosted caller). See that repository's managed Linux deployment
+section. It consumes the verified binary archive and adjacent checksum,
+defaults to a plan, requires explicit stopped-profile application and
+maintains an owned-file manifest. It refuses unmanaged previous trees
+rather than deleting unknown files, and retains rollback trees outside
+the OBS plugin search directory. Rollback preserves user preset edits
+made since the upgrade. Only Linux x86_64, OBS 32.2.0/33.0.3 are supported
+by this installer. A successful byte transaction is not runtime
+qualification; test the actual installed module with the matching SDK.
+Never install the generic template into a live profile by default.
