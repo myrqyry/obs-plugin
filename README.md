@@ -67,20 +67,47 @@ qualified against the shared engine. The legacy dependency pin is unchanged.
 
 ### Create a new plugin
 
-From a Git checkout of this template (Python 3.11+, Git):
+From a Git checkout of this template (Python 3.11+, Git, CMake 3.28+):
 
     python3 scripts/init-plugin.py ../my-native-filter \
       --name my-native-filter --display-name "My Native Filter" \
       --author "Example Developer" --email dev@example.com \
       --website https://example.com --bundle-id org.example.nativefilter
 
-The generator creates a new directory only, copies the tracked starter
-files (not build products or repository history), sets build metadata,
-English locale strings and the shared workflow module identity, and
-retains the upstream GPL license. It refuses an existing destination,
-unsafe names and multiline metadata. Initialize your own Git repository
-after generating. The current archetype is the minimal native module;
-source/filter/dock variants are future work.
+The generator copies the tracked starter files (not build products or
+repository history) into a private temporary directory alongside the
+destination, validates the manifest, sets English locale strings and
+shared workflow identity, then publishes the complete directory with an
+atomic no-replace rename. An existing destination, including a dangling
+symlink or a directory created concurrently, is never replaced. Copy
+failures leave no partial destination. The destination parent must exist
+and be trusted; unsupported no-replace rename APIs fail closed. Windows
+and macOS implementations are not yet runtime-qualified. Initialize your
+own Git repository after generating. See the composable features below.
+
+### Build manifest
+
+`buildspec.schema.json` is the structural JSON Schema for editor tooling
+and the shared feature registry. The same native CMake validator runs
+during generation and before project configuration:
+
+```sh
+cmake -DBUILDSPEC_FILE="$PWD/buildspec.json" -P scripts/validate-buildspec.cmake
+python3 tests/test_buildspec.py
+```
+
+Required fields include module/display identity, description, author,
+contact, version, bundle ID, pinned dependency URLs and SHA-256 hashes,
+and versioned feature selection. Versions are three canonical numeric
+components (0–65535 each); use optional `--version 2.4.19` when generating.
+The executable validator additionally rejects reserved target/device
+names, unsafe ASCII controls and expansion characters, and unsafe
+dependency version paths. The generator also rejects duplicate JSON
+keys and Unicode control/format characters in supplied metadata.
+The CMake JSON parser is not a strict duplicate-key/Unicode validator;
+the structural schema is not a complete security sandbox or a guarantee
+of dependency authenticity. Do not treat a manifest from an untrusted
+repository as safe executable input.
 
 ### Local tests on Linux
 
@@ -90,6 +117,7 @@ Install compatible OBS development headers, CMake 3.28+, Ninja and Xvfb.
     cmake --build --preset ubuntu-x86_64
     xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure --no-tests=error
     python3 tests/test_init.py
+    python3 tests/test_buildspec.py
 
 Use an explicit SDK config with `-Dlibobs_DIR=/path/to/sdk/lib/cmake/libobs`
 to select a different installed SDK. Do not replace the system's runtime

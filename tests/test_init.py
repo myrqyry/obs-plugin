@@ -1,4 +1,7 @@
+import importlib.util
 import json
+from unittest import mock
+import argparse
 from pathlib import Path
 import subprocess
 import sys
@@ -26,6 +29,9 @@ class InitPluginTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             spec = json.loads((dest / "buildspec.json").read_text())
             self.assertEqual(spec["name"], "test-starter")
+            self.assertEqual(spec["description"], "Native OBS plugin")
+            self.assertEqual((dest / "buildspec.schema.json").read_bytes(),
+                             (ROOT / "buildspec.schema.json").read_bytes())
             self.assertEqual(spec["displayName"], "Test Starter")
             self.assertEqual(spec["platformConfig"]["macos"]["bundleId"], "org.example.teststarter")
             self.assertIn('Plugin.Name="Test Starter"', (dest / "data/locale/en-US.ini").read_text())
@@ -85,6 +91,90 @@ class InitPluginTests(unittest.TestCase):
             result = self.invoke(dest)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(sentinel.read_text(), "keep")
+
+    def test_metadata_contract_rejects_unsafe_expansion_and_windows_devices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, (name, extra) in enumerate((("CON", ()), ("lpt1", ()), ("safe", ("--author", "${HOME}")),
+                                ("safe", ("--author", "$(injected)")),
+                                ("safe", ("--display-name", "A\x7fB")),
+                                ("safe", ("--website", "https://user:password@example.com")),
+                                ("safe", ("--website", "https://example.com/a b")),
+                                ("safe", ("--bundle-id", "-bad.example")))):
+                with self.subTest(name=name, extra=extra):
+                    dest = Path(tmp) / f"created-{i}"
+                    self.assertNotEqual(self.invoke(dest, name, *extra).returncode, 0)
+                    self.assertFalse(dest.exists())
+
+    def test_dangling_destination_symlink_is_not_followed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "created"
+            target = Path(tmp) / "unowned"
+            try:
+                dest.symlink_to(target, target_is_directory=True)
+            except OSError as exc:
+                if sys.platform == "win32" and getattr(exc, "winerror", None) == 1314:
+                    self.skipTest("Windows symlink privilege not available")
+                raise
+            self.assertNotEqual(self.invoke(dest).returncode, 0)
+            self.assertTrue(dest.is_symlink())
+            self.assertFalse(target.exists())
+
+    def test_failed_copy_does_not_publish_partial_project(self):
+        spec = importlib.util.spec_from_file_location("starter_generator", GENERATOR)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "created"
+            args = argparse.Namespace(destination=dest, name="safe", display_name="Test",
+                                      author="Dev", email="dev@example.com", website="https://example.com",
+                                      bundle_id="org.example.test", description="Native plugin", feature=[])
+            original = module.shutil.copy2
+            calls = 0
+            def fail_second(src, target):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise OSError("simulated disk write failure")
+                return original(src, target)
+            with mock.patch.object(module.shutil, "copy2", side_effect=fail_second):
+                with self.assertRaises(OSError):
+                    module.generate(args)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_publication_race_preserves_existing_empty_directory(self):
+        spec = importlib.util.spec_from_file_location("starter_generator", GENERATOR)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "created"
+            args = argparse.Namespace(destination=dest, name="safe", display_name="Test",
+                                      author="Dev", email="dev@example.com", website="https://example.com",
+                                      bundle_id="org.example.test", description="Native plugin", feature=[])
+            publish = module.publish_new_directory
+            def competitor(stage, target):
+                target.mkdir()
+                return publish(stage, target)
+            with mock.patch.object(module, "publish_new_directory", side_effect=competitor):
+                with self.assertRaises(OSError):
+                    module.generate(args)
+            self.assertTrue(dest.is_dir())
+            self.assertEqual(list(dest.iterdir()), [])
+            self.assertEqual(list(Path(tmp).iterdir()), [dest])
+
+    def test_version_and_unicode_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "created"
+            result = self.invoke(dest, "sample-plugin", "--version", "2.4.19",
+                                 "--display-name", "Échos & 音", "--description", "Audio vidéo")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            spec = json.loads((dest / "buildspec.json").read_text(encoding="utf-8"))
+            self.assertEqual(spec["version"], "2.4.19")
+            self.assertEqual(spec["description"], "Audio vidéo")
+            self.assertEqual(spec["displayName"], "Échos & 音")
+            self.assertIn('Plugin.Name="Échos & 音"', (dest / "data/locale/en-US.ini").read_text(encoding="utf-8"))
+            invalid = Path(tmp) / "invalid"
+            self.assertNotEqual(self.invoke(invalid, "safe", "--version", "65536.0.0").returncode, 0)
+            self.assertFalse(invalid.exists())
 
     def test_rejects_metadata_injection(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,4 +1,5 @@
 {
+    "$schema": "./buildspec.schema.json",
     "dependencies": {
         "obs-studio": {
             "version": "31.1.1",
@@ -45,5 +46,6 @@
     "starter": {
         "schemaVersion": 1,
         "features": []
-    }
+    },
+    "description": "Native OBS plugin starter"
 }

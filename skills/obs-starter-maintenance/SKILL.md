@@ -20,6 +20,8 @@ docs/ENGINEERING_GUIDE.md (paths are relative to the repository root).
 3. Write a failing test at the generator or caller entry point. Test
    invalid names/metadata, existing destination preservation, tracked-file
    selection, and consistent identities across CMake, locale and workflow.
+   Validate with scripts/validate-buildspec.cmake, use the schema feature
+   registry, and test failure/concurrent destination publication.
    Extend only the relevant contracts. Keep template-only maintenance
    state and local provenance out of generated projects.
 4. For a selectable archetype, specify actual registered source/filter/dock

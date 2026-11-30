@@ -184,3 +184,39 @@ subsets passed installed libobs and Qt widget matrix (not OBS 33 desktop).
 Log /tmp/obs-starter-dock33.Cx539k/matrix.log.
 Next: complete metadata schema and transactional generator hardening;
 add shared native Windows/macOS qualification and safe installer policies.
+
+## Transactional generator and build manifest
+
+Added buildspec.schema.json (editor schema and shared feature registry),
+required description metadata, optional generator --version, native CMake
+preflight for required metadata, reserved CMake/Windows names, three-part
+0..65535 versions, bundle ID, pinned dependency HTTPS URLs and SHA-256,
+revision/debug-symbol maps and feature selection. Native validator runs
+before project/compiler/dependency setup, and is reused by the generator
+before publication; legacy workflow uses JSON parsing rather than grep.
+Python generator additionally rejects duplicate JSON keys and supplied
+Unicode control/format characters; CMake's JSON parser is not a strict
+duplicate-key/Unicode validator. Existing derived repositories were not
+migrated. Generation now requires CMake 3.28+ alongside Git/Python.
+
+New projects are constructed in a private same-filesystem sibling, then
+published using an OS no-replace rename (Linux renameat2, macOS renamex_np,
+Windows rename). Refuses existing/dangling symlink destinations; unsupported
+primitives fail closed. Trusted existing parent directory required; atomic
+publication is not power-loss durability or a defense against a hostile
+parent-directory replacement. Linux execution verified; Windows/macOS
+implementation not runtime-qualified.
+
+Regression tests before implementation reproduced unsafe metadata acceptance,
+device names, dangling destination link and failed copy leaving partial output.
+Final 10 generator tests, 3 manifest tests (23 malformed cases plus actual
+pre-project configure rejection), recursive generated Git checkout tests passed.
+Pinned OBS 32.2.0 shared qualification (before final additive workflow/docs and
+pre-project test) passed 16/16 feature subsets, source privacy, base 3/3 native
+CTest, staged actual module load and package inspection.
+  /tmp/obs-starter-metadata32.NxKayg/qualification.log
+  /tmp/obs-starter-metadata-recursive.pbsptr
+Package SHA-256 e9dcfbe51a1d0d78bd2ad5c058f4d2ff995460c2b23b81d34f6e29eb0d7dbfb8.
+No live install or hosted dispatch. General package deployment belongs in
+obs-plugin-ci; reuse shared archive audit, payload hashes and upgrade verifier
+instead of a second archive/installer engine in the starter.

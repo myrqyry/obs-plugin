@@ -50,7 +50,8 @@ def configure(src, build):
 
 class FeatureMatrix(unittest.TestCase):
     def test_composable_native_features(self):
-        available = ("audio-gain", "native-dock", "solid-source", "video-dim")
+        available = tuple(json.loads((ROOT / "buildspec.schema.json").read_text(encoding="utf-8"))
+                          ["properties"]["starter"]["properties"]["features"]["items"]["enum"])
         for features in itertools.chain.from_iterable(itertools.combinations(available, size)
                                                        for size in range(len(available) + 1)):
             with self.subTest(features=features), tempfile.TemporaryDirectory(prefix="obs-starter-features-") as tmp:
