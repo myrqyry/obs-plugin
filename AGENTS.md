@@ -9,3 +9,6 @@ for the generic template; use isolated module loading and staged packages.
 
 Read the relevant sections of docs/ENGINEERING_GUIDE.md; consult
 docs/PATTERN_SOURCES.md for origin and evidence before adapting code.
+
+Select the narrowest project-local procedure from skills/README.md;
+use obs-starter-maintenance for template/generator work.

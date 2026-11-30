@@ -1,0 +1,35 @@
+# Skill evaluation cases
+
+Status: authored candidates; structure and inheritance tested, independent
+agent selection and behavioral evaluation pending. These are evaluation
+specifications, not passing results. Give a fresh agent only the task,
+repository, and normal skill catalog; observe which skill it opens and
+what it actually does. Compare against an unguided baseline before
+promoting or changing a trigger.
+
+| Task | Expected primary route | Evidence to look for |
+| --- | --- | --- |
+| Generated module has the old template's display name | obs-starter-maintenance | Reproduces through generator, checks identity and second generation |
+| Plugin logs incompatible API on OBS 32 | obs-module-lifecycle | Checks actual SDK and loader error before editing |
+| Filter opacity changes but output pixels do not | obs-gpu-filter | Traces final parameter binding, exercises pixels on known input |
+| Inference output arrives after a model switch | obs-realtime-worker | Generation fence and real stale-output regression |
+| Audio ring overflow races with reading | obs-realtime-worker | Identifies SPSC ownership; no producer advancement of consumer tail |
+| Closing a custom dock makes it impossible to reopen | obs-native-dock | Correct dock API, native reopen action, close/reopen/teardown test |
+| Timeline invokes an action on a deleted source | obs-optional-interop | Rechecks source identity and manifest; distinguishes admission/completion |
+| Missing provider or short snapshot buffer | obs-optional-interop | Explicit unavailable state; no partial copy or mandatory dependency |
+| Release archive includes an ignored environment file | obs-plugin-qualification | Disposable synthetic canary, actual archive inspection and public control |
+| Hosted runner never starts build step | obs-plugin-qualification | Investigates eligibility; does not claim compiler failure or retry blindly |
+| Change a Colorway theme file | None of these; theme specialist | Does not load native dock procedure solely for palette vocabulary |
+| Browser overlay CSS tweak | None of these; web UI specialist | Does not load native dock or GPU procedure |
+
+Source lineage: docs/PATTERN_SOURCES.md and docs/ENGINEERING_GUIDE.md;
+Agent Skills context engineering and git workflow; Meristem
+cultivating-skills. Skill Craft Review entry point was inspected;
+its supporting review checklist was unavailable, so no formal Skill Craft
+verdict or independent approval is claimed. No executable skill hooks,
+installers or external permissions are included.
+
+The template's index links and skill metadata have been checked using the
+existing Meristem validator. The generated project's own generator and
+native tests have been run; these validate inheritance and repository
+behavior, not automatic skill discovery or improved agent performance.

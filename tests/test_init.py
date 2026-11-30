@@ -36,6 +36,16 @@ class InitPluginTests(unittest.TestCase):
             self.assertEqual((dest / "docs/ENGINEERING_GUIDE.md").read_bytes(),
                              (ROOT / "docs/ENGINEERING_GUIDE.md").read_bytes())
             self.assertFalse((dest / "docs/PATTERN_SOURCES.md").exists())
+            portable = {"obs-module-lifecycle", "obs-gpu-filter", "obs-realtime-worker",
+                        "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification"}
+            actual = {p.parent.name for p in (dest / "skills").glob("*/SKILL.md")}
+            self.assertEqual(actual, portable)
+            for name in portable:
+                path = Path("skills") / name / "SKILL.md"
+                self.assertEqual((dest / path).read_bytes(), (ROOT / path).read_bytes())
+            self.assertTrue((dest / "skills/README.md").is_file())
+            self.assertNotIn("obs-starter-maintenance", (dest / "skills/README.md").read_text())
+            self.assertIn("skills/README.md", (dest / "AGENTS.md").read_text())
             self.assertIn("docs/ENGINEERING_GUIDE.md", (dest / "AGENTS.md").read_text())
             self.assertNotIn("original OBS 31.1.1", (dest / "AGENTS.md").read_text())
             self.assertEqual((dest / "build-aux/run-clang-format").read_bytes(),

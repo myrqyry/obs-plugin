@@ -125,3 +125,10 @@ Run the isolated real CPack privacy regression on Linux with
 to the matching SDK CMake package). It verifies synthetic ignored-state
 exclusions and positive public source controls; it is not a complete
 secret scanner or a blanket source distribution safety claim.
+
+### Repository-local agent skills
+
+See [skills/README.md](skills/README.md) for six portable OBS development
+skills and one starter-maintenance skill. The generator inherits only the
+six portable skills and routes agents through the generated AGENTS.md.
+This is a repository-local convention, not a global skill installation.

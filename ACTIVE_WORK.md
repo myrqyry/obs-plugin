@@ -49,3 +49,18 @@ secret-scanning claim. Remaining archetypes should implement the narrow
 profiles in the guide, preserving distinct queue and provider semantics.
 Other plugin checkouts and authored skills unchanged. Hosted qualification,
 native Windows/macOS and additional archetypes remain outstanding.
+
+## Repository-local skills
+
+Added seven compact skills under skills/ using the established repository
+convention (see Unscene). Six portable development procedures are
+explicitly inherited by generated projects; the template-only maintenance
+procedure, source ledger, and evaluation cases stay here. AGENTS.md and
+the skill index route by task rather than loading every skill.
+Existing Meristem skills and other repositories are unchanged.
+Seven files passed the existing Meristem structure validator; all index
+links resolved; the generated project's own generator and synthetic CPack
+privacy test passed after initializing disposable Git, and its real native
+module passed all three CTests. Independent agent routing and behavioral
+evaluations remain pending; skills/EVALS.md defines candidate cases.
+No global installation, hosted dispatch, publication, or live OBS changes.

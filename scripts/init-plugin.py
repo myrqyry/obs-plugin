@@ -13,6 +13,11 @@ ROOT_FILES = {".clang-format", ".gersemirc", ".gitignore", "CMakeLists.txt",
               "CMakePresets.json", "LICENSE", "README.md", "buildspec.json",
               "docs/ENGINEERING_GUIDE.md"}
 ROOT_DIRS = {".github", "build-aux", "cmake", "data", "src", "tests", "scripts"}
+# Only portable guidance is inherited. A template-only skill or local
+# working file must not silently enter every new plugin.
+PORTABLE_SKILLS = ("obs-module-lifecycle", "obs-gpu-filter", "obs-realtime-worker",
+                   "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification")
+ROOT_FILES.update({"skills/README.md", *(f"skills/{name}/SKILL.md" for name in PORTABLE_SKILLS)})
 RESERVED = {"all", "clean", "help", "install", "test", "package",
             "package_source", "edit_cache", "rebuild_cache", "plugin-support",
             "template-logging-test", "template-module-test"}
@@ -79,6 +84,10 @@ def generate(args):
         target = dest / path
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, target)
+    index = dest / "skills/README.md"
+    index_text = index.read_text()
+    index.write_text(re.sub(r"<!-- starter-only:begin -->.*?<!-- starter-only:end -->\n?",
+                            "", index_text, flags=re.DOTALL).rstrip() + "\n")
     (dest / "buildspec.json").write_text(json.dumps(spec, indent=4, ensure_ascii=False) + "\n")
     (dest / "data/locale/en-US.ini").write_text(
         f'Plugin.Name="{args.display_name}"\nPlugin.Description="{args.description}"\n')
@@ -96,6 +105,7 @@ def generate(args):
         "License: see LICENSE.\n")
     (dest / "AGENTS.md").write_text(
         "# Native OBS plugin\n\n"
+        "Use skills/README.md to select the narrowest project-local SKILL.md. "
         "Before changing native code or CI, read the applicable sections of "
         "docs/ENGINEERING_GUIDE.md. Inspect the matching SDK headers, actual "
         "source and existing tests before applying a pattern.\n\n"

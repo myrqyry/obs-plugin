@@ -1,0 +1,31 @@
+---
+name: obs-gpu-filter
+description: Use when implementing or debugging a native OBS video source, filter, transition, effect, texture or GPU pass in a starter-derived plugin. Not for shaderfilter user scripts, neural inference scheduling, or theme files.
+---
+
+# Native GPU filter
+
+Read the actual source/effect pair, matching libobs graphics headers, and
+the Video and GPU section of docs/ENGINEERING_GUIDE.md.
+
+1. Identify source/filter type, draw contract, color-space/alpha convention,
+   target backend and pass topology. Check flags against the algorithm;
+   do not add CUSTOM_DRAW or disable direct rendering by habit.
+2. For a standard filter, begin -> bind -> end; return immediately if begin
+   fails. Use explicit skip/passthrough when an effect cannot render.
+   Select the actual technique and color-space-aware path when needed.
+3. Define one owner per GPU resource. Create/destroy outside render only
+   under the graphics context; video_tick does not imply a held context.
+   Reuse render targets. Reset feedback on applicable resize/config
+   discontinuities; bound GPU readback, frame-time allocation and logging.
+4. Test at the failing boundary: effect compilation, parameter lookup,
+   persisted value, final binding after intervening passes, then rendered
+   pixels. Use known input and extreme values, simple diagnostic passes and
+   negative controls before changing artistic math.
+5. Exercise actual module load, render response, resize/reset, disabled or
+   failed effect, and repeated teardown. Record backend, SDK, input and
+   output evidence; distinguish software rendering from hardware performance.
+
+Completion: real input/output responds to settings with correct passthrough
+and lifecycle. A shader compiling or a setting surviving serialization
+does not establish visual behavior. Do not claim other backends were tested.
