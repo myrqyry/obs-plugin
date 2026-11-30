@@ -141,7 +141,8 @@ Pass repeatable `--feature` arguments to `scripts/init-plugin.py`, for example:
 python3 scripts/init-plugin.py ../example-plugin --name example-plugin \
   --display-name "Example Plugin" --author "Developer" \
   --email dev@example.com --website https://example.com \
-  --bundle-id org.example.plugin --feature audio-gain --feature solid-source --feature video-dim
+  --bundle-id org.example.plugin --feature audio-gain --feature solid-source --feature video-dim \
+  --feature native-dock
 ```
 
 | Feature | Registered type | Behavior |
@@ -149,9 +150,11 @@ python3 scripts/init-plugin.py ../example-plugin --name example-plugin \
 | `audio-gain` | Audio filter, `<module>.audio-gain` | Planar float gain, default unity, -60 to +24 dB, block-level control publication (not a limiter or smoothed automation) |
 | `solid-source` | Video input, `<module>.solid-source` | Opaque configurable color, dimensions 1–4096, coherent settings, OBS solid effect |
 | `video-dim` | Video filter, `<module>.video-dim` | SDR RGB multiplier 0–1, native effect, alpha retained, unity and missing-effect passthrough; HDR bypass policy |
+| `native-dock` | OBS frontend dock, `<module>.native-dock` | Scene Inspector with program scene name, event updates and manual refresh; native Docks menu and saved layout |
 
-Omit `--feature` for the original minimal module. All combinations use
-libobs only; neither Qt nor a model runtime is added. The manifest is
+Omit `--feature` for the original minimal module. Only native-dock
+requires Qt6 Widgets and the matching obs-frontend-api SDK; other
+features use libobs only. No model runtime is added. The manifest is
 `buildspec.json` → `starter`, with numeric `schemaVersion: 1` and a unique
 array of known feature names. CMake validates it independently of the
 generator, reconfigures on changes, and compiles only the selected files.
@@ -170,3 +173,29 @@ The harness verifies actual SDK graphics data rather than system effects.
 This is not evidence of Windows/macOS runtime
 or hardware rendering qualification. Use the feature-specific skills and
 add tests for any behavior introduced by a derived project.
+
+### Optional native desktop qualification
+
+The Scene Inspector registers during module load, before OBS restores its
+layout. It uses native widgets and the host Docks menu, never forces itself
+open, and releases its callback and OBS-owned dock at frontend exit.
+It is inert in a headless libobs host.
+
+The Linux feature matrix builds all sixteen subsets, checks direct Qt and
+frontend dependency isolation, runs a real Qt widget test for dock
+configurations and exercises the installed libobs module. That matrix is
+not by itself a complete desktop test. For a matching installed Debian-family
+OBS desktop, explicitly run:
+
+```sh
+bash tests/verify-dock-host.sh /path/to/matching/obs-sdk
+```
+
+The separate test-only companion module checks fresh hidden state, actual
+OBS Docks action, a real program-scene change, close/reopen, then open and
+closed visibility across two restarts. The script requires Xvfb and
+bubblewrap, uses an isolated profile, restricted bundled plugins,
+software OpenGL and no network; it retains receipts and logs in its
+printed temporary workspace. It fails on nonmatching SDK/desktop
+versions, timeout or missing normal unload. This desktop test is not
+automatically dispatched by the libobs-only shared CI environment.

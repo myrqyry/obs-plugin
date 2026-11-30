@@ -55,14 +55,15 @@ class InitPluginTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "created"
             result = self.invoke(dest, "test-starter", "--feature", "solid-source",
-                                 "--feature", "audio-gain", "--feature", "video-dim")
+                                 "--feature", "audio-gain", "--feature", "video-dim", "--feature", "native-dock")
             self.assertEqual(result.returncode, 0, result.stderr)
             spec = json.loads((dest / "buildspec.json").read_text())
             self.assertEqual(spec["starter"], {"schemaVersion": 1,
-                             "features": ["audio-gain", "solid-source", "video-dim"]})
+                             "features": ["audio-gain", "native-dock", "solid-source", "video-dim"]})
             self.assertIn("AudioGain.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("SolidSource.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("VideoDim.Name", (dest / "data/locale/en-US.ini").read_text())
+            self.assertIn("NativeDock.Name", (dest / "data/locale/en-US.ini").read_text())
 
     def test_rejects_unknown_and_duplicate_features(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -50,7 +50,7 @@ def configure(src, build):
 
 class FeatureMatrix(unittest.TestCase):
     def test_composable_native_features(self):
-        available = ("audio-gain", "solid-source", "video-dim")
+        available = ("audio-gain", "native-dock", "solid-source", "video-dim")
         for features in itertools.chain.from_iterable(itertools.combinations(available, size)
                                                        for size in range(len(available) + 1)):
             with self.subTest(features=features), tempfile.TemporaryDirectory(prefix="obs-starter-features-") as tmp:
@@ -64,12 +64,17 @@ class FeatureMatrix(unittest.TestCase):
                 compiled = {Path(entry["file"]).stem for entry in commands
                             if Path(entry["file"]).parent.name == "features"}
                 self.assertEqual(compiled, set(features))
+                dynamic = run("readelf", "-d", str(build / f"{module}.so"))
+                for dependency in ("libQt6Widgets.so", "libobs-frontend-api.so"):
+                    self.assertEqual(dependency in dynamic, "native-dock" in features,
+                                     f"Unexpected direct dependency {dependency}")
                 env = {**os.environ, "HOME": str(work), "XDG_CONFIG_HOME": str(work / "config"),
                        "XDG_DATA_HOME": str(work / "data"), "XDG_CACHE_HOME": str(work / "cache"),
                        "LIBGL_ALWAYS_SOFTWARE": "1", "MESA_SHADER_CACHE_DISABLE": "true"}
                 output = run("xvfb-run", "-a", "ctest", "--test-dir", str(build),
                              "--output-on-failure", "--no-tests=error", "-V", env=env)
                 self.assertIn("100% tests passed", output)
+                self.assertEqual("Starter dock widget: PASS" in output, "native-dock" in features)
                 run("cmake", "--install", str(build), "--prefix", str(installed))
                 output = run("xvfb-run", "-a", str(build / "template-module-test"),
                              str(installed / "lib/obs-plugins" / f"{module}.so"),
@@ -86,7 +91,8 @@ class FeatureMatrix(unittest.TestCase):
                                  str(installed / "lib/obs-plugins" / f"{module}.so"),
                                  str(data), "--missing-video-dim-effect", env=env, cwd=sdk_prefix())
                     self.assertIn("Starter video dim: PASS (missing effect passthrough)", output)
-                print(f"Qualified installed configuration: {features or ('minimal',)}", flush=True)
+                print(f"Qualified installed libobs configuration: {features or ('minimal',)}"
+                      + (" + Qt widget test" if "native-dock" in features else ""), flush=True)
 
     def test_cmake_rejects_invalid_feature_manifests(self):
         invalid = ({"schemaVersion": 2, "features": []},

@@ -33,8 +33,16 @@ void starter_register_solid_source(void);
 void starter_register_video_dim(void);
 #endif
 
+#ifdef STARTER_NATIVE_DOCK
+void starter_register_native_dock(void);
+void starter_unregister_native_dock(void);
+#endif
+
 bool obs_module_load(void)
 {
+#ifdef STARTER_NATIVE_DOCK
+	starter_register_native_dock();
+#endif
 #ifdef STARTER_VIDEO_DIM
 	starter_register_video_dim();
 #endif
@@ -50,6 +58,9 @@ bool obs_module_load(void)
 
 void obs_module_unload(void)
 {
+#ifdef STARTER_NATIVE_DOCK
+	starter_unregister_native_dock();
+#endif
 	obs_log(LOG_INFO, "plugin unloaded");
 }
 

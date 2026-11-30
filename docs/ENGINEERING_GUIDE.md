@@ -140,8 +140,12 @@ Use the API that matches dock ownership: QWidget content for
 obs_frontend_add_dock_by_id, existing QDockWidget for
 obs_frontend_add_custom_qdock. Provide discoverable reopen/toggle behavior
 and let the user's chosen visibility/layout survive; never force an
-optional dock open. Register after the required frontend lifecycle event
-and remove owned registration/action/worker on shutdown. Validate actual
+optional dock open. For layout-persistent native docks, register during
+module load before OBS restores its saved state; defer scene-dependent
+work until FINISHED_LOADING. Match ownership to the API: OBS owns QWidget
+content after successful add_dock_by_id, not after a rejected registration.
+Remove the registration and callbacks at frontend exit before the API is
+invalidated. Validate actual
 close/reopen/restart, not merely successful registration.
 
 Derive layout from available space, font metrics, and DPI; clamp control

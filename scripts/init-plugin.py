@@ -18,10 +18,10 @@ ROOT_DIRS = {".github", "build-aux", "cmake", "data", "src", "tests", "scripts"}
 PORTABLE_SKILLS = ("obs-module-lifecycle", "obs-gpu-filter", "obs-realtime-worker",
                    "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification")
 ROOT_FILES.update({"skills/README.md", *(f"skills/{name}/SKILL.md" for name in PORTABLE_SKILLS)})
-FEATURES = ("audio-gain", "solid-source", "video-dim")
+FEATURES = ("audio-gain", "native-dock", "solid-source", "video-dim")
 RESERVED = {"all", "clean", "help", "install", "test", "package",
             "package_source", "edit_cache", "rebuild_cache", "plugin-support",
-            "template-logging-test", "template-module-test"}
+            "template-logging-test", "template-module-test", "template-dock-test", "template-dock-host-probe"}
 
 
 def single_line(value):
@@ -108,7 +108,10 @@ def generate(args):
         "`cmake --build --preset ubuntu-x86_64`; "
         "`xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure`.\n"
         "Run Shared OBS starter qualification manually for Linux test artifacts.\n"
-        f"Selected starter features: {', '.join(sorted(args.feature)) or 'none'}.\n"
+        f"Selected starter features: {', '.join(sorted(args.feature)) or 'none'}.\n" +
+        ("Native dock requires Qt6 Widgets and the matching obs-frontend-api SDK. "
+         "Open the Scene Inspector from OBS Docks; OBS owns visibility and layout.\n"
+         if "native-dock" in args.feature else "") +
         "Feature manifest: buildspec.json (starter.schemaVersion and starter.features). "
         "Keep registered source IDs stable after publishing.\n"
         "Engineering guidance: [native OBS guide](docs/ENGINEERING_GUIDE.md).\n"

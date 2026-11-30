@@ -11,7 +11,8 @@ and native docks section of docs/ENGINEERING_GUIDE.md.
 
 1. Choose QWidget content with add_dock_by_id or an existing QDockWidget
    with add_custom_qdock, according to the matching header and ownership
-   contract. Register at the appropriate frontend event. Provide a
+   contract. Register layout-persistent docks before OBS restores its
+   saved layout; defer scene-dependent work until FINISHED_LOADING. Provide a
    discoverable reopen action and preserve visibility/layout; do not force
    an optional dock open. Pair callbacks, actions and workers with teardown.
 2. Keep widget changes on the GUI thread. Guard queued work against
@@ -29,7 +30,9 @@ and native docks section of docs/ENGINEERING_GUIDE.md.
    tests do not prove desktop focus behavior. Do not move the live cursor.
 5. Load the staged plugin in isolated OBS and exercise the affected dock
    or action. Capture geometry or pixels where visual behavior matters;
-   confirm shutdown and no unintended user setting changes.
+   confirm shutdown and no unintended user setting changes. In this starter,
+   tests/verify-dock-host.sh exercises actual native menu/scene events and
+   visibility across three isolated desktop launches (matching SDK/host).
 
 Completion: the observable GUI action, layout and visibility contract work
 in the tested host. Static style strings or a headless module load are

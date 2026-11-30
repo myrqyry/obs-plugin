@@ -138,3 +138,49 @@ OBS 33 feature matrix was not a full hosted or shared caller qualification.
 No live OBS installation, push or hosted run. Next: native optional
 Qt/frontend archetype and actual isolated desktop visibility tests;
 remaining shared CI/installer and full metadata schema work still open.
+
+## Fourth composable feature: native Scene Inspector dock
+
+Added native-dock, requiring matching frontend SDK and Qt6 Widgets only
+when selected. Plain Qt content inherits host style/palette/font, shows
+the real current program scene name (plain text), updates on frontend
+events and exposes manual refresh. The module is inert in a headless
+libobs host. Register during module load before OBS restores layout;
+OBS owns QWidget content on successful add_dock_by_id, creates the outer
+dock and native Docks toggle, and saves layout. No forced visibility.
+Remove callback and dock on EXIT before frontend API invalidation.
+OBS 32.2.0 source confirms the ordering and ownership; the portable
+engineering guide and native-dock skill now distinguish layout registration
+from FINISHED_LOADING scene-dependent initialization.
+
+Generator regression was red before adding the new feature. Real Qt
+widget probe checks inherited palette, word wrap, plain text, refresh,
+constrained layout and close/reopen. All sixteen feature subsets passed
+pinned shared Linux OBS 32.2.0 qualification, including direct ELF
+dependency checks (Qt and frontend only for native-dock), eight Qt tests,
+installed libobs probes and required base tests. Source privacy and
+package inspection passed. Log:
+  /tmp/obs-starter-dock32.qGPh1x/qualification.log
+Package SHA-256 e9dcfbe51a1d0d78bd2ad5c058f4d2ff995460c2b23b81d34f6e29eb0d7dbfb8.
+
+Actual installed OBS 32.2.0 desktop qualification added as explicit
+tests/verify-dock-host.sh plus test-only companion module (not installed
+with plugin). Xvfb, bwrap read-only root, isolated config/runtime, limited
+bundled module allowlist, software graphics and isolated network.
+Fresh hidden dock, native toggle and real program scene update,
+close/reopen, docked open layout restored on launch two, closed layout
+restored on launch three, and clean normal module unload in all three.
+Initial exploratory run reached passing UI receipt but timed out at
+host shutdown; subsequent test used bounded software render threads
+and deferred close. Exact cause of initial host stall not established.
+Final standalone script reproduced all three normal exits:
+  /tmp/obs-starter-dock-host.W8UnBj/{fresh,restore-open,restore-closed}.{receipt,log}
+No live OBS profile, settings, session or plugin installs changed.
+Actual desktop test requires a matching installed OBS Debian-family
+x86_64 host; it is separate from CI libobs/Qt tests. Colorway-specific
+visual review, hardware rendering and Windows/macOS remain unverified.
+OBS 33.0.3 relocated SDK plus FFmpeg 8.1.3: all sixteen feature
+subsets passed installed libobs and Qt widget matrix (not OBS 33 desktop).
+Log /tmp/obs-starter-dock33.Cx539k/matrix.log.
+Next: complete metadata schema and transactional generator hardening;
+add shared native Windows/macOS qualification and safe installer policies.
