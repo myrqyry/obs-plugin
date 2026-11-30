@@ -325,3 +325,30 @@ unverified; no hosted dispatch or push. Actions permissions enabled but
 budget eligibility not established. Shared engine hosted contract failure
 46499513611 fixed separately in obs-plugin-ci 3ce2373 (canonical path
 alias regression, local 6/6; no hosted retest). No caller pin change.
+
+## Legacy dependency integrity
+
+Fixed cached archive SHA-256 bypass and marker-based selection of unrelated
+prefixes. Fresh downloads are TLS verified, bounded and hashed before
+publication; existing suspect archives are preserved and fail closed.
+Extraction is staged and validated before directory publication under a
+cooperative dependency workspace lock; unowned/mismatched existing trees
+are refused rather than deleted. Prebuilt/Qt version markers are checked
+at the exact owned location and Qt config must exist. Corrected separate
+CMake child arguments (Windows -A and scripting option; macOS architecture
+list; no embedded shell quotes in prefix path). Existing marker format
+retained. Extraction receipt is not a full content audit of mutable
+extracted files/build trees; use shared exact SDK qualification where
+available. Trusted single-writer workspace required; interrupted staging
+may leave uniquely named scratch and a tree published before marker write
+is deliberately not adopted. No native dependency downloads or host build
+executed; pins unchanged.
+
+RED /tmp/obs-dependency-red.log: actual script accepted corrupt cached
+archive with valid old marker, skipped missing owned tree via external
+prefix, deleted unowned destination. Final seven Linux fixture tests
+passed: actual CMake ZIP extraction/reuse, invalid archive, preservation,
+missing owned tree, wrong VERSION before publication, file:// download
+hash/publish, child CMake argv recording for Windows and macOS. Generated
+child passed initial six before additive argv test. Wired tests into both
+shared caller paths. Legacy Windows/macOS builds remain unqualified.

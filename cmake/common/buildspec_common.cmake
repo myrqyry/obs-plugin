@@ -2,48 +2,105 @@
 
 include_guard(GLOBAL)
 
-# _check_deps_version: Checks for obs-deps VERSION file in prefix paths
-function(_check_deps_version version)
-  set(found FALSE)
-
-  foreach(path IN LISTS CMAKE_PREFIX_PATH)
-    if(EXISTS "${path}/share/obs-deps/VERSION")
-      if(dependency STREQUAL qt6 AND NOT EXISTS "${path}/lib/cmake/Qt6/Qt6Config.cmake")
-        set(found FALSE)
-        continue()
-      endif()
-
-      file(READ "${path}/share/obs-deps/VERSION" _check_version)
-      string(REPLACE "\n" "" _check_version "${_check_version}")
-      string(REPLACE "-" "." _check_version "${_check_version}")
-      string(REPLACE "-" "." version "${version}")
-
-      if(_check_version VERSION_EQUAL version)
-        set(found TRUE)
-        break()
-      elseif(_check_version VERSION_LESS version)
-        message(
-          AUTHOR_WARNING
-          "Older ${label} version detected in ${path}: \n"
-          "Found ${_check_version}, require ${version}"
-        )
-        list(REMOVE_ITEM CMAKE_PREFIX_PATH "${path}")
-        list(APPEND CMAKE_PREFIX_PATH "${path}")
-        set(CMAKE_PREFIX_PATH ${CMAKE_PREFIX_PATH})
-        continue()
-      else()
-        message(
-          AUTHOR_WARNING
-          "Newer ${label} version detected in ${path}: \n"
-          "Found ${_check_version}, require ${version}"
-        )
-        set(found TRUE)
-        break()
-      endif()
+# Verify the compressed bytes on every use, including existing caches.
+# Never overwrite a pre-existing corrupt archive or delete an unowned tree.
+function(starter_verified_archive path url expected)
+  if(IS_SYMLINK "${path}" OR IS_DIRECTORY "${path}")
+    message(FATAL_ERROR "Dependency archive is not a regular file: ${path}")
+  endif()
+  if(NOT EXISTS "${path}")
+    string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef nonce)
+    set(temp "${path}.download-${nonce}")
+    message(STATUS "Downloading ${url}")
+    file(DOWNLOAD "${url}" "${temp}" STATUS download_status TLS_VERIFY ON
+      TIMEOUT 900 INACTIVITY_TIMEOUT 60)
+    list(GET download_status 0 code)
+    if(NOT code EQUAL 0)
+      file(REMOVE "${temp}")
+      message(FATAL_ERROR "Dependency download failed: ${download_status}")
     endif()
-  endforeach()
+    file(SHA256 "${temp}" observed)
+    if(NOT observed STREQUAL expected)
+      file(REMOVE "${temp}")
+      message(FATAL_ERROR "Dependency SHA-256 mismatch: ${url}")
+    endif()
+    file(RENAME "${temp}" "${path}" NO_REPLACE RESULT published)
+    if(NOT published STREQUAL "0")
+      file(REMOVE "${temp}")
+      message(FATAL_ERROR "Cannot publish dependency archive: ${published}")
+    endif()
+  endif()
+  file(SHA256 "${path}" observed)
+  if(NOT observed STREQUAL expected)
+    message(FATAL_ERROR "Dependency SHA-256 mismatch: ${path}; move the suspect archive aside before retrying")
+  endif()
+endfunction()
 
-  return(PROPAGATE found CMAKE_PREFIX_PATH)
+# Local dependency storage is a trusted, single-writer workspace. A receipt
+# binds extraction to a verified archive; it does not authenticate every
+# extracted file or mutable build product. Do not adopt an existing unowned
+# tree, nor overwrite a developer's modified OBS checkout on pin changes.
+function(starter_check_dependency_tree owned dependency version)
+  if(dependency STREQUAL "prebuilt" OR dependency STREQUAL "qt6")
+    if(NOT EXISTS "${owned}/share/obs-deps/VERSION")
+      message(FATAL_ERROR "Dependency version marker missing: ${owned}")
+    endif()
+    file(READ "${owned}/share/obs-deps/VERSION" actual_version)
+    string(STRIP "${actual_version}" actual_version)
+    if(NOT actual_version STREQUAL version)
+      message(FATAL_ERROR "Dependency version differs from pin: ${owned}")
+    endif()
+    if(dependency STREQUAL "qt6" AND NOT EXISTS "${owned}/lib/cmake/Qt6/Qt6Config.cmake")
+      message(FATAL_ERROR "Qt6 package config missing: ${owned}")
+    endif()
+  elseif(dependency STREQUAL "obs-studio" AND NOT EXISTS "${owned}/CMakeLists.txt")
+    message(FATAL_ERROR "OBS source tree missing CMakeLists.txt: ${owned}")
+  endif()
+endfunction()
+
+function(starter_extract_dependency archive destination marker expected dependency version)
+  if(IS_SYMLINK "${destination}" OR IS_SYMLINK "${marker}" OR IS_DIRECTORY "${marker}")
+    message(FATAL_ERROR "Unexpected dependency destination or receipt link")
+  endif()
+  if(EXISTS "${destination}")
+    if(NOT IS_DIRECTORY "${destination}" OR NOT EXISTS "${marker}")
+      message(FATAL_ERROR "Unowned dependency destination: ${destination}; move it aside before retrying")
+    endif()
+    file(READ "${marker}" receipt)
+    if(NOT receipt STREQUAL expected)
+      message(FATAL_ERROR "Dependency receipt differs from pin: ${destination}; preserve or move the old tree before retrying")
+    endif()
+    starter_check_dependency_tree("${destination}" "${dependency}" "${version}")
+    return()
+  endif()
+  string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef nonce)
+  set(stage "${destination}.extract-${nonce}")
+  file(MAKE_DIRECTORY "${stage}")
+  file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${stage}")
+  if(dependency STREQUAL "obs-studio")
+    cmake_path(GET destination FILENAME name)
+    set(extracted "${stage}/${name}")
+  else()
+    set(extracted "${stage}")
+  endif()
+  if(NOT IS_DIRECTORY "${extracted}" OR IS_SYMLINK "${extracted}")
+    message(FATAL_ERROR "Pinned archive has unexpected extraction layout: ${stage}")
+  endif()
+  starter_check_dependency_tree("${extracted}" "${dependency}" "${version}")
+  # CMake NO_REPLACE uses a file-link operation on some hosts and cannot
+  # publish directories. The resolver holds its cooperative workspace lock.
+  if(EXISTS "${destination}" OR IS_SYMLINK "${destination}")
+    message(FATAL_ERROR "Dependency destination appeared during extraction: ${destination}")
+  endif()
+  file(RENAME "${extracted}" "${destination}" RESULT published)
+  if(NOT published STREQUAL "0")
+    message(FATAL_ERROR "Cannot publish extracted dependency: ${published}")
+  endif()
+  if(dependency STREQUAL "obs-studio")
+    file(REMOVE_RECURSE "${stage}")
+  endif()
+  file(WRITE "${marker}.new-${nonce}" "${expected}")
+  file(RENAME "${marker}.new-${nonce}" "${marker}")
 endfunction()
 
 # _setup_obs_studio: Create obs-studio build project, then build libobs and obs-frontend-api
@@ -54,11 +111,11 @@ function(_setup_obs_studio)
 
   if(OS_WINDOWS)
     set(_cmake_generator "${CMAKE_GENERATOR}")
-    set(_cmake_arch "-A ${arch},version=${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}")
-    set(_cmake_extra "-DCMAKE_SYSTEM_VERSION=${CMAKE_SYSTEM_VERSION} -DCMAKE_ENABLE_SCRIPTING=OFF")
+    set(_cmake_arch -A "${arch},version=${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}")
+    set(_cmake_extra "-DCMAKE_SYSTEM_VERSION=${CMAKE_SYSTEM_VERSION}" -DENABLE_SCRIPTING=OFF)
   elseif(OS_MACOS)
     set(_cmake_generator "Xcode")
-    set(_cmake_arch "-DCMAKE_OSX_ARCHITECTURES:STRING='arm64;x86_64'")
+    set(_cmake_arch "-DCMAKE_OSX_ARCHITECTURES:STRING=arm64\;x86_64")
     set(_cmake_extra "-DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
   endif()
 
@@ -66,9 +123,9 @@ function(_setup_obs_studio)
   execute_process(
     COMMAND
       "${CMAKE_COMMAND}" -S "${dependencies_dir}/${_obs_destination}" -B
-      "${dependencies_dir}/${_obs_destination}/build_${arch}" -G ${_cmake_generator} "${_cmake_arch}"
+      "${dependencies_dir}/${_obs_destination}/build_${arch}" -G "${_cmake_generator}" ${_cmake_arch}
       -DOBS_CMAKE_VERSION:STRING=3.0.0 -DENABLE_PLUGINS:BOOL=OFF -DENABLE_FRONTEND:BOOL=OFF
-      -DOBS_VERSION_OVERRIDE:STRING=${_obs_version} "-DCMAKE_PREFIX_PATH='${CMAKE_PREFIX_PATH}'" ${_is_fresh}
+      -DOBS_VERSION_OVERRIDE:STRING=${_obs_version} "-DCMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}" ${_is_fresh}
       ${_cmake_extra}
     RESULT_VARIABLE _process_result
     COMMAND_ERROR_IS_FATAL ANY
@@ -118,17 +175,19 @@ endfunction()
 
 # _check_dependencies: Fetch and extract pre-built OBS build dependencies
 function(_check_dependencies)
+  file(MAKE_DIRECTORY "${dependencies_dir}")
+  file(LOCK "${dependencies_dir}/.starter-dependencies.lock" GUARD FUNCTION TIMEOUT 120)
   file(READ "${CMAKE_CURRENT_SOURCE_DIR}/buildspec.json" buildspec)
 
-  string(JSON dependency_data GET ${buildspec} dependencies)
+  string(JSON dependency_data GET "${buildspec}" dependencies)
 
   foreach(dependency IN LISTS dependencies_list)
-    string(JSON data GET ${dependency_data} ${dependency})
-    string(JSON version GET ${data} version)
-    string(JSON hash GET ${data} hashes ${platform})
-    string(JSON url GET ${data} baseUrl)
-    string(JSON label GET ${data} label)
-    string(JSON revision ERROR_VARIABLE error GET ${data} revision ${platform})
+    string(JSON data GET "${dependency_data}" ${dependency})
+    string(JSON version GET "${data}" version)
+    string(JSON hash GET "${data}" hashes ${platform})
+    string(JSON url GET "${data}" baseUrl)
+    string(JSON label GET "${data}" label)
+    string(JSON revision ERROR_VARIABLE error GET "${data}" revision ${platform})
 
     message(STATUS "Setting up ${label} (${arch})")
 
@@ -146,74 +205,24 @@ function(_check_dependencies)
       string(REPLACE "-REVISION" "" file "${file}")
     endif()
 
-    if(EXISTS "${dependencies_dir}/.dependency_${dependency}_${arch}.sha256")
-      file(
-        READ
-        "${dependencies_dir}/.dependency_${dependency}_${arch}.sha256"
-        OBS_DEPENDENCY_${dependency}_${arch}_HASH
-      )
-    endif()
-
-    set(skip FALSE)
-    if(dependency STREQUAL prebuilt OR dependency STREQUAL qt6)
-      if(OBS_DEPENDENCY_${dependency}_${arch}_HASH STREQUAL ${hash})
-        _check_deps_version(${version})
-
-        if(found)
-          set(skip TRUE)
-        endif()
-      endif()
-    endif()
-
-    if(skip)
-      message(STATUS "Setting up ${label} (${arch}) - skipped")
-      continue()
-    endif()
-
     if(dependency STREQUAL obs-studio)
-      set(url ${url}/${file})
+      set(url "${url}/${file}")
     else()
-      set(url ${url}/${version}/${file})
+      set(url "${url}/${version}/${file}")
     endif()
-
-    if(NOT EXISTS "${dependencies_dir}/${file}")
-      message(STATUS "Downloading ${url}")
-      file(DOWNLOAD "${url}" "${dependencies_dir}/${file}" STATUS download_status EXPECTED_HASH SHA256=${hash})
-
-      list(GET download_status 0 error_code)
-      list(GET download_status 1 error_message)
-      if(error_code GREATER 0)
-        message(STATUS "Downloading ${url} - Failure")
-        file(REMOVE "${dependencies_dir}/${file}")
-        message(FATAL_ERROR "Unable to download ${url}, failed with error: ${error_message}")
-      else()
-        message(STATUS "Downloading ${url} - done")
-      endif()
-    endif()
-
-    if(NOT OBS_DEPENDENCY_${dependency}_${arch}_HASH STREQUAL ${hash})
-      file(REMOVE_RECURSE "${dependencies_dir}/${destination}")
-    endif()
-
-    if(NOT EXISTS "${dependencies_dir}/${destination}")
-      file(MAKE_DIRECTORY "${dependencies_dir}/${destination}")
-      if(dependency STREQUAL obs-studio)
-        file(ARCHIVE_EXTRACT INPUT "${dependencies_dir}/${file}" DESTINATION "${dependencies_dir}")
-      else()
-        file(ARCHIVE_EXTRACT INPUT "${dependencies_dir}/${file}" DESTINATION "${dependencies_dir}/${destination}")
-      endif()
-    endif()
-
-    file(WRITE "${dependencies_dir}/.dependency_${dependency}_${arch}.sha256" "${hash}")
-
+    set(archive "${dependencies_dir}/${file}")
+    set(owned "${dependencies_dir}/${destination}")
+    set(marker "${dependencies_dir}/.dependency_${dependency}_${arch}.sha256")
+    starter_verified_archive("${archive}" "${url}" "${hash}")
+    starter_extract_dependency("${archive}" "${owned}" "${marker}" "${hash}" "${dependency}" "${version}")
     if(dependency STREQUAL prebuilt)
-      list(APPEND CMAKE_PREFIX_PATH "${dependencies_dir}/${destination}")
+      list(PREPEND CMAKE_PREFIX_PATH "${dependencies_dir}/${destination}")
     elseif(dependency STREQUAL qt6)
-      list(APPEND CMAKE_PREFIX_PATH "${dependencies_dir}/${destination}")
+      list(PREPEND CMAKE_PREFIX_PATH "${dependencies_dir}/${destination}")
     elseif(dependency STREQUAL obs-studio)
       set(_obs_version ${version})
       set(_obs_destination "${destination}")
-      list(APPEND CMAKE_PREFIX_PATH "${dependencies_dir}")
+      list(PREPEND CMAKE_PREFIX_PATH "${dependencies_dir}")
     endif()
 
     message(STATUS "Setting up ${label} (${arch}) - done")

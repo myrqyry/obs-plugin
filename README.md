@@ -315,3 +315,16 @@ For separate opt-in ASan/UBSan and TSan diagnostics use
 `obs-plugin-ci/scripts/sanitized_ctest.py` with the matching SDK and
 `--minimum-tests 5`. Passing diagnostics are not a formal concurrency
 proof, real-time deadline guarantee, or instrumentation of libobs itself.
+
+### Legacy dependency cache integrity
+
+The upstream OBS 31 dependency path is retained for compatibility, with
+SHA-256 verification of both downloaded and cached compressed archives.
+If the resolver rejects a corrupt archive or an unowned/mismatched
+extraction, move the named suspect item aside after inspection; it will
+not delete or overwrite an existing dependency tree automatically.
+Use a trusted dependency directory and avoid external writes during
+configure. The extraction marker binds the original archive pin and
+version, not every later mutation of a local SDK or source checkout.
+Prefer the shared engine's verified installed-SDK receipt where possible.
+Run `python3 tests/test_dependency_cache.py` for local cache regressions.

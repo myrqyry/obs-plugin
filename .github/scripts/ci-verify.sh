@@ -9,6 +9,7 @@ case "$TARGET" in
   windows-x64|macos-arm64|macos-x86_64)
     python "$root/tests/test_native_adapter.py"
     python "$root/tests/test_buildspec.py"
+    python "$root/tests/test_dependency_cache.py"
     exec python "$engine/scripts/native_caller.py" "$root"
     ;;
   *) echo "Unsupported caller target: $TARGET" >&2; exit 1 ;;
