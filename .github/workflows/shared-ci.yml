@@ -11,7 +11,7 @@ jobs:
       profile: linux
       driver: caller
       engine-revision: 1ae02451126523bfd3b0775fde2a6e469aaf4777
-      minimum-tests: 3
+      minimum-tests: 5
       linux-sdk-cache: true
       linux-sdk-cache-recovery: true
       retry-safe-artifacts: true

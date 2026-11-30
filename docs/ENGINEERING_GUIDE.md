@@ -147,6 +147,31 @@ network requests, not only between calls. Do not infer capture-to-render
 latency from network RTT or inference completion age; correlate frames or
 calibrate actual audio/video output before applying offsets.
 
+#### Portable runtime building blocks
+
+The starter's `src/runtime/` contains narrowly scoped C++17 headers:
+SpscRing (exact power-of-two capacity, bounded partial/exact writes,
+consumer-only discard), RealtimeSnapshot (pinned read leases, one serialized
+publisher, possible diagnostic drop), LatestMailbox (one producer and one
+consumer with three ownership-separated CPU slots), GenerationToken,
+RetryBudget and WorkerHealth. Use scalar/packed atomics where those already
+solve the problem; do not force complex snapshots into trivial controls.
+A successful generation comparison is not atomic with a later commit:
+carry the epoch through the final consumer or serialize the check/commit.
+WorkerHealth and RetryBudget are worker-owned, not independently synchronized.
+Do not retain pointers outside mailbox/snapshot callbacks or resize their
+storage while a lane is active. Allocate large slots once on a control
+thread. GPU frame leases additionally need explicit completion/fences and
+retirement, not just a CPU mailbox. These mechanisms are not schedulers.
+
+GraphicsScope wraps explicit context entry in creation/destruction paths;
+BlendScope and FramebufferSrgbScope restore scoped state within an already
+active graphics context. Do not add unnecessary graphics entry inside
+video_render. The solid source and dim filter exercise these guards.
+The runtime CTests include a real OBS audio capture/worker/result path,
+blocked consumer and concurrent ownership stress. For an actual derived
+plugin, also qualify its real model/codec/graphics/callback path.
+
 ### Qt, themes and native docks
 
 Preserve the OBS native action and setting semantics; use Qt6 and link the

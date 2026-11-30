@@ -1,4 +1,5 @@
 #include <obs-module.h>
+#include "../runtime/graphics-scope.hpp"
 #include <plugin-support.h>
 #include <util/bmem.h>
 #include <algorithm>
@@ -28,9 +29,8 @@ void destroy(void *data)
 {
 	auto *state = static_cast<Dim *>(data);
 	if (state->effect) {
-		obs_enter_graphics();
+		const starter::runtime::GraphicsScope graphics;
 		gs_effect_destroy(state->effect);
-		obs_leave_graphics();
 	}
 	delete state;
 }
@@ -40,17 +40,18 @@ void *create(obs_data_t *settings, obs_source_t *context)
 	if (!state)
 		return nullptr;
 	char *path = obs_module_file("effects/starter-video-dim.effect");
-	obs_enter_graphics();
-	if (path)
-		state->effect = gs_effect_create_from_file(path, nullptr);
-	if (state->effect)
-		state->multiplier_param = gs_effect_get_param_by_name(state->effect, "multiplier");
-	if (state->effect && (!state->multiplier_param || !gs_effect_get_technique(state->effect, "Draw"))) {
-		gs_effect_destroy(state->effect);
-		state->effect = nullptr;
-		state->multiplier_param = nullptr;
+	{
+		const starter::runtime::GraphicsScope graphics;
+		if (path)
+			state->effect = gs_effect_create_from_file(path, nullptr);
+		if (state->effect)
+			state->multiplier_param = gs_effect_get_param_by_name(state->effect, "multiplier");
+		if (state->effect && (!state->multiplier_param || !gs_effect_get_technique(state->effect, "Draw"))) {
+			gs_effect_destroy(state->effect);
+			state->effect = nullptr;
+			state->multiplier_param = nullptr;
+		}
 	}
-	obs_leave_graphics();
 	bfree(path);
 	if (!state->effect)
 		obs_log(LOG_WARNING, "Video dim effect unavailable; passing input through");
@@ -92,10 +93,9 @@ void render(void *data, gs_effect_t *)
 							     OBS_ALLOW_DIRECT_RENDERING))
 		return;
 	gs_effect_set_float(state->multiplier_param, multiplier);
-	gs_blend_state_push();
+	const starter::runtime::BlendScope blend;
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
 	obs_source_process_filter_end(state->context, state->effect, 0, 0);
-	gs_blend_state_pop();
 }
 } // namespace
 

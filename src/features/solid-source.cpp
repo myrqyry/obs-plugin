@@ -1,4 +1,5 @@
 #include <obs-module.h>
+#include "../runtime/graphics-scope.hpp"
 #include <graphics/vec4.h>
 #include <atomic>
 #include <algorithm>
@@ -75,12 +76,10 @@ void render(void *data, gs_effect_t *)
 		vec4_from_rgba_srgb(&color, static_cast<uint32_t>(state));
 	else
 		vec4_from_rgba(&color, static_cast<uint32_t>(state));
-	const bool previous = gs_framebuffer_srgb_enabled();
-	gs_enable_framebuffer_srgb(linear);
+	const starter::runtime::FramebufferSrgbScope framebuffer(linear);
 	gs_effect_set_vec4(gs_effect_get_param_by_name(effect, "color"), &color);
 	while (gs_effect_loop(effect, "Solid"))
 		gs_draw_sprite(nullptr, 0, width(state), height(state));
-	gs_enable_framebuffer_srgb(previous);
 }
 } // namespace
 

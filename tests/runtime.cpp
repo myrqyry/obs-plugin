@@ -1,0 +1,261 @@
+#include "runtime/spsc-ring.hpp"
+#include "runtime/realtime-snapshot.hpp"
+#include "runtime/latest-mailbox.hpp"
+#include "runtime/worker-state.hpp"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <limits>
+#include <thread>
+#include <vector>
+
+using namespace starter::runtime;
+using namespace std::chrono_literals;
+
+#define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "%s:%d: %s failed\n", __FILE__, __LINE__, #expr); return false; } } while (false)
+
+static bool ring()
+{
+	SpscRing<int, 4> queue;
+	int in[] = {1, 2, 3, 4, 5, 6}, out[6]{};
+	CHECK(queue.capacity() == 4 && queue.read(out, 1) == 0);
+	CHECK(queue.write(in, 6) == 4);
+	CHECK(!queue.write_exact(in, 1));
+	CHECK(queue.read(out, 2) == 2 && out[0] == 1 && out[1] == 2);
+	CHECK(!queue.write_exact(in, 3));
+	CHECK(queue.write_exact(in + 4, 2));
+	CHECK(queue.read(out, 6) == 4 && out[0] == 3 && out[1] == 4 && out[2] == 5 && out[3] == 6);
+	CHECK(queue.write(in, 3) == 3 && queue.discard_available() == 3);
+	queue.reset_stopped();
+	CHECK(queue.read(out, 6) == 0 && queue.write(nullptr, 1) == 0 && !queue.write_exact(in, 0));
+
+	SpscRing<uint32_t, 64> concurrent;
+	constexpr uint32_t total = 200000;
+	std::atomic<bool> failed{false};
+	std::thread producer([&] {
+		for (uint32_t i = 1; i <= total;) {
+			uint32_t batch[13];
+			const auto n = std::min<uint32_t>(13, total - i + 1);
+			for (uint32_t j = 0; j < n; ++j)
+				batch[j] = i + j;
+			i += static_cast<uint32_t>(concurrent.write(batch, n));
+			if (failed.load())
+				return;
+			std::this_thread::yield();
+		}
+	});
+	uint32_t next = 1;
+	while (next <= total && !failed.load()) {
+		uint32_t batch[17];
+		const auto n = concurrent.read(batch, 17);
+		for (size_t i = 0; i < n; ++i)
+			if (batch[i] != next++)
+				failed = true;
+		if (!n)
+			std::this_thread::yield();
+	}
+	producer.join();
+	CHECK(!failed && next == total + 1);
+	return true;
+}
+
+struct Frame {
+	uint64_t sequence{};
+	std::array<uint64_t, 64> payload{};
+};
+static Frame frame(uint64_t n)
+{
+	Frame f;
+	f.sequence = n;
+	for (size_t i = 0; i < f.payload.size(); ++i)
+		f.payload[i] = n * 7919 + i;
+	return f;
+}
+static bool coherent(const Frame &f)
+{
+	for (size_t i = 0; i < f.payload.size(); ++i)
+		if (f.payload[i] != f.sequence * 7919 + i)
+			return false;
+	return true;
+}
+
+static bool snapshots()
+{
+	RealtimeSnapshot<Frame> snapshot;
+	Frame out;
+	CHECK(!snapshot.read(out));
+	CHECK(snapshot.publish(frame(1)));
+	std::atomic<bool> release{false}, one{false}, two{false}, ok{true};
+	auto hold = [&](uint64_t sequence, std::atomic<bool> &pinned) {
+		bool got = snapshot.visit([&](const Frame &f) noexcept {
+			pinned = true;
+			while (!release.load())
+				std::this_thread::yield();
+			if (f.sequence != sequence || !coherent(f))
+				ok = false;
+		});
+		if (!got) {
+			ok = false;
+			pinned = true;
+		}
+	};
+	std::thread a(hold, 1, std::ref(one));
+	while (!one.load())
+		std::this_thread::yield();
+	const bool second = snapshot.publish(frame(2));
+	std::thread b(hold, 2, std::ref(two));
+	while (!two.load())
+		std::this_thread::yield();
+	const bool third = snapshot.publish(frame(3));
+	const bool refused = !snapshot.publish(frame(4));
+	const bool latest = snapshot.read(out) && out.sequence == 3 && coherent(out);
+	release = true;
+	a.join();
+	b.join();
+	CHECK(ok && second && third && refused && latest);
+	CHECK(snapshot.publish(frame(4)));
+
+	std::atomic<bool> done{false};
+	std::atomic<unsigned> reads{0}, ready{0};
+	std::array<std::thread, 4> readers;
+	for (auto &reader : readers)
+		reader = std::thread([&] {
+			uint64_t previous = 0;
+			++ready;
+			do {
+				Frame f;
+				if (snapshot.read(f)) {
+					if (!coherent(f) || f.sequence < previous)
+						ok = false;
+					previous = f.sequence;
+					++reads;
+				}
+			} while (!done.load());
+		});
+	while (ready.load() != readers.size() || reads.load() < readers.size())
+		std::this_thread::yield();
+	unsigned published = 0, dropped = 0;
+	for (uint64_t i = 5; i < 50005; ++i)
+		(snapshot.publish(frame(i)) ? published : dropped)++;
+	done = true;
+	for (auto &reader : readers)
+		reader.join();
+	CHECK(ok && published > 0 && published + dropped == 50000);
+	CHECK(snapshot.publish(frame(50005)) && snapshot.read(out) && out.sequence == 50005);
+	std::printf("snapshot: %u published, %u skipped, %u coherent reads\n", published, dropped, reads.load());
+	return true;
+}
+
+static bool mailbox()
+{
+	LatestMailbox<Frame> box;
+	CHECK(!box.consume([](const Frame &) noexcept {}));
+	CHECK(!box.publish([](Frame &f) noexcept { f = frame(1); }));
+	std::atomic<bool> leased{false}, release{false}, ok{true};
+	std::thread consumer([&] {
+		const bool got = box.consume([&](const Frame &f) noexcept {
+			leased = true;
+			while (!release.load())
+				std::this_thread::yield();
+			if (f.sequence != 1 || !coherent(f))
+				ok = false;
+		});
+		if (!got) {
+			ok = false;
+			leased = true;
+		}
+	});
+	while (!leased.load())
+		std::this_thread::yield();
+	const bool first = !box.publish([](Frame &f) noexcept { f = frame(2); });
+	const bool replaced = box.publish([](Frame &f) noexcept { f = frame(3); });
+	release = true;
+	consumer.join();
+	uint64_t observed = 0;
+	CHECK(first && replaced && ok);
+	CHECK(box.consume([&](const Frame &f) noexcept { observed = f.sequence; }));
+	CHECK(observed == 3 && !box.consume([](const Frame &) noexcept {}));
+
+	constexpr uint64_t total = 100000;
+	std::atomic<bool> done{false};
+	uint64_t received = 0, last = 3, overwritten = 0;
+	std::thread reader([&] {
+		for (;;) {
+			const bool finished = done.load();
+			const bool got = box.consume([&](const Frame &f) noexcept {
+				if (!coherent(f) || f.sequence <= last)
+					ok = false;
+				last = f.sequence;
+				++received;
+			});
+			if (!got && finished)
+				return;
+			if (!got)
+				std::this_thread::yield();
+		}
+	});
+	for (uint64_t i = 4; i < total + 4; ++i)
+		if (box.publish([i](Frame &f) noexcept { f = frame(i); }))
+			++overwritten;
+	done = true;
+	reader.join();
+	CHECK(ok && last == total + 3 && received + overwritten == total);
+	std::printf("mailbox: %llu consumed, %llu superseded\n",
+		    static_cast<unsigned long long>(received), static_cast<unsigned long long>(overwritten));
+
+	// Allocate large payload slots once, then mutate in-place.
+	struct Payload { std::vector<unsigned char> bytes; };
+	LatestMailbox<Payload> buffers([] { return Payload{std::vector<unsigned char>(1024, 0)}; });
+	CHECK(!buffers.publish([](Payload &p) noexcept { p.bytes[17] = 42; }));
+	bool value = false;
+	CHECK(buffers.consume([&](const Payload &p) noexcept { value = p.bytes.size() == 1024 && p.bytes[17] == 42; }));
+	CHECK(value);
+	return true;
+}
+
+static bool worker_state()
+{
+	GenerationToken epoch;
+	const auto old = epoch.capture();
+	CHECK(epoch.is_current(old));
+	const auto next = epoch.advance();
+	CHECK(next != old && !epoch.is_current(old) && epoch.is_current(next));
+	RetryBudget retry(2);
+	CHECK(retry.take_retry() == 250ms);
+	retry.on_fault();
+	CHECK(retry.take_retry() == 500ms);
+	retry.on_success();
+	retry.on_fault();
+	CHECK(retry.take_retry() == 1000ms && !retry.take_retry());
+	retry.on_success();
+	CHECK(!retry.take_retry());
+	retry.on_success();
+	CHECK(retry.take_retry() == 250ms);
+	WorkerHealth health;
+	using State = WorkerHealth::State;
+	const auto start = WorkerHealth::Clock::time_point{};
+	CHECK(health.state(start, 100ms) == State::Waiting && !health.age(start));
+	CHECK(health.record(true, start, 4ms));
+	CHECK(health.state(start + 99ms, 100ms) == State::Recent);
+	CHECK(health.state(start + 100ms, 100ms) == State::Stale);
+	CHECK(health.age(start + 100ms) == 100ms);
+	CHECK(health.record(false, start + 101ms, 2ms) && health.state(start + 102ms, 100ms) == State::Error);
+	CHECK(!health.record(true, start + 50ms, 1ms));
+	CHECK(health.successes() == 1 && health.failures() == 1);
+	CHECK(health.record(true, start + 103ms, 3ms));
+	CHECK(health.state(start + 104ms, 100ms) == State::Recent && health.successes() == 2);
+	return true;
+}
+
+int main()
+{
+	if (!ring() || !snapshots() || !mailbox() || !worker_state())
+		return 1;
+	std::puts("Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");
+	return 0;
+}

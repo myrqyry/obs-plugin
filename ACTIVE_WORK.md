@@ -231,3 +231,55 @@ desktop dock test not part of that installer run. The initial exploratory
 package command exposed caller shell-variable leakage from ci_stage
 (global bin); made installed/base/bin local and verified the actual
 OBS33 staging path plus caller variable preservation. No live install.
+
+## Portable real-time runtime primitives
+
+Added five opt-in C++17 headers under src/runtime:
+SpscRing (fixed power-of-two exact usable capacity, partial/exact writes,
+consumer-only discard; drop-new), RealtimeSnapshot (three pinned slots,
+serialized publisher and concurrent readers; bounded drop/skip),
+LatestMailbox (SPSC private write/read slots, atomic middle exchange,
+overwrite pending not leased; preallocated CPU payload factory),
+GenerationToken/RetryBudget/WorkerHealth (epoch equality, worker-owned
+bounded recovery and monotonic observations), GraphicsScope/BlendScope/
+FramebufferSrgbScope. Retained existing efficient scalar and packed atomic
+settings; graphics guards now used by actual solid-source/video-dim.
+No new scheduler, general MPMC/GPU frame pool, or mandatory dependency.
+Sources inspected and lineage documented in PATTERN_SOURCES.md; no edits
+to originating plugins. A generation check does not serialize a commit;
+caller must tag/check at final consumer or serialize commit. Do not keep
+references past visit, resize in flight, or use lossy snapshots for required
+control delivery. All lanes must stop before destruction.
+
+TDD: tests/runtime.cpp first failed to compile because headers absent.
+Focused release test and real OBS audio callback fixture passed. Stress:
+200,000 ordered SPSC elements, 50,000 concurrent snapshot attempts with
+four readers, 100,000 mailbox publications with consumed+superseded
+accounting. Deterministic pinned-slot contention and leased frame test,
+generation, retry exhaustion/replenishment, health stale/error transitions.
+Real libobs source capture -> owned stereo sample blocks -> separate
+worker -> coherent telemetry/latest result, blocked consumer drops fifth
+block, retired generation rejected, newest result checked, normal
+callback removal and worker stop/join. Test-only source, not a production
+feature. Real existing source/filter render pixel tests cover graphics
+guard integration. Tests prove these exercised paths, not hard real-time
+latency, formal lock-free correctness or broad GPU performance.
+
+Linux CTest floor raised from 3 to 5; all feature matrix cases require
+both runtime test markers. Pinned shared OBS 32.2.0 caller: 10 generator
+tests, 3 buildspec tests, source privacy, all 16 feature subsets,
+base 5/5 CTests, staged load/unload and package audit passed.
+  /tmp/obs-starter-runtime32.fQBHxo/qualification.log
+  SHA256 e9dcfbe51a1d0d78bd2ad5c058f4d2ff995460c2b23b81d34f6e29eb0d7dbfb8
+OBS 33.0.3 relocated SDK + FFmpeg 8.1.3: all 16 installed feature subsets
+passed (not full shared caller/desktop).
+  /tmp/obs-starter-runtime33.eyJHgE/matrix.log
+Clang 18 shared diagnostic runner on base starter with OBS 32.2.0:
+ASan/UBSan 5/5 and separate TSan 5/5 passed, including new real audio
+handoff; external SDK libs not instrumented. Not all-feature/Qt sanitizer
+coverage. Logs/JUnit at /tmp/obs-starter-runtime-sanitizers.eERhtl.
+Final additive documentation, skill structure and generator inheritance
+checks passed (10/10 generator and 3/3 buildspec). No live installation,
+hosted dispatch, push or Windows/macOS execution. Future: native
+cross-platform shared CI adapters and optional worker/graphics primitives
+as real consumers justify (GPU fences, explicit multi-consumer frame pool).

@@ -75,6 +75,8 @@ class FeatureMatrix(unittest.TestCase):
                 output = run("xvfb-run", "-a", "ctest", "--test-dir", str(build),
                              "--output-on-failure", "--no-tests=error", "-V", env=env)
                 self.assertIn("100% tests passed", output)
+                self.assertIn("Runtime primitives: PASS", output)
+                self.assertIn("Runtime OBS audio: PASS", output)
                 self.assertEqual("Starter dock widget: PASS" in output, "native-dock" in features)
                 run("cmake", "--install", str(build), "--prefix", str(installed))
                 output = run("xvfb-run", "-a", str(build / "template-module-test"),

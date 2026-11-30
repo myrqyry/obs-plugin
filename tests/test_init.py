@@ -42,6 +42,13 @@ class InitPluginTests(unittest.TestCase):
             self.assertEqual((dest / "docs/ENGINEERING_GUIDE.md").read_bytes(),
                              (ROOT / "docs/ENGINEERING_GUIDE.md").read_bytes())
             self.assertFalse((dest / "docs/PATTERN_SOURCES.md").exists())
+            for name in ("spsc-ring.hpp", "realtime-snapshot.hpp", "latest-mailbox.hpp",
+                         "worker-state.hpp", "graphics-scope.hpp"):
+                header = Path("src/runtime") / name
+                self.assertEqual((dest / header).read_bytes(), (ROOT / header).read_bytes())
+            for name in ("runtime.cpp", "runtime-obs.cpp"):
+                test = Path("tests") / name
+                self.assertEqual((dest / test).read_bytes(), (ROOT / test).read_bytes())
             portable = {"obs-module-lifecycle", "obs-gpu-filter", "obs-realtime-worker",
                         "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification"}
             actual = {p.parent.name for p in (dest / "skills").glob("*/SKILL.md")}

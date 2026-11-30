@@ -97,3 +97,32 @@ lifecycle signals and worker health contracts are preferred to parallel APIs.
 The property and transform guidance describes mechanisms, not evidence that
 every plugin or target platform implements them. Native integration
 qualification remains project-specific.
+
+## Runtime primitive promotion
+
+- HyperDSP `de4536b41bc5a403e4b513e74a3f8fee096d7403`,
+  src/framework/dsp/realtime_snapshot.hpp: adapted its sequentially
+  consistent pinned-slot mechanism, bounded retries and diagnostic-drop
+  policy. The portable visitor is noexcept and success means a lease was
+  obtained; a copy-out method avoids retaining references.
+- Live Latent Lab Sound public
+  `24b78b3a16817eaad247d067b90a5a66f5db80c4`,
+  src/framework/ring-buffer.hpp and worker_recovery.hpp: retained exclusive
+  head/tail ownership, acquire/release publication and drop-new policy.
+  Portable ring uses compile-time exact power-of-two usable capacity and
+  generic trivially copyable owned blocks. Adapted the bounded three-attempt
+  recovery policy without Sound's model-specific admission conditions.
+- Live Latent Lab Sight public
+  `a5912fcbb2424899d63699d3efc5cc7a852c40c2`,
+  src/common/inference-health.hpp: adapted the worker-owned success/failure
+  and steady-clock freshness distinction, with explicit times and no
+  fabricated rate or hardware metric.
+- Framerot release `6690e5f`, src/codec-worker.h: inspired the distinction
+  between pending, in-flight and latest result. LatestMailbox is a new
+  CPU-only SPSC atomic-exchange implementation, not a copy of Framerot's
+  codec worker or an MPMC/GPU frame pool.
+- Existing solid-source/video-dim graphics paths and actual SDK graphics
+  APIs supply the small scope guards. OBS already supplies obs.hpp object
+  ownership wrappers; no duplicate general reference-counting layer.
+
+Read current sources; no changes to the originating plugins.

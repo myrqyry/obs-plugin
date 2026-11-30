@@ -242,3 +242,47 @@ made since the upgrade. Only Linux x86_64, OBS 32.2.0/33.0.3 are supported
 by this installer. A successful byte transaction is not runtime
 qualification; test the actual installed module with the matching SDK.
 Never install the generic template into a live profile by default.
+
+### Small reusable native runtime utilities
+
+Generated projects inherit `src/runtime/` and the corresponding tests.
+These are opt-in C++17 headers, not a mandatory thread pool or plugin
+framework. Choose the ownership policy that matches the actual caller.
+
+| Header | Contract |
+|---|---|
+| `spsc-ring.hpp` | Fixed power-of-two usable capacity; one producer/consumer, drop new, partial or exact write, consumer-only discard, reset while stopped |
+| `realtime-snapshot.hpp` | Three pinned slots, one serialized publisher and concurrent readers; bounded attempts may skip publication or read |
+| `latest-mailbox.hpp` | Three independently owned slots, one producer/consumer; supersede unread work, never overwrite an in-flight lease; optional preallocated payload factory |
+| `worker-state.hpp` | Generation token, worker-owned monotonic progress, bounded 250/500/1000 ms retry admissions |
+| `graphics-scope.hpp` | Scoped explicit context entry, blend-state restoration and framebuffer sRGB restoration; guards do not acquire context implicitly in render |
+
+Do not use lossy snapshots for mandatory settings delivery; a scalar or
+packed atomic can be simpler. Generation equality alone is not a commit
+lock: revalidate at a serialized final commit or carry the token to the
+consumer. The mailbox is for CPU payloads with synchronous leases, not
+a general GPU fence or multi-consumer frame pool. Stop and join all lanes
+before destroying/reconfiguring storage. The headers do not start
+workers or impose a scheduler; the caller owns cancellation, waits,
+thread lifetime and the cost of its fill/visit callbacks.
+
+For periodic audio input with block period T and an initially empty queue,
+a half-open worker pause of length P requires at least ceil(P/T) block
+slots under ideal arrival timing; add existing backlog and jitter margin.
+Round up to the ring's power-of-two capacity and measure catch-up and
+latency independently. A full ring does not make an overloaded pipeline
+stable. A three-slot 1080p RGBA8 mailbox costs about 23.73 MiB of raw
+payload, excluding staging, textures and overhead.
+
+The Linux CTest floor is now five. `runtime-primitives` covers ordered
+concurrent handoff, blocked reader/overflow, coherent snapshots, superseded
+frames, generation and monotonic recovery. `runtime-obs-audio` uses a real
+libobs audio source capture callback to copy planar stereo samples into
+an owned queue, process them on a worker, reject a retired epoch, expose
+a coherent snapshot/latest result, and join before shutdown.
+The audio fixture is test-only; it does not add a production feature.
+Existing real video pixel tests exercise the graphics guards.
+For separate opt-in ASan/UBSan and TSan diagnostics use
+`obs-plugin-ci/scripts/sanitized_ctest.py` with the matching SDK and
+`--minimum-tests 5`. Passing diagnostics are not a formal concurrency
+proof, real-time deadline guarantee, or instrumentation of libobs itself.

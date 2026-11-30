@@ -14,7 +14,8 @@ mutation owner rather than assuming all OBS callbacks share a thread.
    ownership and shutdown order. Keep I/O, codec/model loading and
    unbounded waits off real-time callbacks. Allocate working buffers
    outside steady-state work when feasible.
-2. Choose the handoff by semantics: SPSC samples drop new data and retain
+2. Inspect src/runtime/ for the matching portable primitive and its tests;
+   keep scalar atomics where sufficient. Choose the handoff by semantics: SPSC samples drop new data and retain
    exclusive head/tail ownership; a safely protected live packet queue may
    drop old packets and bound both bytes and time; latest-result mailboxes
    may discard stale frames; small diagnostics may skip a publication.
@@ -33,7 +34,8 @@ mutation owner rather than assuming all OBS callbacks share a thread.
    only count continuous fresh observations while advancement is expected.
    A wake without an updated cancel predicate is not a stop mechanism.
 5. Force a blocked consumer, overflow, reset, stale result, failure/retry
-   and shutdown in focused tests. For DSP use measurable signals and
+   and shutdown in focused tests. Run runtime-primitives and
+   runtime-obs-audio CTests as appropriate, then the real consumer path. For DSP use measurable signals and
    finite/bypass/latency checks; for neural/media exercise the real selected
    model/codec/host callback, not a fixture masquerading as inference.
 
