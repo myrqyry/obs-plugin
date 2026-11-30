@@ -19,6 +19,13 @@ and native docks section of docs/ENGINEERING_GUIDE.md.
    destroyed objects; defer rebuild/destruction of menu owners until their
    menu finishes. Re-resolve host controls that OBS replaces. Preserve
    native action identity, keyboard operation and Studio Mode semantics.
+   Invalidate queued selections/inspections on scene collection changes.
+   For read-only native property introspection, resolve the exact public
+   source or attached filter again, bound recursive group/schema traversal,
+   omit text, passwords, paths and compound values, and release properties
+   and settings. Do not imply write capability from schema discovery.
+   Native probes should wait on bounded observed state, not fixed cleanup
+   delays that race queued dispatch.
 3. Derive geometry from actual available width, text metrics, DPI and
    appearance scale. Keep circular hit targets square, reserve hover
    action slots, and clamp radii to control size. Use the active surface's

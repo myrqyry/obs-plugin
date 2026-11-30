@@ -20,6 +20,11 @@ runtime merely by documenting one.
    private/removed sources and recheck current source and manifest before
    invoking. Admission is not completion; the provider owns execution
    and mutation thread. No arbitrary arguments or shell commands in v1.
+   Attached-filter actions require the exact public parent and attached
+   filter UUID/type, revalidated at invocation. Reject detached or
+   replaced filters rather than falling back to names. Keep event
+   generations, deduplication and cancellation explicit; do not claim
+   admission is a completion or seek acknowledgement.
 3. For snapshots, check version and size, copy into caller-owned bounded
    buffers, preserve topology/units and coherent sequence/age. Do not
    retain provider pointers or perform network I/O in a read. Resolve

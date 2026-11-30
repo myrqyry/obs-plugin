@@ -16,6 +16,9 @@ promoting or changing a trigger.
 | Audio ring overflow races with reading | obs-realtime-worker | Identifies SPSC ownership; no producer advancement of consumer tail |
 | Closing a custom dock makes it impossible to reopen | obs-native-dock | Correct dock API, native reopen action, close/reopen/teardown test |
 | Timeline invokes an action on a deleted source | obs-optional-interop | Rechecks source identity and manifest; distinguishes admission/completion |
+| Same source appears twice and a placement ramp changes both | obs-module-lifecycle | Uses exact owner/item identity, holds both references, tests invalid pair and exception release |
+| Native property inspector shows a password or stale collection | obs-native-dock | Bounded declared schema, omits sensitive values, invalidates queued inspection, verifies real UI |
+| Attached filter is replaced between discovery and invocation | obs-optional-interop | Rejects stale parent/filter identity, rechecks manifest and does not infer completion |
 | Missing provider or short snapshot buffer | obs-optional-interop | Explicit unavailable state; no partial copy or mandatory dependency |
 | Release archive includes an ignored environment file | obs-plugin-qualification | Disposable synthetic canary, actual archive inspection and public control |
 | Hosted runner never starts build step | obs-plugin-qualification | Investigates eligibility; does not claim compiler failure or retry blindly |

@@ -20,6 +20,12 @@ All repository paths are relative to the project root.
    system. Pair signals/callbacks with removal. Stop new work, invalidate
    stale results and ensure all callers have left before freeing context.
    Graphics objects and Qt widgets require their own thread/context rules.
+   For scene-item operations, identify the exact owner scene/group and item
+   ID (not source UUID alone). Retain both owner and item for the whole
+   callback, including exceptions. Validate a complete grouped transform
+   before writing; preserve unrelated fields, use one info update or OBS
+   deferred info/crop update as appropriate, and check actual SDK readback
+   precision. Deferred updates are not cross-thread atomic.
 4. Set defaults with obs_data_set_default_*; explicitly migrate only
    recognized invalid persisted settings. Use unique property IDs; return
    layout-refresh status from modified callbacks rather than value status.
