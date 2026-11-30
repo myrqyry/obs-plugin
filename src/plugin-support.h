@@ -18,20 +18,30 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
 
+#include <util/base.h>
+#if defined(_MSC_VER)
+#include <sal.h>
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char *PLUGIN_NAME;
 extern const char *PLUGIN_VERSION;
 
+#if defined(_MSC_VER)
+void obs_log(int log_level, _Printf_format_string_ const char *format, ...);
+#elif defined(__GNUC__) || defined(__clang__)
+void obs_log(int log_level, const char *format, ...) __attribute__((format(printf, 2, 3)));
+#else
 void obs_log(int log_level, const char *format, ...);
-extern void blogva(int log_level, const char *format, va_list args);
+#endif
 
 #ifdef __cplusplus
 }

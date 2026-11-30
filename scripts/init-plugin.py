@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Create a new plugin from the tracked starter; never modify the source."""
+import argparse
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+ROOT_FILES = {".clang-format", ".gersemirc", ".gitignore", "CMakeLists.txt",
+              "CMakePresets.json", "LICENSE", "README.md", "buildspec.json"}
+ROOT_DIRS = {".github", "build-aux", "cmake", "data", "src", "tests", "scripts"}
+RESERVED = {"all", "clean", "help", "install", "test", "package",
+            "package_source", "edit_cache", "rebuild_cache", "plugin-support",
+            "template-logging-test", "template-module-test"}
+
+
+def single_line(value):
+    if not value or value != value.strip() or any(ord(c) < 32 or c in '"\\;' for c in value):
+        raise ValueError("Metadata must be a nonempty single line without quotes, backslashes or semicolons")
+    return value
+
+
+def generate(args):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", args.name) or args.name.lower() in RESERVED:
+        raise ValueError("Invalid or reserved module name")
+    for field in ("display_name", "author", "email", "website", "bundle_id", "description"):
+        single_line(getattr(args, field))
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", args.email):
+        raise ValueError("Invalid email")
+    url = urlsplit(args.website)
+    if url.scheme not in ("https", "http") or not url.hostname:
+        raise ValueError("Website must be an HTTP(S) URL")
+    if not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", args.bundle_id):
+        raise ValueError("Invalid reverse-DNS bundle identifier")
+    dest = args.destination.resolve()
+    if dest == ROOT or ROOT in dest.parents or dest.exists():
+        raise ValueError("Choose a new directory outside this template")
+    spec = json.loads((ROOT / "buildspec.json").read_text())
+    previous = spec["name"]
+    spec.update(name=args.name, displayName=args.display_name, author=args.author,
+                email=args.email, website=args.website)
+    spec["platformConfig"]["macos"]["bundleId"] = args.bundle_id
+    files = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"]).decode().split("\0")
+    paths = {}
+    for name in files:
+        if not name:
+            continue
+        path = Path(name)
+        if path.parts[0] not in ROOT_DIRS and name not in ROOT_FILES:
+            continue
+        src = ROOT / path
+        # The upstream formatter aliases are symlinks on Unix and may be
+        # plain link-target files on Windows. Materialize their shared script
+        # as executable files; reject any other symbolic links.
+        if name in {"build-aux/run-clang-format", "build-aux/run-gersemi", "build-aux/run-swift-format"}:
+            formatter = ROOT / "build-aux/.run-format.zsh"
+            if src.is_symlink():
+                if src.resolve() != formatter:
+                    raise ValueError(f"Unexpected formatter link: {name}")
+            elif src.read_bytes() not in (b".run-format.zsh", formatter.read_bytes()):
+                raise ValueError(f"Unexpected formatter alias: {name}")
+            src = formatter
+        if src.is_symlink() or not src.is_file() or not src.resolve().is_relative_to(ROOT):
+            raise ValueError(f"Not a confined regular template file: {name}")
+        paths[path] = src
+    if not ROOT_FILES.issubset({p.as_posix() for p in paths}):
+        raise ValueError("Incomplete tracked template")
+    workflow = ROOT / ".github/workflows/shared-ci.yml"
+    text = workflow.read_text()
+    marker = f"      module: {previous}\n"
+    if text.count(marker) != 1:
+        raise ValueError("Shared workflow module does not match buildspec")
+    dest.mkdir()
+    for path, src in paths.items():
+        target = dest / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+    (dest / "buildspec.json").write_text(json.dumps(spec, indent=4, ensure_ascii=False) + "\n")
+    (dest / "data/locale/en-US.ini").write_text(
+        f'Plugin.Name="{args.display_name}"\nPlugin.Description="{args.description}"\n')
+    (dest / ".github/workflows/shared-ci.yml").write_text(
+        text.replace(marker, f"      module: {args.name}\n"))
+    (dest / "README.md").write_text(
+        f"# {args.display_name}\n\n{args.description}\n\n"
+        "Generated from the OBS starter. See the template's development guide at "
+        "https://github.com/myrqyry/obs-plugin.\n\n"
+        "Build: `cmake --preset ubuntu-x86_64 -DENABLE_TESTS=ON`; "
+        "`cmake --build --preset ubuntu-x86_64`; "
+        "`xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure`.\n"
+        "Run Shared OBS starter qualification manually for Linux test artifacts.\n"
+        "License: see LICENSE.\n")
+    print(dest)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    for field in ("name", "display-name", "author", "email", "website", "bundle-id"):
+        parser.add_argument("--" + field, required=True)
+    parser.add_argument("--description", default="Native OBS plugin")
+    args = parser.parse_args()
+    try:
+        generate(args)
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

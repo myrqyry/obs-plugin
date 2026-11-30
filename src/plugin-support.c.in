@@ -17,23 +17,37 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
 #include <plugin-support.h>
+#include <stdint.h>
 
 const char *PLUGIN_NAME = "@CMAKE_PROJECT_NAME@";
 const char *PLUGIN_VERSION = "@CMAKE_PROJECT_VERSION@";
 
 void obs_log(int log_level, const char *format, ...)
 {
-	size_t length = 4 + strlen(PLUGIN_NAME) + strlen(format);
-
-	char *template = malloc(length + 1);
-
-	snprintf(template, length, "[%s] %s", PLUGIN_NAME, format);
-
-	va_list(args);
-
+	char stack[512];
+	const size_t name_length = strlen(PLUGIN_NAME);
+	const size_t format_length = strlen(format);
+	char *prefixed = stack;
+	va_list args;
 	va_start(args, format);
-	blogva(log_level, template, args);
-	va_end(args);
 
-	free(template);
+	/* Keep the format intact: libobs consumes the original arguments once. */
+	if (format_length > SIZE_MAX - 4 || name_length > SIZE_MAX - 4 - format_length) {
+		blogva(log_level, format, args);
+		va_end(args);
+		return;
+	}
+	const size_t length = name_length + format_length + 4;
+	if (length > sizeof stack)
+		prefixed = malloc(length);
+	if (prefixed) {
+		snprintf(prefixed, length, "[%s] %s", PLUGIN_NAME, format);
+		blogva(log_level, prefixed, args);
+	} else {
+		/* Logging should survive memory pressure, even without our prefix. */
+		blogva(log_level, format, args);
+	}
+	va_end(args);
+	if (prefixed != stack)
+		free(prefixed);
 }

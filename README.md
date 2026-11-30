@@ -57,3 +57,58 @@ To create a release, an appropriately named tag needs to be pushed to the `main`
 ## Signing and Notarizing on macOS
 
 Basic concepts of codesigning and notarization on macOS are explained in the correspodning [Wiki article](https://github.com/obsproject/obs-plugintemplate/wiki/Codesigning-On-macOS) which has a specific section for the [GitHub Actions setup](https://github.com/obsproject/obs-plugintemplate/wiki/Codesigning-On-macOS#setting-up-code-signing-for-github-actions).
+
+## Loam starter extensions
+
+This maintained starter adds a checked project generator and an opt-in
+shared CI qualification path. The original template's Windows/macOS
+bootstrap and release workflows remain available; they are not yet
+qualified against the shared engine. The legacy dependency pin is unchanged.
+
+### Create a new plugin
+
+From a Git checkout of this template (Python 3.11+, Git):
+
+    python3 scripts/init-plugin.py ../my-native-filter \
+      --name my-native-filter --display-name "My Native Filter" \
+      --author "Example Developer" --email dev@example.com \
+      --website https://example.com --bundle-id org.example.nativefilter
+
+The generator creates a new directory only, copies the tracked starter
+files (not build products or repository history), sets build metadata,
+English locale strings and the shared workflow module identity, and
+retains the upstream GPL license. It refuses an existing destination,
+unsafe names and multiline metadata. Initialize your own Git repository
+after generating. The current archetype is the minimal native module;
+source/filter/dock variants are future work.
+
+### Local tests on Linux
+
+Install compatible OBS development headers, CMake 3.28+, Ninja and Xvfb.
+
+    cmake --preset ubuntu-x86_64 -DENABLE_TESTS=ON
+    cmake --build --preset ubuntu-x86_64
+    xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure --no-tests=error
+    python3 tests/test_init.py
+
+Use an explicit SDK config with `-Dlibobs_DIR=/path/to/sdk/lib/cmake/libobs`
+to select a different installed SDK. Do not replace the system's runtime
+libraries. The tests check formatting and allocation failure, localized
+metadata, and loading/initializing/unloading the real module with libobs.
+They do not certify the full OBS frontend, render or device behavior.
+
+### Shared CI
+
+The manually dispatched **Shared OBS starter qualification** workflow
+uses the existing [obs-plugin-ci](https://github.com/myrqyry/obs-plugin-ci)
+engine at an immutable revision. It targets Linux OBS 32.2.0 and 33.0.3,
+uses fingerprinted SDK caching and verifies each staged module with the
+appropriate libobs before packaging. It includes the GPL license and
+locale data and produces checksum-verified test archives; it does not
+publish a release. Hosted qualification is still pending. The original
+legacy workflow is intentionally not removed until the corresponding
+platform contracts have been qualified.
+
+For any plugin with additional assets or registration behavior, extend the
+caller-specific stage and runtime checks rather than relying on this empty
+starter's test count.

@@ -32,3 +32,13 @@ void obs_module_unload(void)
 {
 	obs_log(LOG_INFO, "plugin unloaded");
 }
+
+const char *obs_module_name(void)
+{
+	return obs_module_text("Plugin.Name");
+}
+
+const char *obs_module_description(void)
+{
+	return obs_module_text("Plugin.Description");
+}

@@ -6,6 +6,8 @@ project(${_name} VERSION ${_version})
 
 option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" OFF)
 option(ENABLE_QT "Use Qt functionality" OFF)
+option(ENABLE_TESTS "Build the starter regression tests" OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(compilerconfig)
 include(defaults)
@@ -13,20 +15,25 @@ include(helpers)
 
 add_library(${CMAKE_PROJECT_NAME} MODULE)
 
-find_package(libobs REQUIRED)
+if(NOT TARGET OBS::libobs)
+  find_package(libobs REQUIRED)
+endif()
+target_link_libraries(plugin-support PUBLIC OBS::libobs)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
 
 if(ENABLE_FRONTEND_API)
-  find_package(obs-frontend-api REQUIRED)
+  if(NOT TARGET OBS::obs-frontend-api)
+    find_package(obs-frontend-api REQUIRED)
+  endif()
   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::obs-frontend-api)
 endif()
 
 if(ENABLE_QT)
-  find_package(Qt6 COMPONENTS Widgets Core)
+  find_package(Qt6 REQUIRED COMPONENTS Widgets Core)
   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::Core Qt6::Widgets)
   target_compile_options(
     ${CMAKE_PROJECT_NAME}
-    PRIVATE $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-quoted-include-in-framework-header -Wno-comma>
+    PRIVATE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Wno-quoted-include-in-framework-header -Wno-comma>
   )
   set_target_properties(
     ${CMAKE_PROJECT_NAME}
@@ -37,3 +44,21 @@ endif()
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c)
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
+
+if(ENABLE_TESTS)
+  enable_testing()
+  add_executable(template-logging-test tests/logging.c)
+  target_link_libraries(template-logging-test PRIVATE plugin-support)
+  add_test(NAME logging-format COMMAND template-logging-test)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(template-module-test tests/module-load.c)
+    target_link_libraries(template-module-test PRIVATE OBS::libobs)
+    add_test(NAME module-load COMMAND template-module-test
+      "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>" "${CMAKE_CURRENT_SOURCE_DIR}/data")
+  endif()
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_definitions(template-logging-test PRIVATE TEST_WRAP_MALLOC)
+    target_link_options(template-logging-test PRIVATE "LINKER:--wrap=malloc")
+    add_test(NAME logging-allocation-failure COMMAND template-logging-test oom)
+  endif()
+endif()

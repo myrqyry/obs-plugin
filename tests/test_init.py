@@ -1,0 +1,61 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+GENERATOR = ROOT / "scripts/init-plugin.py"
+
+
+class InitPluginTests(unittest.TestCase):
+    def invoke(self, dest, name="test-starter", *extra):
+        return subprocess.run(
+            [sys.executable, str(GENERATOR), str(dest), "--name", name,
+             "--display-name", "Test Starter", "--author", "Developer",
+             "--email", "dev@example.com", "--website", "https://example.com",
+             "--bundle-id", "org.example.teststarter", *extra],
+            capture_output=True, text=True,
+        )
+
+    def test_creates_consistent_project_and_excludes_build_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "created"
+            result = self.invoke(dest)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            spec = json.loads((dest / "buildspec.json").read_text())
+            self.assertEqual(spec["name"], "test-starter")
+            self.assertEqual(spec["displayName"], "Test Starter")
+            self.assertEqual(spec["platformConfig"]["macos"]["bundleId"], "org.example.teststarter")
+            self.assertIn('Plugin.Name="Test Starter"', (dest / "data/locale/en-US.ini").read_text())
+            self.assertIn("module: test-starter", (dest / ".github/workflows/shared-ci.yml").read_text())
+            self.assertEqual((dest / "LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
+            self.assertFalse((dest / ".git").exists())
+            self.assertFalse((dest / "build_local").exists())
+            self.assertEqual((dest / "build-aux/run-clang-format").read_bytes(),
+                             (ROOT / "build-aux/.run-format.zsh").read_bytes())
+
+    def test_rejects_unsafe_name_and_preserves_existing_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "created"
+            result = self.invoke(dest, "../bad")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(dest.exists())
+            dest.mkdir()
+            sentinel = dest / "owned"
+            sentinel.write_text("keep")
+            result = self.invoke(dest)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(sentinel.read_text(), "keep")
+
+    def test_rejects_metadata_injection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "created"
+            result = self.invoke(dest, "safe", "--display-name", "Name\nPlugin.Description=bad")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(dest.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

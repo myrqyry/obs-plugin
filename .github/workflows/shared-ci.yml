@@ -1,0 +1,24 @@
+name: Shared OBS starter qualification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@1ae02451126523bfd3b0775fde2a6e469aaf4777
+    with:
+      module: plugintemplate-for-obs
+      profile: linux
+      driver: caller
+      engine-revision: 1ae02451126523bfd3b0775fde2a6e469aaf4777
+      minimum-tests: 3
+      linux-sdk-cache: true
+      linux-sdk-cache-recovery: true
+      retry-safe-artifacts: true
+      retry-safe-engine-artifacts: true
+      collect-qualification: true
+      required-paths: |
+        .github/scripts/ci-project.sh
+        tests
+        data
+        LICENSE
