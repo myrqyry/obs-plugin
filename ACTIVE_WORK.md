@@ -352,3 +352,11 @@ missing owned tree, wrong VERSION before publication, file:// download
 hash/publish, child CMake argv recording for Windows and macOS. Generated
 child passed initial six before additive argv test. Wired tests into both
 shared caller paths. Legacy Windows/macOS builds remain unqualified.
+
+Native-only planner correction: the pinned aggregate qualification
+collector requires a Linux engine row even for a deliberate native-only
+selection. Actual pinned planner reproduced rejection with constant true
+collect flag. Conditional collector now enabled only when all targets
+or Linux selected; each native leg still has its own archive gate.
+Four selected matrix profiles passed the pinned planner (native-only 6,
+full 8, Linux 2, mixed 4); all six adapter tests passed. No hosted run.

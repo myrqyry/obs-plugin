@@ -140,7 +140,9 @@ platform contracts have been qualified.
 For an opt-in native qualification run, choose `profile: full` and
 optionally restrict `targets` to comma-separated `windows-x64`,
 `macos-arm64`, and/or `macos-x86_64`; `obs-versions` can select
-`32.2.0` or `33.0.3`. The pinned engine owns SDK acquisition,
+`32.2.0` or `33.0.3`. For a native-only target selection the aggregate Linux collector is disabled;
+all selected native legs still independently verify their archives.
+The pinned engine owns SDK acquisition,
 native generator, archive verification, architecture checks and macOS
 ad-hoc signing. The caller runs the actual SDK-independent
 `runtime-primitives` CTest before staging, with a JUnit check that refuses

@@ -32,7 +32,9 @@ jobs:
       linux-sdk-cache-recovery: true
       retry-safe-artifacts: true
       retry-safe-engine-artifacts: true
-      collect-qualification: true
+      # The aggregate collector reuses a Linux engine bundle. Native-only
+      # runs still get each leg's archive verification.
+      collect-qualification: ${{ inputs.targets == '' || contains(inputs.targets, 'linux-x86_64') }}
       required-paths: |
         .github/scripts/ci-project.sh
         .github/scripts/ci-native.py

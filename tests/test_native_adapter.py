@@ -67,6 +67,32 @@ class NativeAdapter(unittest.TestCase):
                 hook.stage(ROOT, installed, stage, "windows-x64", "32.2.0")
             self.assertFalse(stage.exists())
 
+    def test_native_only_selection_uses_pinned_planner_without_linux_collector(self):
+        workflow = (ROOT / ".github/workflows/shared-ci.yml").read_text()
+        expression = "collect-qualification: ${{ inputs.targets == '' || contains(inputs.targets, 'linux-x86_64') }}"
+        # Exercise the pinned planner itself; a constant true collector
+        # rejects native-only jobs before they reach the caller.
+        engine_workflow = (ENGINE / ".github/workflows/build.yml").read_text()
+        block = engine_workflow.split("python3 - <<'PYTHON'\n", 1)[1].split("\n          PYTHON", 1)[0]
+        import textwrap
+        plan = textwrap.dedent(block)
+        for profile, targets, count in (("full", "windows-x64,macos-arm64,macos-x86_64", 6),
+                                        ("full", "", 8), ("linux", "", 2),
+                                        ("full", "linux-x86_64,windows-x64", 4)):
+            with self.subTest(profile=profile, targets=targets), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "output"
+                collect = (not targets or "linux-x86_64" in targets) if expression in workflow else True
+                env = {**os.environ, "PROFILE": profile, "TARGETS": targets, "OBS_VERSIONS": "",
+                       "DRIVER": "caller", "SOURCE_PACKAGE": "false", "MODULE": "example",
+                       "PUBLIC_NAME": "example", "MINIMUM_TESTS": "5",
+                       "ENGINE_REVISION": "a" * 40, "COLLECT_QUALIFICATION": str(collect).lower(),
+                       "UPLOAD_ARTIFACTS": "true", "GITHUB_OUTPUT": str(output)}
+                result = subprocess.run([sys.executable, "-c", plan], env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                matrix = json.loads(output.read_text().splitlines()[0].split("=", 1)[1])
+                self.assertEqual(len(matrix["include"]), count)
+        self.assertIn(expression, workflow)
+
     def fixture(self, installed, hook, target):
         module = hook.MODULE
         if target == "windows-x64":
