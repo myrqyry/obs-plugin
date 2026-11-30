@@ -1,6 +1,20 @@
 name: Shared OBS starter qualification
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Linux qualification or opt-in native compile/package matrix
+        type: choice
+        options: [linux, linux-obs32, full]
+        default: linux
+      targets:
+        description: Optional comma-separated target subset (full permits native targets)
+        type: string
+        default: ""
+      obs-versions:
+        description: Optional comma-separated pinned OBS versions
+        type: string
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -8,7 +22,9 @@ jobs:
     uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@1ae02451126523bfd3b0775fde2a6e469aaf4777
     with:
       module: plugintemplate-for-obs
-      profile: linux
+      profile: ${{ inputs.profile }}
+      targets: ${{ inputs.targets }}
+      obs-versions: ${{ inputs.obs-versions }}
       driver: caller
       engine-revision: 1ae02451126523bfd3b0775fde2a6e469aaf4777
       minimum-tests: 5
@@ -19,6 +35,7 @@ jobs:
       collect-qualification: true
       required-paths: |
         .github/scripts/ci-project.sh
+        .github/scripts/ci-native.py
         tests
         data
         LICENSE

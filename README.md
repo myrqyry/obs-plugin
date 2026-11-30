@@ -129,13 +129,42 @@ They do not certify the full OBS frontend, render or device behavior.
 
 The manually dispatched **Shared OBS starter qualification** workflow
 uses the existing [obs-plugin-ci](https://github.com/myrqyry/obs-plugin-ci)
-engine at an immutable revision. It targets Linux OBS 32.2.0 and 33.0.3,
+engine at an immutable revision. By default it targets Linux OBS 32.2.0 and 33.0.3,
 uses fingerprinted SDK caching and verifies each staged module with the
 appropriate libobs before packaging. It includes the GPL license and
 locale data and produces checksum-verified test archives; it does not
 publish a release. Hosted qualification is still pending. The original
 legacy workflow is intentionally not removed until the corresponding
 platform contracts have been qualified.
+
+For an opt-in native qualification run, choose `profile: full` and
+optionally restrict `targets` to comma-separated `windows-x64`,
+`macos-arm64`, and/or `macos-x86_64`; `obs-versions` can select
+`32.2.0` or `33.0.3`. The pinned engine owns SDK acquisition,
+native generator, archive verification, architecture checks and macOS
+ad-hoc signing. The caller runs the actual SDK-independent
+`runtime-primitives` CTest before staging, with a JUnit check that refuses
+missing or skipped tests. Full OBS audio/render/dock runtime qualification
+is still Linux-only; native compile, test execution and package signing
+must be verified on the corresponding native runners.
+
+The native adapter sets `STARTER_EXTERNAL_SDK_VERSION` to the selected
+exact OBS version. Supply explicit `libobs_DIR` and (when needed)
+`obs-frontend-api_DIR` and `Qt6_DIR` package locations. It refuses absent,
+incompatible or redirected package configs instead of invoking the legacy
+OBS 31.1.1 downloader. `STARTER_SHARED_PACKAGE=ON` suppresses legacy
+PDB/dSYM/installer side effects for the shared staging contract. Windows
+archives use the selected legacy or modern binary location (not both);
+macOS uses the actual installed plugin bundle structure. Each contains
+the exact resource tree and LICENSE. The adapter rejects changed or
+unexpected files and symbolic links. No legacy release workflow is removed.
+
+Local contract tests with the exact pinned engine:
+```sh
+OBS_CI_ENGINE_ROOT=/path/to/pinned/obs-plugin-ci python3 tests/test_native_adapter.py
+```
+These six target/version staging fixtures are not Windows/macOS binary
+compilation. The shared native pilot is not yet hosted-qualified.
 
 For any plugin with additional assets or registration behavior, extend the
 caller-specific stage and runtime checks rather than relying on this empty

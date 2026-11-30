@@ -163,7 +163,7 @@ def generate(args):
             "Build: `cmake --preset ubuntu-x86_64 -DENABLE_TESTS=ON`; "
             "`cmake --build --preset ubuntu-x86_64`; "
             "`xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure`.\n"
-            "Run Shared OBS starter qualification manually for Linux test artifacts.\n"
+            "Run Shared OBS starter qualification manually (Linux by default; full profile opts into native compile/package qualification).\n"
             f"Selected starter features: {', '.join(sorted(args.feature)) or 'none'}.\n" +
             ("Native dock requires Qt6 Widgets and the matching obs-frontend-api SDK. "
              "Open the Scene Inspector from OBS Docks; OBS owns visibility and layout.\n"

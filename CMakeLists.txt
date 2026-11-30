@@ -7,6 +7,7 @@ project(${_name} VERSION ${_version})
 option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" OFF)
 option(ENABLE_QT "Use Qt functionality" OFF)
 option(ENABLE_TESTS "Build the starter regression tests" OFF)
+option(STARTER_ENABLE_PORTABLE_TESTS "Build only the SDK-independent runtime primitive test when ENABLE_TESTS is off" OFF)
 option(STARTER_ENABLE_HOST_PROBE "Build the non-distributed OBS frontend test module" OFF)
 if("native-dock" IN_LIST STARTER_FEATURES)
   set(ENABLE_FRONTEND_API ON)
@@ -14,7 +15,10 @@ if("native-dock" IN_LIST STARTER_FEATURES)
 endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+set(STARTER_EXTERNAL_SDK_VERSION "" CACHE STRING "Exact OBS SDK version supplied by shared CI")
+option(STARTER_SHARED_PACKAGE "Install only the module and resources for shared package staging" OFF)
 include(compilerconfig)
+include(external-sdk)
 include(defaults)
 include(helpers)
 
@@ -40,7 +44,9 @@ if(ENABLE_FRONTEND_API)
 endif()
 
 if(ENABLE_QT)
-  find_package(Qt6 REQUIRED COMPONENTS Widgets Core)
+  if(NOT TARGET Qt6::Widgets OR NOT TARGET Qt6::Core)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets Core)
+  endif()
   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::Core Qt6::Widgets)
   target_compile_options(
     ${CMAKE_PROJECT_NAME}
@@ -65,7 +71,7 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE STARTER_MODULE_ID="${_n
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
 
-if(ENABLE_TESTS)
+if(ENABLE_TESTS OR STARTER_ENABLE_PORTABLE_TESTS)
   enable_testing()
   find_package(Threads REQUIRED)
   add_executable(template-runtime-test tests/runtime.cpp)
@@ -73,6 +79,9 @@ if(ENABLE_TESTS)
   target_link_libraries(template-runtime-test PRIVATE Threads::Threads)
   add_test(NAME runtime-primitives COMMAND template-runtime-test)
   set_tests_properties(runtime-primitives PROPERTIES TIMEOUT 60)
+endif()
+
+if(ENABLE_TESTS)
   add_executable(template-logging-test tests/logging.c)
   target_link_libraries(template-logging-test PRIVATE plugin-support)
   add_test(NAME logging-format COMMAND template-logging-test)

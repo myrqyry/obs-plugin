@@ -283,3 +283,45 @@ checks passed (10/10 generator and 3/3 buildspec). No live installation,
 hosted dispatch, push or Windows/macOS execution. Future: native
 cross-platform shared CI adapters and optional worker/graphics primitives
 as real consumers justify (GPU fences, explicit multi-consumer frame pool).
+
+## Opt-in shared native adapters and compiler boundaries
+
+Added .github/scripts/ci-native.py and native dispatch at the unchanged
+shared engine pin 1ae02451126523bfd3b0775fde2a6e469aaf4777.
+Workflow inputs retain default Linux; full profile can select Windows
+x64, macOS arm64/x86_64 and exact OBS versions 32.2.0/33.0.3.
+Native generated identity reads buildspec (no hardcoded starter name).
+Explicit STARTER_EXTERNAL_SDK_VERSION uses exact config package paths,
+checks exported targets and skips legacy Windows/macOS dependency
+downloaders. Explicit Qt6 config for dock follows the pinned dependency
+tree. STARTER_SHARED_PACKAGE suppresses legacy PDB/dSYM/pkg outputs;
+legacy release workflows remain. Native stage validates exact installed
+binary/resource inventory, license, bundle metadata and no symlinks;
+maps Windows legacy installed layout to selected archive layout.
+Engine owns actual build, native binary inspection and ad-hoc signing.
+Native leg also compiles and requires runtime-primitives CTest with JUnit
+verification; full native OBS/Qt runtime not enabled. Windows compiler
+flags scoped to C/C++ and MSVC-only GL/LTCG, RC uses UTF-8 code page.
+Native compiler flag behavior still unverified on actual Windows.
+
+RED: initial native adapter tests fail missing hook. Final 5 fixture
+tests pass (six layouts, invalid/missing/extra payload, configure options,
+missing and disabled CTest rejection); generated native-dock child tests
+passed before additive required-test checks. Actual Linux all-feature
+explicit SDK32 configure/build 6/6 CTest; wrong version/missing path fail.
+  /tmp/starter-external-sdk.6VWjym
+Portable-only CMake build and exact hook/JUnit passed:
+  /tmp/obs-starter-portable-ci.sELCBR/build
+Full pinned Linux32 GCC qualification: 16/16 generated feature sets,
+base 5/5 native CTests, staged load/package audit, metadata and privacy:
+  /tmp/obs-starter-native32.1kUITU/qualification.log
+Direct OBS33 Clang18 matrix: 16/16 feature sets and SDK identity rejection:
+  /tmp/obs-starter-native33-clang.i3X78d/matrix.log
+These matrix runs preceded additive portable-only option/JUnit gate;
+that gate was subsequently independently exercised on actual local build.
+Pinned planner accepts all six native rows. Both connected hosts Linux.
+Native compilation, actual target CTest, signing and full host runtime are
+unverified; no hosted dispatch or push. Actions permissions enabled but
+budget eligibility not established. Shared engine hosted contract failure
+46499513611 fixed separately in obs-plugin-ci 3ce2373 (canonical path
+alias regression, local 6/6; no hosted retest). No caller pin change.

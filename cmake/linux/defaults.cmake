@@ -58,7 +58,9 @@ set(CPACK_ARCHIVE_THREADS 0)
 
 include(CPack)
 
-find_package(libobs QUIET)
+if(NOT TARGET OBS::libobs)
+  find_package(libobs QUIET)
+endif()
 
 if(NOT TARGET OBS::libobs)
   find_package(LibObs REQUIRED)

@@ -4,5 +4,12 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 engine="${OBS_CI_ENGINE_ROOT:?Missing verified shared engine}"
 pin="${ENGINE_REVISION:?Missing immutable engine pin}"
 [[ "$(git -C "$engine" rev-parse HEAD)" == "$pin" ]]
-[[ "$TARGET" == linux-x86_64 ]]
-exec bash "$engine/scripts/run-linux-caller.sh" "$root"
+case "$TARGET" in
+  linux-x86_64) exec bash "$engine/scripts/run-linux-caller.sh" "$root" ;;
+  windows-x64|macos-arm64|macos-x86_64)
+    python "$root/tests/test_native_adapter.py"
+    python "$root/tests/test_buildspec.py"
+    exec python "$engine/scripts/native_caller.py" "$root"
+    ;;
+  *) echo "Unsupported caller target: $TARGET" >&2; exit 1 ;;
+esac

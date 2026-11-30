@@ -2,6 +2,7 @@
 import itertools
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -96,6 +97,29 @@ class FeatureMatrix(unittest.TestCase):
                     self.assertIn("Starter video dim: PASS (missing effect passthrough)", output)
                 print(f"Qualified installed libobs configuration: {features or ('minimal',)}"
                       + (" + Qt widget test" if "native-dock" in features else ""), flush=True)
+
+    def test_explicit_sdk_identity(self):
+        package = os.environ.get("OBS_TEMPLATE_LIBOBS_DIR")
+        if not package:
+            self.skipTest("Explicit SDK identity requires an explicit OBS SDK")
+        version_file = Path(package) / "libobsConfigVersion.cmake"
+        actual = re.search(r'set\(PACKAGE_VERSION "([^"]+)"\)', version_file.read_text()).group(1)
+        if actual not in ("32.2.0", "33.0.3"):
+            self.skipTest("Not one of the two shared pinned SDKs")
+        wrong = "33.0.3" if actual == "32.2.0" else "32.2.0"
+        with tempfile.TemporaryDirectory(prefix="obs-starter-sdk-identity-") as tmp:
+            work = Path(tmp)
+            src = work / "src"
+            generate(src, "starter-sdk-probe", ())
+            run(*configure(src, work / "valid"), "-DSTARTER_EXTERNAL_SDK_VERSION=" + actual)
+            for name, version, directory in (("mismatch", wrong, package),
+                                              ("missing", actual, str(work / "absent"))):
+                result = subprocess.run([*configure(src, work / name),
+                    "-DSTARTER_EXTERNAL_SDK_VERSION=" + version, "-Dlibobs_DIR=" + directory],
+                    capture_output=True, text=True, timeout=120)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertRegex(result.stderr, r"requires libobs_DIR|requested version")
+            self.assertFalse((src / ".deps").exists())
 
     def test_cmake_rejects_invalid_feature_manifests(self):
         invalid = ({"schemaVersion": 2, "features": []},

@@ -19,25 +19,22 @@ if(CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION VERSION_LESS 10.0.20348)
   )
 endif()
 
-set(_obs_msvc_c_options /MP /Zc:__cplusplus /Zc:preprocessor)
-set(_obs_msvc_cpp_options /MP /Zc:__cplusplus /Zc:preprocessor)
+set(_obs_msvc_c_options /MP /Zc:preprocessor)
+set(_obs_msvc_cpp_options /MP /Zc:__cplusplus /Zc:preprocessor /permissive-)
 
 if(CMAKE_CXX_STANDARD GREATER_EQUAL 20)
   list(APPEND _obs_msvc_cpp_options /Zc:char8_t-)
 endif()
 
 add_compile_options(
-  /W3
-  /utf-8
-  /Brepro
-  /permissive-
+  "$<$<COMPILE_LANGUAGE:C,CXX>:/W3;/utf-8;/Brepro>"
   "$<$<COMPILE_LANG_AND_ID:C,MSVC>:${_obs_msvc_c_options}>"
   "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:${_obs_msvc_cpp_options}>"
   "$<$<COMPILE_LANG_AND_ID:C,Clang>:${_obs_clang_c_options}>"
   "$<$<COMPILE_LANG_AND_ID:CXX,Clang>:${_obs_clang_cxx_options}>"
-  $<$<NOT:$<CONFIG:Debug>>:/Gy>
-  $<$<NOT:$<CONFIG:Debug>>:/GL>
-  $<$<NOT:$<CONFIG:Debug>>:/Oi>
+  "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<CONFIG:Debug>>>:/Gy;/Oi>"
+  "$<$<AND:$<COMPILE_LANG_AND_ID:C,MSVC>,$<NOT:$<CONFIG:Debug>>>:/GL>"
+  "$<$<AND:$<COMPILE_LANG_AND_ID:CXX,MSVC>,$<NOT:$<CONFIG:Debug>>>:/GL>"
 )
 
 add_compile_definitions(
@@ -52,7 +49,8 @@ add_compile_definitions(
 add_link_options(
   $<$<NOT:$<CONFIG:Debug>>:/OPT:REF>
   $<$<NOT:$<CONFIG:Debug>>:/OPT:ICF>
-  $<$<NOT:$<CONFIG:Debug>>:/LTCG>
+  "$<$<AND:$<LINK_LANG_AND_ID:C,MSVC>,$<NOT:$<CONFIG:Debug>>>:/LTCG>"
+  "$<$<AND:$<LINK_LANG_AND_ID:CXX,MSVC>,$<NOT:$<CONFIG:Debug>>>:/LTCG>"
   $<$<NOT:$<CONFIG:Debug>>:/INCREMENTAL:NO>
   /DEBUG
   /Brepro

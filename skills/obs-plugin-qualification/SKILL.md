@@ -44,3 +44,10 @@ Use docs/ENGINEERING_GUIDE.md for build/distribution boundaries.
 
 Completion: only tested matrix rows and actual feature behavior are
 qualified. No automatic publish, tag, release or live install.
+
+
+For the shared Windows/macOS adapter, use the pinned engine's native SDK
+and exact package paths. Never silently rebuild a different OBS version.
+The native portable CTest and archive layout check do not replace full
+OBS runtime or frontend qualification. Keep legacy builds until actual
+native pilot evidence establishes the replacement contract.

@@ -1,0 +1,120 @@
+"""Native package staging hook for the immutable shared OBS CI engine."""
+import json
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+
+from native_caller import layout, verify_payload
+import native_sdk as sdk
+
+# Read the generated project's identity, never hardcode the starter name.
+ROOT = Path(__file__).resolve().parents[2]
+MODULE = json.loads((ROOT / "buildspec.json").read_text(encoding="utf-8"))["name"]
+
+
+def configure(root, work, target, version):
+    sdk.sdk_pin(version)
+    if target not in ("windows-x64", "macos-arm64", "macos-x86_64"):
+        raise ValueError("Unsupported native target")
+    args = [
+        "-DSTARTER_EXTERNAL_SDK_VERSION=" + version,
+        "-DSTARTER_SHARED_PACKAGE=ON",
+        "-DENABLE_TESTS=OFF",
+        "-DSTARTER_ENABLE_PORTABLE_TESTS=ON",
+        "-DCMAKE_COMPILE_WARNING_AS_ERROR=ON",
+    ]
+    spec = json.loads((root / "buildspec.json").read_text(encoding="utf-8"))
+    if "native-dock" in spec["starter"]["features"]:
+        _, qt = sdk.dependency_dirs(work / ("obs-studio-" + version), target, version)
+        args.append("-DQt6_DIR=" + sdk.config_dir(qt, "Qt6").as_posix())
+    return args
+
+
+def inventory(root):
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("Expected a regular installed tree")
+    result = {}
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise ValueError(f"Unexpected symlink: {path}")
+        if path.is_file():
+            result[path.relative_to(root).as_posix()] = path
+        elif not path.is_dir():
+            raise ValueError(f"Unexpected file type: {path}")
+    return result
+
+
+def stage_payload(root, installed, payload, target, version):
+    binary, data, notice = layout(payload, MODULE, target, version)
+    if payload.exists() or payload.is_symlink():
+        raise ValueError("Stage must be fresh")
+    resources = inventory(root / "data")
+    assets = {name: path.read_bytes() for name, path in resources.items()}
+    license_bytes = (root / "LICENSE").read_bytes()
+    installed_files = inventory(installed)
+    mac = target.startswith("macos-")
+    if mac:
+        source_binary = f"{MODULE}.plugin/Contents/MacOS/{MODULE}"
+        source_data = f"{MODULE}.plugin/Contents/Resources"
+        info = f"{MODULE}.plugin/Contents/Info.plist"
+    else:
+        # CMake's upstream install contract stays legacy; only the verified
+        # archive layout changes for OBS 33.
+        source_binary = f"{MODULE}/bin/64bit/{MODULE}.dll"
+        source_data = f"{MODULE}/data"
+    expected = {source_binary, *(f"{source_data}/{name}" for name in assets)}
+    if mac:
+        expected.add(info)
+    if installed_files.keys() != expected:
+        raise ValueError(f"Unexpected installed payload: {installed_files.keys() ^ expected}")
+    source = installed_files[source_binary]
+    if not source.stat().st_size:
+        raise ValueError("Empty module")
+    for name, value in assets.items():
+        if installed_files[f"{source_data}/{name}"].read_bytes() != value:
+            raise ValueError(f"Changed resource: {name}")
+    if mac:
+        values = plistlib.loads(installed_files[info].read_bytes())
+        spec = json.loads((root / "buildspec.json").read_text(encoding="utf-8"))
+        if (values.get("CFBundleExecutable") != MODULE
+                or values.get("CFBundlePackageType") != "BNDL"
+                or values.get("CFBundleIdentifier") != spec["platformConfig"]["macos"]["bundleId"]):
+            raise ValueError("Incorrect installed bundle metadata")
+    binary.parent.mkdir(parents=True)
+    shutil.copy2(source, binary)
+    for name, value in assets.items():
+        dest = data / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(installed_files[f"{source_data}/{name}"], dest)
+    notice.parent.mkdir(parents=True, exist_ok=True)
+    notice.write_bytes(license_bytes)
+    if mac:
+        shutil.copy2(installed_files[info], binary.parent.parent / "Info.plist")
+    verified = verify_payload(payload, MODULE, target, version, assets, license_bytes)
+    if verified.read_bytes() != source.read_bytes():
+        raise ValueError("Module bytes changed during staging")
+    return verified
+
+def verify_portable_tests(build):
+    # No SDK/Qt library execution is needed by this test. Require exactly
+    # the named native C++ executable test, not an empty green CTest run.
+    with tempfile.TemporaryDirectory(prefix="starter-native-ctest-") as tmp:
+        report = Path(tmp) / "junit.xml"
+        subprocess.run(["ctest", "--test-dir", str(build), "-C", "RelWithDebInfo",
+                        "-R", "^runtime-primitives$", "--output-on-failure",
+                        "--no-tests=error", "--output-junit", str(report)], check=True, timeout=90)
+        cases = ET.parse(report).findall(".//testcase")
+        if (len(cases) != 1 or cases[0].get("name") != "runtime-primitives"
+                or cases[0].get("status") in ("notrun", "disabled")
+                or any(cases[0].find(tag) is not None for tag in ("failure", "error", "skipped"))):
+            raise ValueError("Required native portable CTest did not pass")
+        print("Verified native runtime-primitives CTest", flush=True)
+
+
+
+def stage(root, installed, payload, target, version):
+    verify_portable_tests(installed.parent / "build")
+    return stage_payload(root, installed, payload, target, version)
