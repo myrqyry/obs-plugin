@@ -104,6 +104,12 @@ Choose the handoff by semantics, not convenience:
 - Video inference or codec: latest-input/latest-result mailbox when the
   product allows dropping obsolete work; retain generation/sequence and
   discard results belonging to old seek/config/model epochs.
+  Slot count alone is not an ownership mechanism. Track writing,
+  published/complete and reader-leased slots separately; never publish an
+  unfinished payload or overwrite a lease. Reconfiguration and destruction
+  must drain or safely retire outstanding leases before freeing storage.
+  For GPU resources include fence/completion and graphics-context ownership;
+  staging a frame later is not proof of nonblocking or zero-copy access.
 
 Use monotonic deadlines for timeout/retry/backoff. Bound retained process
 stdout/stderr, check launch/exit/cancellation, and do not equate terminating
@@ -112,6 +118,14 @@ should restore a recovery budget. Report initialized vs working vs stale
 vs failed separately. A stalled VOD decoder clock is not a measurement of
 network RTT, loss, or live stream health. Use real observation freshness and
 invalidate on seek, generation change, or clock discontinuity.
+A decoder which never makes progress and one which stops after making
+progress are distinct observations. Measure a bounded startup grace only
+while progress is expected; pause, buffering, seek and stale samples
+invalidate that evidence. A wake-up signal without a changed shutdown
+predicate is not cancellation. Test cancellation during actual waits and
+network requests, not only between calls. Do not infer capture-to-render
+latency from network RTT or inference completion age; correlate frames or
+calibrate actual audio/video output before applying offsets.
 
 ### Qt, themes and native docks
 
@@ -212,6 +226,13 @@ compiles.
 5. Verify installed paths, hashes and the real selected runtime; report
    local vs hosted, hardware vs software, actual provider vs fixtures.
    Preserve blocked platform checks rather than marking them green.
+
+For Linux native diagnostics, the shared engine's
+`scripts/sanitized_ctest.py` provides separate ASan/UBSan and TSan Debug
+builds, fatal negative controls and strict CTest receipts. Use a matching
+SDK in an isolated build directory and keep sanitized binaries out of
+release/install paths. The test suite must cover the actual fault mechanism;
+uninstrumented dependencies and untested runtime callbacks remain gaps.
 
 A source-text assertion can protect a narrow structural invariant; it does
 not prove UI behavior, pixels, audio, provider performance or lifetime.

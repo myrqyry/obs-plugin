@@ -19,6 +19,9 @@ mutation owner rather than assuming all OBS callbacks share a thread.
    drop old packets and bound both bytes and time; latest-result mailboxes
    may discard stale frames; small diagnostics may skip a publication.
    Do not substitute one policy for another without consumer evidence.
+   For video slots, separate writing, published and reader-leased
+   ownership. Resize/stop must retire or drain leases before freeing them.
+   Do not treat triple buffering or a mutex-protected index alone as proof.
 3. Keep controls and result generations coherent; reject obsolete outputs
    after seek/model/config changes. Reset an SPSC queue only with both lanes
    stopped. Deliver cross-source work outside decoder/queue locks.
@@ -26,6 +29,9 @@ mutation owner rather than assuming all OBS callbacks share a thread.
    provider and fresh work status, not just initialization. Only healthy
    work replenishes recovery budget; a decoder clock stall is not network
    loss. Never silently replace a requested local backend with cloud work.
+   Distinguish no-progress startup from a previously advancing clock stall;
+   only count continuous fresh observations while advancement is expected.
+   A wake without an updated cancel predicate is not a stop mechanism.
 5. Force a blocked consumer, overflow, reset, stale result, failure/retry
    and shutdown in focused tests. For DSP use measurable signals and
    finite/bypass/latency checks; for neural/media exercise the real selected

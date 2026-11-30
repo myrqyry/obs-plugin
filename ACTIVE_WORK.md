@@ -64,3 +64,11 @@ privacy test passed after initializing disposable Git, and its real native
 module passed all three CTests. Independent agent routing and behavioral
 evaluations remain pending; skills/EVALS.md defines candidate cases.
 No global installation, hosted dispatch, publication, or live OBS changes.
+
+## Daydream-derived portable safety notes
+
+Extended worker guide and inherited skill with explicit writing/published/
+reader lease lifetime, teardown cancellation predicate, startup vs
+post-progress clock stall, and measurement boundaries. Documented the
+shared sanitizer runner from obs-plugin-ci df41373; not a new packaging
+engine. No upstream source copied; no production caller migration.

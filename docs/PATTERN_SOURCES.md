@@ -66,3 +66,18 @@ unrelated modifications; only HEAD files were read, no plugin modified.
 - Producer ABI definitions stay in their owners. Do not publish private
   integration code, embed third-party licenses implicitly or migrate existing
   callers without their contract-specific tests.
+
+## Daydream OBS comparison (2026-11-30)
+
+External reference: daydreamlive/daydream-obs, main inspected November 30
+(current main f19ddd2d84e07d62b3fb18302934163d611c34c1). Relevant files:
+src/daydream-framebuffer.c (write index can select a still-published slot,
+resize frees storage without a reader lease guard), src/daydream-whep.cpp
+(retry sleeps and teardown), src/daydream-encoder.c (found codec vs
+successfully initialized device), data/nv12_to_rgb.effect (fixed full-range
+BT.601), src/daydream-http.c (unredacted authorization header debug risk).
+No upstream implementation copied; licensing not established. Transfer
+only the failure mechanisms. Clock startup diagnostics validated in
+Streaming Media c74705d; isolated sanitizer runner in obs-plugin-ci
+df41373 catches actual UAF/UB/race canaries. No generic frame API or
+cross-platform runtime claim.
