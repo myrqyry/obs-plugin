@@ -112,3 +112,16 @@ platform contracts have been qualified.
 For any plugin with additional assets or registration behavior, extend the
 caller-specific stage and runtime checks rather than relying on this empty
 starter's test count.
+
+### Engineering knowledge from our plugin ecosystem
+
+The [native engineering guide](docs/ENGINEERING_GUIDE.md) distills the
+OBS-specific Meristem skills and proven plugin architecture patterns.
+It is included in newly generated projects. The local
+[extraction record](docs/PATTERN_SOURCES.md) records the source revisions
+and verification boundaries; it is not copied into generated projects.
+Run the isolated real CPack privacy regression on Linux with
+`python3 tests/test_source_package.py` (or set OBS_TEMPLATE_LIBOBS_DIR
+to the matching SDK CMake package). It verifies synthetic ignored-state
+exclusions and positive public source controls; it is not a complete
+secret scanner or a blanket source distribution safety claim.

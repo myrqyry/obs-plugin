@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 ROOT_FILES = {".clang-format", ".gersemirc", ".gitignore", "CMakeLists.txt",
-              "CMakePresets.json", "LICENSE", "README.md", "buildspec.json"}
+              "CMakePresets.json", "LICENSE", "README.md", "buildspec.json",
+              "docs/ENGINEERING_GUIDE.md"}
 ROOT_DIRS = {".github", "build-aux", "cmake", "data", "src", "tests", "scripts"}
 RESERVED = {"all", "clean", "help", "install", "test", "package",
             "package_source", "edit_cache", "rebuild_cache", "plugin-support",
@@ -91,7 +92,19 @@ def generate(args):
         "`cmake --build --preset ubuntu-x86_64`; "
         "`xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure`.\n"
         "Run Shared OBS starter qualification manually for Linux test artifacts.\n"
+        "Engineering guidance: [native OBS guide](docs/ENGINEERING_GUIDE.md).\n"
         "License: see LICENSE.\n")
+    (dest / "AGENTS.md").write_text(
+        "# Native OBS plugin\n\n"
+        "Before changing native code or CI, read the applicable sections of "
+        "docs/ENGINEERING_GUIDE.md. Inspect the matching SDK headers, actual "
+        "source and existing tests before applying a pattern.\n\n"
+        "Keep source IDs and user settings stable. Test real callback behavior "
+        "and the staged module, not just compilation. Preserve user assets "
+        "and existing build contracts; use isolated test profiles.\n\n"
+        "Use obs-plugin-ci for shared SDK and packaging mechanics; extend "
+        "caller-specific verification for the actual features. Do not "
+        "publish or replace a live OBS module merely because a build passes.\n")
     print(dest)
 
 

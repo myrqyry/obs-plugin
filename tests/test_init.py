@@ -33,6 +33,11 @@ class InitPluginTests(unittest.TestCase):
             self.assertEqual((dest / "LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
             self.assertFalse((dest / ".git").exists())
             self.assertFalse((dest / "build_local").exists())
+            self.assertEqual((dest / "docs/ENGINEERING_GUIDE.md").read_bytes(),
+                             (ROOT / "docs/ENGINEERING_GUIDE.md").read_bytes())
+            self.assertFalse((dest / "docs/PATTERN_SOURCES.md").exists())
+            self.assertIn("docs/ENGINEERING_GUIDE.md", (dest / "AGENTS.md").read_text())
+            self.assertNotIn("original OBS 31.1.1", (dest / "AGENTS.md").read_text())
             self.assertEqual((dest / "build-aux/run-clang-format").read_bytes(),
                              (ROOT / "build-aux/.run-format.zsh").read_bytes())
 

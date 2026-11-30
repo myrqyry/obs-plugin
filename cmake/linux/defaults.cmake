@@ -35,6 +35,18 @@ set(
   \\.github/
   \\.gitignore
   \\.ccache/
+  # CPack packages the working tree, not the Git index.
+  \\.deps/
+  \\.meristem/local/
+  /\\.env$
+  /\\.env[./]
+  \\.venv/
+  /build/
+  /CMakeUserPresets\\.json$
+  /__pycache__/
+  /CMakeFiles/
+  /CMakeCache\\.txt$
+  /[^/]*\\.pyc$
   build_.*
   cmake/\\.CMakeBuildNumber
   release/

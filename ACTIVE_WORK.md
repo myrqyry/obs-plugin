@@ -25,3 +25,27 @@ implement native Windows/macOS caller adapters and qualify before replacing
 legacy workflows; add schema, additional archetypes, target-scoped warnings,
 safe installer and Flatpak policies via shared CI. Do not install or publish
 the generic template module in a live OBS profile.
+
+## Ecosystem knowledge extraction
+
+Distilled six relevant skill authorities and fourteen repository references
+into docs/ENGINEERING_GUIDE.md with versioned provenance in
+docs/PATTERN_SOURCES.md. Distinguish safe reusable mechanisms from
+project-specific settings and unverified behavior. New projects inherit
+the portable guide and an AGENTS.md entry point, not the template's
+maintenance state or local provenance ledger. Existing SDK obs.hpp
+ownership types are preferred over duplicate RAII code.
+
+Timeline's source-privacy lesson reproduced using real CPack on a disposable
+generated project: eight ignored-state canaries leaked before the fix;
+all nine known private fixtures excluded afterwards, public source and
+Meristem project marker retained. An initial combined regex was parsed
+as separate CMake arguments and excluded everything; positive public
+controls caught it, split regexes corrected. Shared Linux caller now runs
+this regression before native CTests and package handoff. Local pinned
+OBS 32.2.0 caller passed 3 generator tests, 1 source privacy test, 3 native
+CTests, staged libobs load/unload, SHA-256 and ELF inspection. No full
+secret-scanning claim. Remaining archetypes should implement the narrow
+profiles in the guide, preserving distinct queue and provider semantics.
+Other plugin checkouts and authored skills unchanged. Hosted qualification,
+native Windows/macOS and additional archetypes remain outstanding.

@@ -8,7 +8,11 @@ ci_build(){
         -Dlibobs_DIR="$CI_SDK/lib/cmake/libobs"
     cmake --build "$CI_BUILD" --parallel 2
 }
-ci_test(){ python3 "$CI_ROOT/tests/test_init.py"; verify_ctest; }
+ci_test(){
+    python3 "$CI_ROOT/tests/test_init.py"
+    OBS_TEMPLATE_LIBOBS_DIR="$CI_SDK/lib/cmake/libobs" python3 "$CI_ROOT/tests/test_source_package.py"
+    verify_ctest
+}
 ci_stage(){
     installed="$CI_WORK/installed"
     cmake --install "$CI_BUILD" --prefix "$installed"

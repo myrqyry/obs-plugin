@@ -1,0 +1,219 @@
+# Native OBS engineering guide
+
+These are reusable design constraints distilled from the OBS-specific Meristem
+skills and actual Loam plugins. They are not a substitute for the installed
+SDK, project-specific requirements, or tests. Start with the applicable
+profile rather than copying a mature plugin wholesale. The template contains
+only the minimal native module today; the profiles below describe how to
+extend it, not shipped archetypes.
+
+## All native plugins
+
+**Compatibility and identity.** Choose the supported OBS major/minor before
+writing code. A newer libobs API module will be rejected by an older loader.
+Build against the oldest compatible API or produce explicitly versioned
+packages. Read the matching SDK headers and real OBS logs before accepting
+an API review finding. The module identifier, public display name, archive
+name, source type ID, instance UUID and bundle ID have different purposes;
+keep stable persisted identifiers across display-name changes. Resolve
+module-owned files with obs_module_file; release libobs-allocated paths
+with bfree. Do not resolve from the working directory.
+
+**Ownership.** Distinguish owned and borrowed references at each API
+boundary. A returned obs_data_get_obj/array is owned; scalar/string getters
+and obs_sceneitem_get_source return borrowed data. Use the SDK's own
+obs.hpp where C++ fits: OBSData::TakeOwnership for an acquired reference,
+OBSSource/OBSScene with the appropriate ownership constructor,
+OBSProperties for owned properties, OBSWeakSource for delayed work. Inspect
+the matching header first. Do not invent another universal refcount wrapper.
+Pair every callback registration with removal; disconnect signals before
+destroying their context. Stop submissions, invalidate generations, stop
+timers/workers, then release callbacks, widgets and owned data in an order
+that respects the actual dependency graph. Never let a destructor run while
+its callers can still enter it.
+
+**Settings.** Defaults use obs_data_set_default_*; defaults do not migrate
+explicit stored values. Use a version or a narrowly recognizable legacy
+signature and preserve unrelated customized values. Test fresh defaults,
+saved custom settings and legacy migration independently. Modified-property
+callbacks return whether layout needs rebuilding, not whether the value
+changed; property IDs must be unique.
+
+**Logging.** Use bounded state-change diagnostics; no per-frame spam,
+credentials, signed media URLs or unfiltered provider errors. The starter
+has a stack fast path and allocation-failure fallback for the log format,
+not a hard-real-time guarantee. Log actual selected backend, feature
+availability and meaningful failure boundaries.
+
+## Choose the smallest fitting runtime profile
+
+| Profile | Ownership boundary | Required evidence beyond compile |
+| --- | --- | --- |
+| Deterministic video/filter (HyperShader, EmuLens) | Graphics context owns GPU objects; reusable pass resources | Actual effect compile, binding, pixel response, passthrough/failure and resize/reset |
+| Deterministic DSP (HyperDSP) | Audio callback owns bounded processing; diagnostics handed off | Signal response, finite/bounded samples, bypass/latency, actual OBS audio |
+| Neural vision/audio (Live Latent Lab) | Worker owns models and inference, bounded handoff across real-time lanes | Real selected model/provider result, generation change, cancellation, unavailable vs degraded |
+| Media/codec (Streaming Media, Framerot) | Decoder/codec/network worker owns external I/O | Real playback/codec output, deadline, seek/reset, queue pressure, shutdown |
+| Native dock/automation (Aftermarket, Unscene, Timeline) | GUI thread owns widgets and native action dispatch | Actual widget geometry, theme/selection/focus and real OBS action |
+| Optional data or event integration (URL Source, native producer/consumer) | Producer owns execution/data, consumer owns read buffer and selection | Provider absent, stale or rejected, real producer and real consumer path |
+
+Avoid mixing these profiles solely to share code. Preserve the deterministic
+vs neural split: an inference integration belongs with an explicit provider
+boundary, not silently in a DSP or render callback.
+
+### Video and GPU
+
+Use graphics-context guards around resource create/destroy/mutate outside
+automatically graphics-safe callbacks. video_tick is not automatically
+graphics-safe. On a native filter, begin -> set parameters -> end; when
+obs_source_process_filter_begin returns false, return without a second draw.
+Use skip_video_filter for a pass that cannot render. Use color-space-aware
+begin when appropriate, actual OBS RGBA helpers for color settings, and the
+named technique end if it is not Draw. Direct rendering is a bypass contract,
+not a ban on neighboring-pixel sampling.
+
+Reuse persistent render targets, allocate optional backing textures on demand
+where justified, and assign every GPU resource exactly one owner. Keep
+feedback reset semantics explicit on resize/configuration change. Do not use
+fixed shader budgets or hardcoded backend assumptions without checking the
+target SDK/hardware. A successful setting readback is not proof of the final
+GPU binding: inspect bindings after intervening shared passes, then verify
+extreme settings change pixels. Use pass bisection and simple diagnostic
+effects before changing artistic math. Separate native effect files from
+exeldro shaderfilter's injected ABI; verify premultiplied alpha and temporal
+feedback against that actual host.
+
+### Audio, workers and clocks
+
+Keep audio callback work bounded and preallocated where practical. Never
+do network/file I/O, model loading, codec work or potentially unbounded
+synchronization in a real-time callback. Ordinary OBS audio is planar float;
+honor actual frame counts, channels, sample rate and replacement-buffer
+lifetime. Do not invent an absolute mutex ban: the important constraint is
+bounded contention and correct ownership.
+
+Choose the handoff by semantics, not convenience:
+- SPSC sample queue: producer owns head, consumer owns tail; full queue
+  reports the accepted count and drops new samples. Producer must not
+  advance tail while a reader may be copying. Reset only when both stopped.
+- Live playback packet handoff: bound bytes/frames AND queued duration;
+  a separate worker delivers outside queue locks. A drop-oldest policy
+  must have a safe ownership mechanism (e.g. the existing protected packet
+  queue); do not graft it onto the SPSC sample queue.
+- Diagnostics: a small coherent snapshot with a bounded publish/read
+  attempt; dropping a diagnostic frame is preferable to delaying audio.
+- Video inference or codec: latest-input/latest-result mailbox when the
+  product allows dropping obsolete work; retain generation/sequence and
+  discard results belonging to old seek/config/model epochs.
+
+Use monotonic deadlines for timeout/retry/backoff. Bound retained process
+stdout/stderr, check launch/exit/cancellation, and do not equate terminating
+one process with terminating its process tree. Only successful healthy work
+should restore a recovery budget. Report initialized vs working vs stale
+vs failed separately. A stalled VOD decoder clock is not a measurement of
+network RTT, loss, or live stream health. Use real observation freshness and
+invalidate on seek, generation change, or clock discontinuity.
+
+### Qt, themes and native docks
+
+Preserve the OBS native action and setting semantics; use Qt6 and link the
+frontend API where actually needed. Widget mutation belongs on the GUI
+thread. Use lifetime-safe queued handoffs and weak references for delayed
+callbacks. Avoid synchronous rebuilding/deleting a menu's owning widget
+from its action callback; preserve action/selection/focus and defer teardown
+until the menu is finished. Re-resolve native controls that OBS may replace.
+
+Use the API that matches dock ownership: QWidget content for
+obs_frontend_add_dock_by_id, existing QDockWidget for
+obs_frontend_add_custom_qdock. Provide discoverable reopen/toggle behavior
+and let the user's chosen visibility/layout survive; never force an
+optional dock open. Register after the required frontend lifecycle event
+and remove owned registration/action/worker on shutdown. Validate actual
+close/reopen/restart, not merely successful registration.
+
+Derive layout from available space, font metrics, and DPI; clamp control
+radii to actual geometry. Maintain circle hit targets and stable hover slots;
+don't move labels when hover actions appear. Theme foreground belongs to
+the actual selected/disabled/hover surface, not a single global accent.
+Use semantic native classes or probe the active style before drawing
+custom icons, preserve palette fallback, use DPR-aware pixmaps and bounded
+caches, and don't treat a transparent palette role as opaque black.
+Support ordinary themes and tactile/neumorphic surfaces without special
+global settings. Keep native operations accessible via keyboard/context
+menus. Use actual XCB/native window probes for popup placement and focus;
+offscreen Qt only proves its own backend. Test narrow widths, edge screens,
+light/dark themes, high DPI, active/inactive and Studio Mode when relevant.
+
+Theme authoring is separate: modern OBS .obt/.ovt/.oha layers,
+semantic OBSThemeVars and theme: asset paths. Neutral .ovt child exposes
+the unmodified base when variants exist. Preserve OBS Appearance scaling
+and contrast; do not copy QSS assumptions from one theme into every plugin.
+
+## Optional native interoperability
+
+Prefer existing cooperative in-process contracts over a mandatory dependency
+or a new network service.
+
+- Source actions: discover the versioned source proc
+  mqr_source_actions_v1 and invoke mqr_source_action_v1 only for a listed
+  bounded ID. Version 1 is parameter-free and reports admission, not action
+  completion. The provider owns validation, mutation thread and queue.
+  Resolve stable source UUID/type, reject private/removed sources, validate
+  current source/collection and live manifest at invocation. UI confirmation
+  and transient selection tokens are consumer policy, not authorization to
+  execute arbitrary commands. Preserve missing-provider and refusal states.
+- Read snapshots: caller owns the buffer, version/struct size checked,
+  bounded copy, no provider pointers retained across calls. Include
+  generation/sequence/age when meaningful; query size without partial
+  writes for variable-length data. Keep producer's coordinate topology,
+  semantics and freshness. Resolve exports/procs only while the module is
+  loaded. Missing provider should not disable unrelated plugin features.
+- Browser/native bridge: browser-first where possible, optional local
+  discovery with explicit scope/consent, least privilege, trusted origin
+  and host validation; no provider credentials in a portable HTML file.
+  Separate data-provider discovery, capability selection and actual live
+  health. Real authenticated provider/CEF behavior needs separate testing.
+
+Do not publish new ABI definitions just because a similar header exists.
+Use the authoritative producer ABI and verify a real optional consumer.
+Do not copy source/provider-specific constants as universal defaults.
+
+## Build and distribution
+
+Use the existing obs-plugin-ci engine and exact caller contract, rather than
+duplicating SDK downloads or package audit code. Immutable revision,
+source digest, recipe, compiler/system dependencies, install prefix and
+verified installed tree belong to a compiled SDK cache key. Reject or
+quarantine invalid entries. Avoid cross-prefix relocation unless tested.
+Distinguish source cache from compiled SDK cache.
+
+Qualify the intended OBS version, platform, feature variant and actual
+package layout. Static exports and linked libraries are useful but not
+runtime loading or ABI proof. Enforce nonzero required tests and reject
+skipped required cases. Package only declared module assets and licenses;
+inspect the actual downloaded archive. Git ignore rules do not protect
+CPack source packages. Exercise synthetic privacy canaries before upload.
+Do not mistake known exclusion coverage for a full source privacy audit.
+
+Test installer upgrade in a disposable destination with unrelated user
+presets. Reject ambiguous ownership and replace only known owned files;
+verify exact binary/data checksums and keep a rollback. A modern OBS
+binary cannot be relabeled as legacy compatible. Avoid replacing a mapped
+module in place; restart only the correct OBS process when safe. The generic
+starter must not be installed into a live user profile merely to prove it
+compiles.
+
+## Verification ladder
+
+1. Inspect SDK and source, reproduce the fault or state the new contract.
+2. Run meaningful regression tests with adversarial inputs and negative controls.
+3. Compile the actual module and package the exact intended assets.
+4. Load/initialize/unload with matching libobs. For UI, GPU, audio, media or
+   inference claims, exercise the actual host callback and observable output.
+5. Verify installed paths, hashes and the real selected runtime; report
+   local vs hosted, hardware vs software, actual provider vs fixtures.
+   Preserve blocked platform checks rather than marking them green.
+
+A source-text assertion can protect a narrow structural invariant; it does
+not prove UI behavior, pixels, audio, provider performance or lifetime.
+Do not promote mocked installer tests or synthetic packages into runtime
+claims. Record revisions, environment, artifacts and remaining gaps.
