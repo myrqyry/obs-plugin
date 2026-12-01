@@ -1,102 +1,26 @@
 #include <obs.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-static bool direct_registered(void)
+static bool registered_type(const char *suffix, bool filter)
 {
 	const char *id;
-	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
-		if (!strcmp(id, STARTER_MODULE_ID ".cuda-gl-edge"))
+	char expected[192];
+	snprintf(expected, sizeof expected, "%s.%s", STARTER_MODULE_ID, suffix);
+	for (size_t i = 0; filter ? obs_enum_filter_types(i, &id) : obs_enum_input_types(i, &id); ++i)
+		if (strcmp(id, expected) == 0)
 			return true;
 	return false;
 }
-#ifndef STARTER_GPU_WORKER_FILTER
-static bool gpu_worker_registered(void)
+
+static bool check_type(const char *suffix, bool filter, bool expected)
 {
-	const char *id;
-	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
-		if (!strcmp(id, STARTER_MODULE_ID ".gpu-worker-filter"))
-			return true;
+	if (registered_type(suffix, filter) == expected)
+		return true;
+	fprintf(stderr, "Unexpected registration for %s (expected %d)\n", suffix, (int)expected);
 	return false;
 }
-#endif
-
-#ifndef STARTER_GPU_CAPTURE
-static bool capture_registered(void)
-{
-	const char *id;
-	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
-		if (strcmp(id, STARTER_MODULE_ID ".gpu-capture") == 0)
-			return true;
-	return false;
-}
-#endif
-
-#ifndef STARTER_ASYNC_VIDEO_FILTER
-static bool async_filter_registered(void)
-{
-	const char *id;
-	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
-		if (strcmp(id, STARTER_MODULE_ID ".async-video-filter") == 0)
-			return true;
-	return false;
-}
-#endif
-
-#ifndef STARTER_ASYNC_VIDEO
-static bool async_registered(void)
-{
-	const char *id;
-	for (size_t i = 0; obs_enum_input_types(i, &id); ++i)
-		if (strcmp(id, STARTER_MODULE_ID ".async-video") == 0)
-			return true;
-	return false;
-}
-#endif
-
-#ifndef STARTER_AUDIO_GAIN
-static int gain_registered(void)
-{
-	const char *id;
-	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
-		if (strcmp(id, STARTER_MODULE_ID ".audio-gain") == 0)
-			return 1;
-	return 0;
-}
-#endif
-
-#ifndef STARTER_AUDIO_ANALYSIS
-static int analysis_registered(void)
-{
-	const char *id;
-	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
-		if (strcmp(id, STARTER_MODULE_ID ".audio-analysis") == 0)
-			return 1;
-	return 0;
-}
-#endif
-
-#ifndef STARTER_SOLID_SOURCE
-static int solid_registered(void)
-{
-	const char *id;
-	for (size_t i = 0; obs_enum_input_types(i, &id); ++i)
-		if (strcmp(id, STARTER_MODULE_ID ".solid-source") == 0)
-			return 1;
-	return 0;
-}
-#endif
-
-#ifndef STARTER_VIDEO_DIM
-static int dim_registered(void)
-{
-	const char *id;
-	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
-		if (strcmp(id, STARTER_MODULE_ID ".video-dim") == 0)
-			return 1;
-	return 0;
-}
-#endif
 
 #ifdef STARTER_HAS_FEATURES
 int test_starter_features(bool missing_effect);
@@ -113,7 +37,20 @@ int main(int argc, char **argv)
 	if (!obs_startup("en-US", NULL, NULL))
 		return 2;
 	obs_module_t *module = NULL;
-	int result = obs_open_module(&module, argv[1], argv[2]);
+	const char *binary = argv[1], *data = argv[2];
+#ifdef STARTER_HEADLESS_PROBE
+	const char *staged_binary = getenv("STARTER_TEST_MODULE_BINARY");
+	const char *staged_data = getenv("STARTER_TEST_MODULE_DATA");
+	if (!!staged_binary != !!staged_data || (staged_binary && (!*staged_binary || !*staged_data))) {
+		obs_shutdown();
+		return 1;
+	}
+	if (staged_binary) {
+		binary = staged_binary;
+		data = staged_data;
+	}
+#endif
+	int result = obs_open_module(&module, binary, data);
 	if (result != MODULE_SUCCESS || !module) {
 		fprintf(stderr, "obs_open_module failed: %d\n", result);
 		obs_shutdown();
@@ -133,71 +70,57 @@ int main(int argc, char **argv)
 		obs_shutdown();
 		return 5;
 	}
+	bool valid = true;
 #ifdef STARTER_CUDA_GL_EDGE
-	if (!direct_registered()) {
+	valid = check_type("cuda-gl-edge", true, true) && valid;
 #else
-	if (direct_registered()) {
+	valid = check_type("cuda-gl-edge", true, false) && valid;
 #endif
-		fprintf(stderr, "Unexpected direct CUDA GL filter registration\n");
+#ifdef STARTER_GPU_WORKER_FILTER
+	valid = check_type("gpu-worker-filter", true, true) && valid;
+#else
+	valid = check_type("gpu-worker-filter", true, false) && valid;
+#endif
+#ifdef STARTER_GPU_CAPTURE
+	valid = check_type("gpu-capture", true, true) && valid;
+#else
+	valid = check_type("gpu-capture", true, false) && valid;
+#endif
+#ifdef STARTER_ASYNC_VIDEO_FILTER
+	valid = check_type("async-video-filter", true, true) && valid;
+#else
+	valid = check_type("async-video-filter", true, false) && valid;
+#endif
+#ifdef STARTER_ASYNC_VIDEO
+	valid = check_type("async-video", false, true) && valid;
+#else
+	valid = check_type("async-video", false, false) && valid;
+#endif
+#ifdef STARTER_AUDIO_GAIN
+	valid = check_type("audio-gain", true, true) && valid;
+#else
+	valid = check_type("audio-gain", true, false) && valid;
+#endif
+#ifdef STARTER_AUDIO_ANALYSIS
+	valid = check_type("audio-analysis", true, true) && valid;
+#else
+	valid = check_type("audio-analysis", true, false) && valid;
+#endif
+#ifdef STARTER_SOLID_SOURCE
+	valid = check_type("solid-source", false, true) && valid;
+#else
+	valid = check_type("solid-source", false, false) && valid;
+#endif
+#ifdef STARTER_VIDEO_DIM
+	valid = check_type("video-dim", true, true) && valid;
+#else
+	valid = check_type("video-dim", true, false) && valid;
+#endif
+	if (!valid) {
 		obs_shutdown();
 		return 6;
 	}
-#ifndef STARTER_GPU_WORKER_FILTER
-	if (gpu_worker_registered()) {
-		fprintf(stderr, "Unselected GPU worker filter registered\n");
-		obs_shutdown();
-		return 6;
-	}
-#endif
-#ifndef STARTER_GPU_CAPTURE
-	if (capture_registered()) {
-		fprintf(stderr, "Unselected GPU capture filter registered\n");
-		obs_shutdown();
-		return 6;
-	}
-#endif
-#ifndef STARTER_ASYNC_VIDEO_FILTER
-	if (async_filter_registered()) {
-		fprintf(stderr, "Unselected async video filter registered\n");
-		obs_shutdown();
-		return 6;
-	}
-#endif
-#ifndef STARTER_ASYNC_VIDEO
-	if (async_registered()) {
-		fprintf(stderr, "Unselected async source registered\n");
-		obs_shutdown();
-		return 6;
-	}
-#endif
-#ifndef STARTER_AUDIO_GAIN
-	if (gain_registered()) {
-		fprintf(stderr, "Unselected gain filter registered\n");
-		obs_shutdown();
-		return 6;
-	}
-#endif
-#ifndef STARTER_AUDIO_ANALYSIS
-	if (analysis_registered()) {
-		fprintf(stderr, "Unselected analysis filter registered\n");
-		obs_shutdown();
-		return 6;
-	}
-#endif
-#ifndef STARTER_SOLID_SOURCE
-	if (solid_registered()) {
-		fprintf(stderr, "Unselected solid source registered\n");
-		obs_shutdown();
-		return 6;
-	}
-#endif
-#ifndef STARTER_VIDEO_DIM
-	if (dim_registered()) {
-		fprintf(stderr, "Unselected dim filter registered\n");
-		obs_shutdown();
-		return 6;
-	}
-#endif
+	fprintf(stderr, "Module registration and locale: PASS\n");
 #ifdef STARTER_HAS_FEATURES
 	int features_result = test_starter_features(missing_effect);
 	obs_shutdown();

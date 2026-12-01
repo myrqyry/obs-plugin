@@ -1057,3 +1057,29 @@ readback and edge-plane presentation (preserve exact measurement/
 frame semantics), private CUDA stream, YUV, explicit ModelSpec,
 then measured no_std Rust footprint. Audit estimates are hypotheses,
 not measured gains. No other repo or live OBS changes.
+
+## Native headless runtime gate (audit #89)
+
+Added STARTER_ENABLE_HEADLESS_TESTS independent of full Linux media
+qualification. Shared native adapter enables it, requires exact
+four CTests (runtime-primitives, logging-format, runtime-obs-audio,
+module-load) through JUnit, and rejects absent/disabled/failing
+cases. Native SDK/dependency loader paths explicit, isolated
+profile environment. Tests open the actual privately staged module
+and resources; selected/unselected source registration and locale
+metadata verified, real audio capture -> owned queue -> worker
+handoff, shutdown. macOS candidate bundle ad-hoc signed before
+test; no public stage until gate passes. Existing Linux full video
+tests retained. No new shared engine or other caller changes.
+RED missing native headless configuration/gate; 7 adapter tests
+passed with real CTest fixture negatives and private-stage cleanup.
+Actual generated OBS32 headless-only build with selected audio gain,
+audio analysis, GPU worker and native dock: 4/4, installed module
+loaded, missing staged module rejected (obs_open_module -2).
+ /tmp/obs-native-headless.jKqO94/{test,negative}.log
+Full all-nine feature Linux builds OBS32 GCC and OBS33 Clang
+6/6 CTests each, registration and audio checks pass. Generator
+10/10, manifest 3/3 and shared pinned format check 68/68.
+ /tmp/obs-headless-full.wyLz2k/{32,33}-test.log
+No Windows/macOS runtime evidence until actual hosted tests complete;
+graphics and desktop frontend qualification remain distinct.

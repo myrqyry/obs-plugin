@@ -181,13 +181,22 @@ optionally restrict `targets` to comma-separated `windows-x64`,
 `macos-arm64`, and/or `macos-x86_64`; `obs-versions` can select
 `32.2.0` or `33.0.3`. For a native-only target selection the aggregate Linux collector is disabled;
 all selected native legs still independently verify their archives.
-The pinned engine owns SDK acquisition,
-native generator, archive verification, architecture checks and macOS
-ad-hoc signing. The caller runs the actual SDK-independent
-`runtime-primitives` CTest before staging, with a JUnit check that refuses
-missing or skipped tests. Full OBS audio/render/dock runtime qualification
-is still Linux-only; native compile, test execution and package signing
-must be verified on the corresponding native runners.
+The pinned engine owns SDK acquisition, native generation, archive
+verification, architecture checks and macOS ad-hoc signing.
+The starter's native adapter enables `STARTER_ENABLE_HEADLESS_TESTS`
+and requires four CTests: `runtime-primitives`, `logging-format`,
+`runtime-obs-audio`, and `module-load`. It runs these against the
+pinned SDK and its dependency paths, with an isolated test profile.
+The module probe opens the privately staged module and checks locale
+metadata and selected/unselected registration. The native stage is
+published only when every required test passes; missing, skipped,
+disabled or failed tests are rejected by the JUnit gate. The macOS
+probe uses an ad-hoc signed staged bundle. This tests libobs and
+audio without creating a graphics context or starting the OBS
+desktop. Full video, Qt frontend and hardware tests remain separate.
+The headless mode and full media regression have passed local Linux
+qualification; native Windows/macOS execution must be verified on
+the corresponding hosted runs.
 
 The native adapter sets `STARTER_EXTERNAL_SDK_VERSION` to the selected
 exact OBS version. Supply explicit `libobs_DIR` and (when needed)

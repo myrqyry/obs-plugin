@@ -1,5 +1,6 @@
 """Native package staging hook for the immutable shared OBS CI engine."""
 import json
+import os
 from pathlib import Path
 import plistlib
 import shutil
@@ -24,6 +25,7 @@ def configure(root, work, target, version):
         "-DSTARTER_SHARED_PACKAGE=ON",
         "-DENABLE_TESTS=OFF",
         "-DSTARTER_ENABLE_PORTABLE_TESTS=ON",
+        "-DSTARTER_ENABLE_HEADLESS_TESTS=ON",
         "-DCMAKE_COMPILE_WARNING_AS_ERROR=ON",
     ]
     spec = json.loads((root / "buildspec.json").read_text(encoding="utf-8"))
@@ -98,23 +100,63 @@ def stage_payload(root, installed, payload, target, version):
         raise ValueError("Module bytes changed during staging")
     return verified
 
-def verify_portable_tests(build):
-    # No SDK/Qt library execution is needed by this test. Require exactly
-    # the named native C++ executable test, not an empty green CTest run.
+def native_test_environment(work, target, version, profile):
+    prefix = work / "sdk"
+    deps = sdk.dependency_dirs(work / ("obs-studio-" + version), target, version)
+    env = os.environ.copy()
+    env.update(HOME=str(profile), USERPROFILE=str(profile),
+               APPDATA=str(profile / "appdata"), LOCALAPPDATA=str(profile / "localappdata"),
+               XDG_CONFIG_HOME=str(profile / "config"), XDG_DATA_HOME=str(profile / "data"),
+               XDG_CACHE_HOME=str(profile / "cache"))
+    roots = [prefix, *deps]
+    def existing(paths):
+        return os.pathsep.join(str(p.resolve()) for p in paths if p.is_dir())
+    if target == "windows-x64":
+        dirs = existing(p / rel for p in roots for rel in ("bin/64bit", "bin", "lib"))
+        env["PATH"] = os.pathsep.join(filter(None, (dirs, env.get("PATH", ""))))
+    elif target.startswith("macos-"):
+        env["DYLD_FRAMEWORK_PATH"] = existing(p / rel for p in roots for rel in ("Frameworks", "lib"))
+        env["DYLD_LIBRARY_PATH"] = existing(p / rel for p in roots for rel in ("lib", "bin", "Frameworks"))
+    else:
+        raise ValueError("Unsupported native test host")
+    return env
+
+
+def verify_headless_tests(build, binary, data, environment):
+    required = {"runtime-primitives", "logging-format", "runtime-obs-audio", "module-load"}
+    env = {**environment, "STARTER_TEST_MODULE_BINARY": str(binary.resolve()),
+           "STARTER_TEST_MODULE_DATA": str(data.resolve())}
     with tempfile.TemporaryDirectory(prefix="starter-native-ctest-") as tmp:
         report = Path(tmp) / "junit.xml"
         subprocess.run(["ctest", "--test-dir", str(build), "-C", "RelWithDebInfo",
-                        "-R", "^runtime-primitives$", "--output-on-failure",
-                        "--no-tests=error", "--output-junit", str(report)], check=True, timeout=90)
+                        "-R", "^(" + "|".join(sorted(required)) + ")$", "--output-on-failure",
+                        "--no-tests=error", "--output-junit", str(report)],
+                       env=env, check=True, timeout=120)
         cases = ET.parse(report).findall(".//testcase")
-        if (len(cases) != 1 or cases[0].get("name") != "runtime-primitives"
-                or cases[0].get("status") in ("notrun", "disabled")
-                or any(cases[0].find(tag) is not None for tag in ("failure", "error", "skipped"))):
-            raise ValueError("Required native portable CTest did not pass")
-        print("Verified native runtime-primitives CTest", flush=True)
-
+        if (len(cases) != len(required) or {c.get("name") for c in cases} != required
+                or any(c.get("status") in ("notrun", "disabled")
+                       or any(c.find(tag) is not None for tag in ("failure", "error", "skipped"))
+                       for c in cases)):
+            raise ValueError("Required native headless CTests did not all pass")
+        print("Verified native headless logging, runtime, audio and staged module CTests", flush=True)
 
 
 def stage(root, installed, payload, target, version):
-    verify_portable_tests(installed.parent / "build")
-    return stage_payload(root, installed, payload, target, version)
+    work = installed.parent
+    if payload.exists() or payload.is_symlink():
+        raise ValueError("Stage must be fresh")
+    with tempfile.TemporaryDirectory(prefix="starter-native-stage-", dir=work) as tmp:
+        private = Path(tmp)
+        candidate = private / "payload"
+        profile = private / "profile"
+        profile.mkdir()
+        binary = stage_payload(root, installed, candidate, target, version)
+        _, data, _ = layout(candidate, MODULE, target, version)
+        if target.startswith("macos-"):
+            # Arm64 requires a valid ad-hoc signature for native loading.
+            sdk.run("codesign", "--force", "--sign", "-", candidate / f"{MODULE}.plugin")
+            sdk.run("codesign", "--verify", "--strict", candidate / f"{MODULE}.plugin")
+        verify_headless_tests(work / "build", binary, data,
+                              native_test_environment(work, target, version, profile))
+        candidate.rename(payload)
+    return layout(payload, MODULE, target, version)[0]

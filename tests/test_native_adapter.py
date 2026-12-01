@@ -7,6 +7,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = Path(os.environ["OBS_CI_ENGINE_ROOT"])
@@ -37,35 +38,74 @@ class NativeAdapter(unittest.TestCase):
                     self.assertIn("-DSTARTER_SHARED_PACKAGE=ON", args)
                     self.assertIn("-DENABLE_TESTS=OFF", args)
                     self.assertIn("-DSTARTER_ENABLE_PORTABLE_TESTS=ON", args)
+                    self.assertIn("-DSTARTER_ENABLE_HEADLESS_TESTS=ON", args)
                     self.assertEqual("-DQt6_DIR=" + qt.as_posix() in args, has_dock)
             with self.assertRaises(ValueError):
                 hook.configure(ROOT, work, "linux-x86_64", "32.2.0")
 
-    def test_native_stage_rejects_missing_required_test(self):
+    def test_headless_gate_requires_all_four_real_cases(self):
         hook = load()
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            installed, stage = root / "installed", root / "stage"
-            self.fixture(installed, hook, "windows-x64")
-            (root / "build").mkdir()
-            with self.assertRaises(subprocess.CalledProcessError):
-                hook.stage(ROOT, installed, stage, "windows-x64", "32.2.0")
-            self.assertFalse(stage.exists())
+        for mode in ("complete", "missing", "disabled", "failed"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                build = work / "build"
+                build.mkdir()
+                module = work / "stage" / "test.dll"
+                module.parent.mkdir()
+                module.touch()
+                data = work / "data"
+                data.mkdir()
+                names = ("runtime-primitives", "logging-format", "runtime-obs-audio", "module-load")
+                lines = []
+                for name in names:
+                    if mode == "missing" and name == "module-load":
+                        continue
+                    command = "false" if mode == "failed" and name == "runtime-obs-audio" else "true"
+                    import shutil
+                    cmake = Path(shutil.which("cmake")).as_posix()
+                    lines.append(f'add_test({name} "{cmake}" -E {command})')
+                if mode == "disabled":
+                    lines.append("set_tests_properties(module-load PROPERTIES DISABLED TRUE)")
+                (build / "CTestTestfile.cmake").write_text("\n".join(lines) + "\n")
+                if mode == "complete":
+                    hook.verify_headless_tests(build, module, data, os.environ.copy())
+                else:
+                    with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                        hook.verify_headless_tests(build, module, data, os.environ.copy())
 
-    def test_native_stage_rejects_disabled_required_test(self):
+    def test_stage_stays_unpublished_when_headless_gate_fails(self):
         hook = load()
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            installed, stage = root / "installed", root / "stage"
+            work = Path(tmp)
+            installed, stage = work / "installed", work / "stage"
             self.fixture(installed, hook, "windows-x64")
-            build = root / "build"
-            build.mkdir()
-            (build / "CTestTestfile.cmake").write_text(
-                'add_test(runtime-primitives "${CMAKE_COMMAND}" -E true)\n'
-                'set_tests_properties(runtime-primitives PROPERTIES DISABLED TRUE)\n')
-            with self.assertRaises((ValueError, subprocess.CalledProcessError)):
-                hook.stage(ROOT, installed, stage, "windows-x64", "32.2.0")
+            (work / "build").mkdir()
+            # Actual empty CTest project is rejected after private staging.
+            with patch.object(hook, "native_test_environment", return_value=os.environ.copy()):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    hook.stage(ROOT, installed, stage, "windows-x64", "32.2.0")
             self.assertFalse(stage.exists())
+            self.assertFalse(list(work.glob("starter-native-stage-*")))
+
+    def test_native_loader_uses_pinned_paths_and_isolated_profile(self):
+        hook = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            release = sdk.sdk_pin("32.2.0")["dependencies"]
+            for target, arch in (("windows-x64", "x64"), ("macos-arm64", "universal")):
+                for folder in (work / "sdk/bin/64bit", work / "sdk/Frameworks",
+                               work / "obs-studio-32.2.0/.deps" / f"obs-deps-{release}-{arch}" / "bin",
+                               work / "obs-studio-32.2.0/.deps" / f"obs-deps-qt6-{release}-{arch}" / "lib"):
+                    folder.mkdir(parents=True, exist_ok=True)
+                profile = work / "profile"
+                profile.mkdir(exist_ok=True)
+                env = hook.native_test_environment(work, target, "32.2.0", profile)
+                self.assertEqual(env["HOME"], str(profile))
+                self.assertEqual(env["APPDATA"], str(profile / "appdata"))
+                if target == "windows-x64":
+                    self.assertIn(str(work / "sdk/bin/64bit"), env["PATH"].split(os.pathsep))
+                else:
+                    self.assertIn(str(work / "sdk/Frameworks"), env["DYLD_FRAMEWORK_PATH"].split(os.pathsep))
 
     def test_native_only_selection_uses_pinned_planner_without_linux_collector(self):
         workflow = (ROOT / ".github/workflows/shared-ci.yml").read_text()
