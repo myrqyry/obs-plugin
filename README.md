@@ -24,9 +24,10 @@ engine when ready. This is a developer template, not an end-user OBS plugin.
 
 **Current qualification:** native Linux OBS 32.2.0 and 33.0.3, real
 libobs loading and installed-module probes, physical NVIDIA CUDA/OpenGL
-inference, and dependency-free C++ controls. Windows/macOS shared
-packaging adapters are present; hosted and native execution on those
-platforms are not yet qualified. Rust, ONNX, and CUDA/OpenGL are opt-in,
+inference, and dependency-free C++ controls. Hosted Windows x64 and
+macOS ARM64/Intel OBS 32.2.0 headless loading, audio, logging and
+package verification passed. Native OBS 33 and full graphics/desktop
+qualification on those hosts remain separate. Rust, ONNX, and CUDA/OpenGL are opt-in,
 not requirements of a minimal plugin. The original upstream OBS 31.1.1
 dependency path remains available.
 
@@ -85,7 +86,7 @@ Basic concepts of codesigning and notarization on macOS are explained in the cor
 This maintained starter adds a checked project generator and an opt-in
 shared CI qualification path. The original template's Windows/macOS
 bootstrap and release workflows remain available; the new shared
-adapters have local layout tests but not hosted native qualification. The legacy dependency pin is unchanged.
+adapters passed hosted OBS 32 headless qualification. The legacy dependency pin is unchanged.
 
 ### Create a new plugin
 
@@ -155,7 +156,7 @@ engine at immutable revision [`d6f3a2e`](https://github.com/myrqyry/obs-plugin-c
 uses fingerprinted SDK caching and verifies each staged module with the
 appropriate libobs before packaging. It includes the GPL license and
 locale data and produces checksum-verified test archives; it does not
-publish a release. The exact engine passed a local OBS 32.2.0 build/package/load pilot with an observed build receipt. The hosted OBS 32.2.0 Rust-enabled focused qualification passed ([run 46582604284](https://github.com/myrqyry/obs-plugin/actions/runs/46582604284)); hosted OBS 33 and native Windows/macOS runtime qualification remain separate. The original
+publish a release. The exact engine passed a local OBS 32.2.0 build/package/load pilot with an observed build receipt. The hosted OBS 32.2.0 Rust-enabled focused qualification passed ([run 46582604284](https://github.com/myrqyry/obs-plugin/actions/runs/46582604284)); hosted OBS 33 remains separate; Windows/macOS OBS 32 headless qualification passed. The original
 legacy workflow is intentionally not removed until the corresponding
 platform contracts have been qualified.
 
@@ -194,9 +195,11 @@ disabled or failed tests are rejected by the JUnit gate. The macOS
 probe uses an ad-hoc signed staged bundle. This tests libobs and
 audio without creating a graphics context or starting the OBS
 desktop. Full video, Qt frontend and hardware tests remain separate.
-The headless mode and full media regression have passed local Linux
-qualification; native Windows/macOS execution must be verified on
-the corresponding hosted runs.
+The headless mode and full media regression passed local Linux
+qualification. [Hosted OBS 32 native run 46589009116](https://github.com/myrqyry/obs-plugin/actions/runs/46589009116)
+passed on Windows x64, Apple Silicon and Intel macOS, including this
+headless gate and native packaging. OBS 33 and subsequent runtime
+changes require their own native qualification.
 
 The native adapter sets `STARTER_EXTERNAL_SDK_VERSION` to the selected
 exact OBS version. Supply explicit `libobs_DIR` and (when needed)
@@ -213,8 +216,8 @@ Local contract tests with the exact pinned engine:
 ```sh
 OBS_CI_ENGINE_ROOT=/path/to/pinned/obs-plugin-ci python3 tests/test_native_adapter.py
 ```
-These six target/version staging fixtures are not Windows/macOS binary
-compilation. The shared native pilot is not yet hosted-qualified.
+These six target/version staging fixtures are not binary compilation
+or runtime evidence by themselves; use the hosted results above.
 
 For any plugin with additional assets or registration behavior, extend the
 caller-specific stage and runtime checks rather than relying on this empty
@@ -464,8 +467,9 @@ one map attempt per draw. A successful map is copied row by row into
 an owned latest-frame mailbox and unmapped before returning. The
 worker never receives a mapped pointer or performs a graphics call.
 
-Three preallocated CPU slots reserve at most 23.73 MiB of RGBA pixel
-capacity per instance, plus a render texture and staging surface
+Three independently owned CPU slots allocate on first use and fit
+the accepted geometry, up to 23.73 MiB at 1080p, plus a render texture
+and staging surface
 (7.91 MiB nominal pixel payload each at maximum dimensions; actual
 backend allocation/stride may differ). Old unread CPU frames may be
 superseded. Accepted captures wake the semaphore-driven worker, which publishes a small coherent
@@ -536,10 +540,10 @@ At low sampling rates, live fallback between processed samples is
 expected. Only GS_CS_SRGB and dimensions up to 1920×1080 are supported.
 Alpha representation is the captured premultiplied RGBA bytes.
 
-Two triples of independently allocated CPU slots reserve at most
-47.46 MiB of pixel capacity per instance; the render texture, stage and
-dynamic upload texture add backend-dependent graphics storage. No
-steady-state CPU frame allocation occurs. Unread frames or results may
+Two triples of independently owned CPU slots allocate to accepted
+geometry, up to 47.46 MiB at 1080p; the render texture, stage and
+dynamic upload texture add backend-dependent graphics storage. After
+slot warmup, stable byte-size inputs reuse the same CPU allocations. Unread frames or results may
 be superseded. GPU allocation or observable map failures retire the
 result and back off for one second. Texture allocations, map admission,
 worker completion and draw submissions are distinct observations.
@@ -772,8 +776,8 @@ deinterlacing, invalid dimensions/stride or frames exceeding 1920×1080
 bypass immediately. No model or Qt dependency.
 
 The callback/worker lanes use two three-slot LatestMailbox instances
-and one owned raw fallback buffer (seven preallocated CPU buffers;
-55.37 MiB maximum reserved pixel capacity per instance, not total host
+and one owned raw fallback buffer (seven geometry-fitted CPU buffers;
+55.37 MiB maximum raw pixel capacity per instance, not total host
 memory). Each slot has exact sequence, control revision, frame timestamp,
 dimensions, strength and channel order. The worker processes the newest
 input, and the callback accepts a result only for the exact prior frame.
@@ -931,7 +935,8 @@ framework. Choose the ownership policy that matches the actual caller.
 |---|---|
 | `spsc-ring.hpp` | Fixed power-of-two usable capacity; one producer/consumer, drop new, partial or exact write, consumer-only discard, reset while stopped |
 | `realtime-snapshot.hpp` | Three pinned slots, one serialized publisher and concurrent readers; bounded attempts may skip publication or read |
-| `latest-mailbox.hpp` | Three independently owned slots, one producer/consumer; supersede unread work, never overwrite an in-flight lease; optional preallocated payload factory |
+| `latest-mailbox.hpp` | Three independently owned slots, one producer/consumer; supersede unread work, never overwrite an in-flight lease; optional preallocated payload factory and fallible private-slot fill |
+| `frame-storage.hpp` | Bounded lazy pixel allocation on the owning lane; resize only private slots, fail without publishing invalid bytes |
 | `worker-wake.hpp` | libobs-backed coalesced semaphore wake for video/control workers; no callback mutex, may enter the OS, stop/join before destruction |
 | `asset-worker.hpp` | Bounded latest-wins CPU asset decoding slots with generation retirement and joined shutdown |
 | `worker-state.hpp` | Generation token, worker-owned monotonic progress, bounded 250/500/1000 ms retry admissions |
@@ -942,7 +947,8 @@ packed atomic can be simpler. Generation equality alone is not a commit
 lock: revalidate at a serialized final commit or carry the token to the
 consumer. The mailbox is for CPU payloads with synchronous leases, not
 a general GPU fence or multi-consumer frame pool. Stop and join all lanes
-before destroying/reconfiguring storage. The headers do not start
+before destroying/reconfiguring whole mailbox storage. Private CPU slots
+can change allocation only on their current owner lane. The headers do not start
 workers or impose a scheduler; the caller owns cancellation, waits,
 thread lifetime and the cost of its fill/visit callbacks.
 
@@ -953,6 +959,29 @@ Round up to the ring's power-of-two capacity and measure catch-up and
 latency independently. A full ring does not make an overloaded pipeline
 stable. A three-slot 1080p RGBA8 mailbox costs about 23.73 MiB of raw
 payload, excluding staging, textures and overhead.
+
+For the three video processors, pixel storage starts empty. Each
+private slot fits the active tightly packed RGBA byte count on first
+use or size change, then reuses it until that size changes again.
+Resizing cannot touch a slot leased by the other lane; older large
+slots shrink only when recycled. First use and changing geometry
+can allocate on a video/graphics callback and may stall; do not use
+this policy for hard real-time audio. Applications with stringent
+video deadlines may instead prewarm bounded storage off-callback.
+Allocation failure rejects the input or invalidates the result
+rather than publishing partial pixels; the async filter retains
+its exact prior-frame raw fallback when output allocation fails.
+No automatic 4K support: these archetypes still cap at 1920×1080.
+
+Measured requested CPU pixel payload after slot warmup (not RSS,
+allocator overhead, OBS cache, textures or model memory):
+
+| Geometry | Capture meter (3 slots) | Worker filter (6 slots) | Async filter (7 slots) |
+|---|---:|---:|---:|
+| Before first frame | 0 | 0 | 0 |
+| 320×180 | 0.66 MiB | 1.32 MiB | 1.54 MiB |
+| 640×360 | 2.64 MiB | 5.27 MiB | 6.15 MiB |
+| 1920×1080 | 23.73 MiB | 47.46 MiB | 55.37 MiB |
 
 The Linux CTest floor is now five. `runtime-primitives` covers ordered
 concurrent handoff, blocked reader/overflow, coherent snapshots, superseded

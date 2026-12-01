@@ -22,6 +22,11 @@ mutation owner rather than assuming all OBS callbacks share a thread.
    Do not substitute one policy for another without consumer evidence.
    For video slots, separate writing, published and reader-leased
    ownership. Resize/stop must retire or drain leases before freeing them.
+   For dynamic video geometry, FrameStorage may resize only the currently
+   private mailbox slot, not pending or reader-leased storage. Use
+   try_publish to reject allocation failures; test growth and shrink
+   during a blocked lease. First-use/resize allocation can stall;
+   keep hard real-time audio storage preallocated.
    Do not treat triple buffering or a mutex-protected index alone as proof.
 3. Keep controls and result generations coherent; reject obsolete outputs
    after seek/model/config changes. Reset an SPSC queue only with both lanes

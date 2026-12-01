@@ -367,8 +367,10 @@ frame without a successor is not emitted. A cache flush with no visible
 discontinuity is not detectable solely from the filter callback.
 
 The worker processes bounded full-range SDR RGBA/BGRA desaturation,
-preserving alpha and row padding. Preallocate independently owned
+preserving alpha and row padding. Use independently owned bounded
 CPU buffers; never wait for the worker under host callback locks.
+Geometry-fitted slots allocate on first use or size change, and
+only the owning lane can resize its private slot.
 A more expensive model needs its own measured latency and fallback
 policy rather than silently inserting this one-frame recipe. The proc
 starter_async_video_filter_v1 reports queued, processed, fallback,
@@ -442,9 +444,16 @@ solve the problem; do not force complex snapshots into trivial controls.
 A successful generation comparison is not atomic with a later commit:
 carry the epoch through the final consumer or serialize the check/commit.
 WorkerHealth and RetryBudget are worker-owned, not independently synchronized.
-Do not retain pointers outside mailbox/snapshot callbacks or resize their
-storage while a lane is active. Allocate large slots once on a control
-thread. GPU frame leases additionally need explicit completion/fences and
+Do not retain pointers outside mailbox/snapshot callbacks or resize an
+entire mailbox while a lane is active. For hard-deadline processing,
+allocate bounded large slots on a control thread. For video callbacks
+where geometry-change allocations are acceptable, FrameStorage fits
+only the currently private slot and LatestMailbox::try_publish rejects
+a failed fill without superseding a pending payload. Release old storage
+before reallocating to bound payload bytes; older leased/pending slots
+keep their previous allocation until safely recycled. Test allocation
+failure, stride arithmetic, blocked consumers and both growth/shrink.
+GPU frame leases additionally need explicit completion/fences and
 retirement, not just a CPU mailbox. These mechanisms are not schedulers.
 
 GraphicsScope wraps explicit context entry in creation/destruction paths;

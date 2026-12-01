@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cstddef>
 #include <atomic>
 #include <type_traits>
 
@@ -10,7 +11,8 @@ namespace starter::runtime {
 // Exactly one producer and one consumer, no concurrent/reentrant calls per lane.
 // Callbacks are synchronous, must not throw or retain pointers/references.
 // Construct/preallocate on a control thread, stop and join both lanes before
-// resize/destruction. CPU payloads only: no implied GPU fence/completion.
+// whole-mailbox resize/destruction. Private slots may resize on their owning lane.
+// CPU payloads only: no implied GPU fence/completion.
 template<class T> class LatestMailbox {
 	static_assert(std::atomic<unsigned>::is_always_lock_free);
 	static constexpr unsigned dirty = 4;
@@ -34,6 +36,30 @@ public:
 		const unsigned previous = middle_.exchange(writer_ | dirty, std::memory_order_acq_rel);
 		writer_ = previous & index_mask;
 		return (previous & dirty) != 0;
+	}
+
+	// Producer only. A failed fill may modify its private slot, but must
+	// not publish it or change the previously pending value.
+	template<class Fill> bool try_publish(Fill &&fill, bool &superseded) noexcept
+	{
+		static_assert(std::is_nothrow_invocable_r_v<bool, Fill &, T &>);
+		superseded = false;
+		if (!fill(slots_[writer_]))
+			return false;
+		const unsigned previous = middle_.exchange(writer_ | dirty, std::memory_order_acq_rel);
+		writer_ = previous & index_mask;
+		superseded = (previous & dirty) != 0;
+		return true;
+	}
+
+	// Diagnostics only while both lanes are quiescent.
+	template<class Measure> size_t storage_bytes_stopped(Measure measure) const noexcept
+	{
+		static_assert(std::is_nothrow_invocable_r_v<size_t, Measure &, const T &>);
+		size_t total = 0;
+		for (const auto &slot : slots_)
+			total += measure(slot);
+		return total;
 	}
 
 	// Consumer only. An unchanged mailbox returns false; in-flight work cannot

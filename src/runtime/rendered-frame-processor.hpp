@@ -1,5 +1,6 @@
 #pragma once
 #include "latest-mailbox.hpp"
+#include "frame-storage.hpp"
 #include "pixel-kernels.hpp"
 #include "worker-state.hpp"
 
@@ -11,7 +12,8 @@
 namespace starter::runtime {
 // One serialized graphics lane offers/consumes, one worker processes.
 // CPU-only payloads. No host resources or borrowed bytes cross lanes.
-template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080> class RenderedFrameProcessor {
+template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080, class Allocate = FrameAllocate>
+class RenderedFrameProcessor {
 public:
 	using Clock = std::chrono::steady_clock;
 	static constexpr auto freshness = std::chrono::milliseconds(350);
@@ -33,7 +35,7 @@ public:
 
 private:
 	struct Frame {
-		std::unique_ptr<uint8_t[]> bytes{new uint8_t[capacity]};
+		FrameStorage<capacity, Allocate> bytes;
 		Info info{};
 	};
 	LatestMailbox<Frame> input_, output_;
@@ -42,6 +44,14 @@ private:
 	std::atomic<uint64_t> superseded_{0}, completed_{0}, replaced_{0};
 
 public:
+	// Observe only when neither producer nor consumer is executing.
+	size_t allocated_bytes_stopped() const noexcept
+	{
+		const auto size = [](const Frame &f) noexcept {
+			return f.bytes.size();
+		};
+		return input_.storage_bytes_stopped(size) + output_.storage_bytes_stopped(size);
+	}
 	uint64_t generation() const noexcept { return epoch_.capture(); }
 	void invalidate() noexcept { epoch_.advance(); }
 	std::optional<uint64_t> invalidate_if_current(uint64_t expected) noexcept
@@ -59,16 +69,24 @@ public:
 	bool offer(const uint8_t *bytes, size_t stride, uint32_t w, uint32_t h, uint64_t epoch,
 		   Clock::time_point captured) noexcept
 	{
-		if (!bytes || !w || !h || w > MaxWidth || h > MaxHeight || stride < size_t(w) * 4 || stride > 16384 ||
-		    !epoch_.is_current(epoch))
+		if (!bytes || !w || !h || w > MaxWidth || h > MaxHeight ||
+		    !valid_frame_stride(size_t(w) * 4, stride, h) || stride > 16384 || !epoch_.is_current(epoch))
 			return false;
 		const Info info{epoch, ++sequence_, w, h, captured};
 		const size_t row = size_t(w) * 4;
-		if (input_.publish([&](Frame &f) noexcept {
-			    f.info = info;
-			    for (uint32_t y = 0; y < h; ++y)
-				    std::memcpy(f.bytes.get() + y * row, bytes + y * stride, row);
-		    }))
+		bool superseded = false;
+		if (!input_.try_publish(
+			    [&](Frame &f) noexcept {
+				    if (!f.bytes.fit(row * h))
+					    return false;
+				    f.info = info;
+				    for (uint32_t y = 0; y < h; ++y)
+					    std::memcpy(f.bytes.get() + y * row, bytes + y * stride, row);
+				    return true;
+			    },
+			    superseded))
+			return false;
+		if (superseded)
 			superseded_.fetch_add(1, std::memory_order_relaxed);
 		return true;
 	}
@@ -83,7 +101,8 @@ public:
 			bool ok = false;
 			if (output_.publish([&](Frame &out) noexcept {
 				    out.info = {};
-				    ok = process(f.info, f.bytes.get(), out.bytes.get());
+				    ok = out.bytes.fit(size_t(f.info.width) * f.info.height * 4) &&
+					 process(f.info, f.bytes.get(), out.bytes.get());
 				    if (ok && epoch_.is_current(f.info.epoch))
 					    out.info = f.info;
 			    }))

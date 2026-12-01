@@ -1116,3 +1116,47 @@ updated. Native shared CI run 46588400287 stopped in fixture path
 comparison before SDK build on all three non-Linux hosts; canonical
 path correction f404b0d pushed; rerun 46589009116 dispatched. No
 new hosted runtime claim or performance measurement; no live install.
+
+## Geometry-fitted CPU video storage
+
+Native OBS32 rerun 46589009116 passed on Windows x64 and both macOS
+architectures at f404b0d: actual headless logging, module load, audio
+and portable tests plus native package inspection/signing. Not full
+graphics/frontend tests; later worker/storage changes not covered
+by that run.
+
+Implemented bounded lazy FrameStorage for CapturedFrameMeter,
+RenderedFrameProcessor and AsyncFrameProcessor; default 1080p cap
+unchanged. Each slot allocates exact active tightly packed bytes
+only on first use or byte-size change, on its owner lane. Release
+old private allocation before new allocation; retained older
+pending/leased slots shrink only when recycled. LatestMailbox
+try_publish rejects failed fills without exchanging ownership or
+superseding pending input. Failed output allocation publishes
+invalid metadata; async exact-frame raw fallback retained. Invalid
+stride arithmetic rejected. Allocation can stall a video callback
+on first use/resize; no hard RT claim, audio storage unchanged.
+No 4K, GPU storage reduction or process RSS claim.
+
+RED missing storage accounting and allocator policy. GREEN actual
+allocated requested payload (meter/rendered/async), after eight
+sequential offer/process/consume cycles per geometry:
+640x360 2764800/5529600/6451200 bytes (88.89% below 1080p cap);
+1920x1080 24883200/49766400/58060800 bytes;
+320x180 691200/1382400/1612800 bytes (97.22% below cap).
+Zero initial frame pixel payload. Deterministic allocation-failure
+injection proves rejected input preserves pending, invalid output
+not accepted, exact raw fallback and recovery. Blocked worker
+lease survives 63 producer geometry changes; retired result
+rejected and newest frame accepted. Full portable runtime
+ASan+UBSan+LSan and TSan passed on Linux, no suppressions.
+All-nine feature generated OBS32 GCC and OBS33 Clang default 6/6
+each; physical NVIDIA CUDA+ONNX+Rust/direct 8/8 each; installed
+module probes 2/2. Generator 10/10, metadata 3/3, matrix planner
+2/2, profile 4/4, adapter 7/7; pinned formatter 70/70.
+Evidence /tmp/obs-geometry.IbtW74/{runtime,address,thread,32-test,33-test,32-cuda-test,33-cuda-test,32-cuda-installed,33-cuda-installed}.log.
+README and inherited worker guidance updated. No live install
+or other plugin changes. Next: explicit reduced-size GPU staging
+for model paths (preserve exact meter semantics), then edge-plane
+presentation and private CUDA stream; benchmark rather than
+assume transfer-volume gains equal latency gains.

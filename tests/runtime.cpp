@@ -229,6 +229,152 @@ static bool mailbox()
 	return true;
 }
 
+static bool geometry_storage()
+{
+	using Meter = CapturedFrameMeter<>;
+	using Render = RenderedFrameProcessor<>;
+	using Async = AsyncFrameProcessor<>;
+	Meter meter;
+	Render render;
+	Async async;
+	CHECK(meter.allocated_bytes_stopped() == 0);
+	CHECK(render.allocated_bytes_stopped() == 0);
+	CHECK(async.allocated_bytes_stopped() == 0);
+	const auto t = Meter::Clock::time_point{};
+	for (const auto width : {640u, 1920u, 320u}) {
+		const uint32_t height = width * 9 / 16;
+		const size_t bytes = size_t(width) * height * 4;
+		std::vector<uint8_t> frame(bytes, 73);
+		meter.invalidate();
+		render.invalidate();
+		async.reset();
+		for (unsigned i = 0; i < 8; ++i) {
+			const auto now = t + std::chrono::milliseconds(i);
+			CHECK(meter.offer(frame.data(), width * 4, width, height, meter.generation(), now));
+			CHECK(meter.process_one());
+			CHECK(meter.read(now).available && meter.read(now).red == 73);
+			CHECK(render.offer(frame.data(), width * 4, width, height, render.generation(), now));
+			CHECK(render.process_one());
+			CHECK(render.consume(width, height, now, [](const auto &, const uint8_t *) noexcept {}));
+			CHECK(async.submit(frame.data(), width * 4, width, height, false, 100, width, i + 1, now).kind !=
+			      Async::Kind::Bypass);
+			CHECK(async.process_one());
+		}
+		CHECK(meter.allocated_bytes_stopped() <= 3 * bytes);
+		CHECK(render.allocated_bytes_stopped() <= 6 * bytes);
+		CHECK(async.allocated_bytes_stopped() <= 7 * bytes);
+		std::printf("Geometry storage %ux%u: %zu / %zu / %zu bytes\n", width, height,
+			    meter.allocated_bytes_stopped(), render.allocated_bytes_stopped(),
+			    async.allocated_bytes_stopped());
+	}
+	LatestMailbox<int> box;
+	bool overwritten = false;
+	CHECK(box.try_publish(
+		      [](int &v) noexcept {
+			      v = 42;
+			      return true;
+		      },
+		      overwritten) &&
+	      !overwritten);
+	CHECK(!box.try_publish(
+		[](int &v) noexcept {
+			v = 99;
+			return false;
+		},
+		overwritten));
+	int result = 0;
+	CHECK(box.consume([&](int v) noexcept { result = v; }) && result == 42);
+	CHECK(!box.consume([](int) noexcept {}));
+	return true;
+}
+
+// Deterministic allocator failure, no dependence on machine memory pressure.
+struct TestFrameAllocate {
+	static inline bool fail = false;
+	std::unique_ptr<uint8_t[]> operator()(size_t bytes) const noexcept
+	{
+		if (std::exchange(fail, false))
+			return {};
+		return FrameAllocate{}(bytes);
+	}
+};
+
+static bool geometry_failure()
+{
+	using Meter = CapturedFrameMeter<8, 8, TestFrameAllocate>;
+	using Render = RenderedFrameProcessor<8, 8, TestFrameAllocate>;
+	using Async = AsyncFrameProcessor<8, 8, TestFrameAllocate>;
+	const auto t = Meter::Clock::time_point{};
+	uint8_t small[4] = {10, 20, 30, 255}, large[16] = {};
+	Meter meter;
+	CHECK(meter.offer(small, 4, 1, 1, meter.generation(), t));
+	TestFrameAllocate::fail = true;
+	CHECK(!meter.offer(large, 8, 2, 2, meter.generation(), t));
+	CHECK(!meter.offer(large, SIZE_MAX, 2, 2, meter.generation(), t));
+	CHECK(meter.process_one() && meter.read(t).red == 10);
+	Render render;
+	CHECK(render.offer(small, 4, 1, 1, render.generation(), t));
+	TestFrameAllocate::fail = true;
+	CHECK(render.process_one());
+	CHECK(!render.consume(1, 1, t, [](const auto &, const uint8_t *) noexcept {}));
+	CHECK(render.completed() == 0);
+	CHECK(render.offer(small, 4, 1, 1, render.generation(), t));
+	CHECK(render.process_one());
+	CHECK(render.consume(1, 1, t, [](const auto &, const uint8_t *) noexcept {}));
+	Async async;
+	CHECK(async.submit(small, 4, 1, 1, false, 100, 1, 1, t).kind == Async::Kind::Deferred);
+	TestFrameAllocate::fail = true;
+	CHECK(async.process_one()); // failed output: exact prior raw remains valid
+	uint8_t next[4] = {50, 60, 70, 255};
+	const auto raw = async.submit(next, 4, 1, 1, false, 100, 1, 2, t + 1ms);
+	CHECK(raw.kind == Async::Kind::Raw && raw.timestamp == 1 && next[0] == 10);
+	TestFrameAllocate::fail = true;
+	CHECK(async.submit(large, 8, 2, 2, false, 100, 1, 3, t + 2ms).kind == Async::Kind::Bypass);
+	CHECK(async.submit(large, SIZE_MAX, 2, 2, false, 100, 1, 4, t + 3ms).kind == Async::Kind::Bypass);
+	CHECK(async.submit(large, 8, 2, 2, false, 100, 1, 5, t + 4ms).kind == Async::Kind::Deferred);
+	CHECK(async.process_one());
+	std::puts(
+		"Geometry allocation failure: PASS (pending preserved, no invalid output, exact raw fallback, recovery)");
+	return true;
+}
+
+static bool geometry_leased_resize()
+{
+	using Pipe = RenderedFrameProcessor<64, 64>;
+	Pipe pipe;
+	const auto t = Pipe::Clock::now();
+	uint8_t small[4] = {10, 20, 30, 255};
+	CHECK(pipe.offer(small, 4, 1, 1, pipe.generation(), t));
+	std::atomic<bool> entered{false}, release{false}, intact{false};
+	std::thread worker([&] {
+		pipe.process_one([&](const auto &info, const uint8_t *in, uint8_t *out) noexcept {
+			entered.store(true, std::memory_order_release);
+			while (!release.load(std::memory_order_acquire))
+				std::this_thread::yield();
+			intact = info.width == 1 && info.height == 1 && in[0] == 10 && in[3] == 255;
+			std::memcpy(out, in, 4);
+			return true;
+		});
+	});
+	const auto deadline = Pipe::Clock::now() + 2s;
+	while (!entered.load(std::memory_order_acquire) && Pipe::Clock::now() < deadline)
+		std::this_thread::yield();
+	bool ok = entered.load();
+	pipe.invalidate();
+	for (uint32_t w = 2; w <= 64 && ok; ++w) {
+		std::vector<uint8_t> bytes(size_t(w) * w * 4, static_cast<uint8_t>(w));
+		ok = pipe.offer(bytes.data(), w * 4, w, w, pipe.generation(), t);
+	}
+	release.store(true, std::memory_order_release);
+	worker.join();
+	CHECK(ok && intact.load());
+	CHECK(!pipe.consume(1, 1, t, [](const auto &, const uint8_t *) noexcept {}));
+	CHECK(pipe.process_one());
+	CHECK(pipe.consume(64, 64, t, [](const auto &, const uint8_t *) noexcept {}));
+	std::puts("Geometry resize during lease: PASS");
+	return true;
+}
+
 static bool worker_state()
 {
 	GenerationToken epoch;
@@ -647,9 +793,10 @@ int main()
 	if (!rust_pixels())
 		return 1;
 #endif
-	if (!asset_worker() || !ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() ||
-	    !async_frame_processing() || !async_frame_concurrent() || !captured_frame_meter() ||
-	    !pixel_preprocessing() || !rendered_frame_processor())
+	if (!geometry_storage() || !geometry_failure() || !geometry_leased_resize() || !asset_worker() || !ring() ||
+	    !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() ||
+	    !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing() ||
+	    !rendered_frame_processor())
 		return 1;
 	std::puts(
 		"Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");

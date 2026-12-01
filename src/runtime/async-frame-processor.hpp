@@ -1,5 +1,6 @@
 #pragma once
 #include "latest-mailbox.hpp"
+#include "frame-storage.hpp"
 #include "pixel-kernels.hpp"
 
 #include <algorithm>
@@ -11,8 +12,10 @@
 namespace starter::runtime {
 // One callback lane (submit/reset), one independent worker (process_one).
 // Preserve exact frame identity using a one-frame owned raw fallback.
-// No host pointers cross callbacks; no allocation after construction.
-template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080> class AsyncFrameProcessor {
+// No host pointers cross callbacks. Private slots allocate on first use
+// or geometry change; stable geometry reuses each slot.
+template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080, class Allocate = FrameAllocate>
+class AsyncFrameProcessor {
 public:
 	using Clock = std::chrono::steady_clock;
 	enum class Kind { Bypass, Deferred, Raw, Processed };
@@ -31,7 +34,7 @@ private:
 		Clock::time_point captured{};
 	};
 	struct Frame {
-		std::unique_ptr<uint8_t[]> bytes{new uint8_t[capacity]};
+		FrameStorage<capacity, Allocate> bytes;
 		Ticket ticket{};
 	};
 	LatestMailbox<Frame> input_, output_;
@@ -48,23 +51,46 @@ private:
 	}
 
 public:
+	// Observe only when neither producer nor consumer is executing.
+	size_t allocated_bytes_stopped() const noexcept
+	{
+		const auto size = [](const Frame &f) noexcept {
+			return f.bytes.size();
+		};
+		return input_.storage_bytes_stopped(size) + output_.storage_bytes_stopped(size) +
+		       previous_.bytes.size();
+	}
 	void reset() noexcept { pending_ = false; }
 
 	Result submit(uint8_t *bytes, size_t stride, uint32_t width, uint32_t height, bool bgra, uint32_t strength,
 		      uint64_t epoch, uint64_t timestamp, Clock::time_point now) noexcept
 	{
 		if (!bytes || !width || !height || width > MaxWidth || height > MaxHeight ||
-		    stride < row_bytes(width) || !strength || strength > 100) {
+		    !valid_frame_stride(row_bytes(width), stride, height) || !strength || strength > 100) {
 			reset();
 			return {Kind::Bypass, timestamp};
 		}
 		const Ticket current{++sequence_, epoch, timestamp, width, height, strength, bgra, now};
 		const size_t row = row_bytes(width);
-		input_.publish([&](Frame &frame) noexcept {
-			frame.ticket = current;
-			for (uint32_t y = 0; y < height; ++y)
-				std::memcpy(frame.bytes.get() + y * row, bytes + y * stride, row);
-		});
+		const size_t size = row * height;
+		if (!previous_.bytes.fit(size)) {
+			reset();
+			return {Kind::Bypass, timestamp};
+		}
+		bool superseded = false;
+		if (!input_.try_publish(
+			    [&](Frame &frame) noexcept {
+				    if (!frame.bytes.fit(size))
+					    return false;
+				    frame.ticket = current;
+				    for (uint32_t y = 0; y < height; ++y)
+					    std::memcpy(frame.bytes.get() + y * row, bytes + y * stride, row);
+				    return true;
+			    },
+			    superseded)) {
+			reset();
+			return {Kind::Bypass, timestamp};
+		}
 		if (!pending_ || !compatible(previous_.ticket, current)) {
 			for (uint32_t y = 0; y < height; ++y)
 				std::memcpy(previous_.bytes.get() + y * row, bytes + y * stride, row);
@@ -96,8 +122,11 @@ public:
 	{
 		return input_.consume([&](const Frame &in) noexcept {
 			output_.publish([&](Frame &out) noexcept {
-				out.ticket = in.ticket;
+				out.ticket = {};
 				const auto &t = in.ticket;
+				if (!out.bytes.fit(size_t(t.width) * t.height * 4))
+					return;
+				out.ticket = t;
 				pixels::gray(in.bytes.get(), out.bytes.get(), size_t(t.width) * t.height, t.strength,
 					     t.bgra);
 			});

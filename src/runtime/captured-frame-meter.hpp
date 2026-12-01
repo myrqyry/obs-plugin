@@ -1,5 +1,6 @@
 #pragma once
 #include "latest-mailbox.hpp"
+#include "frame-storage.hpp"
 #include "pixel-kernels.hpp"
 #include "realtime-snapshot.hpp"
 #include "worker-state.hpp"
@@ -23,7 +24,7 @@ struct CapturedFrameReading {
 
 // One graphics-context producer, one worker, independent diagnostic readers.
 // No graphics pointer escapes offer; no worker waits on the graphics lane.
-template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080> class CapturedFrameMeter {
+template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080, class Allocate = FrameAllocate> class CapturedFrameMeter {
 public:
 	using Clock = std::chrono::steady_clock;
 	using Reading = CapturedFrameReading;
@@ -32,7 +33,7 @@ public:
 
 private:
 	struct Frame {
-		std::unique_ptr<uint8_t[]> bytes{new uint8_t[capacity]};
+		FrameStorage<capacity, Allocate> bytes;
 		Reading info{};
 	};
 	LatestMailbox<Frame> input_;
@@ -42,6 +43,14 @@ private:
 	std::atomic<uint64_t> superseded_{0}, rejected_{0};
 
 public:
+	// Observe only when neither producer nor consumer is executing.
+	size_t allocated_bytes_stopped() const noexcept
+	{
+		const auto size = [](const Frame &f) noexcept {
+			return f.bytes.size();
+		};
+		return input_.storage_bytes_stopped(size);
+	}
 	uint64_t generation() const noexcept { return epoch_.capture(); }
 	void invalidate() noexcept { epoch_.advance(); }
 	std::optional<uint64_t> invalidate_if_current(uint64_t expected) noexcept
@@ -55,22 +64,32 @@ public:
 		   Clock::time_point captured) noexcept
 	{
 		const size_t row = size_t(width) * 4;
-		if (!bytes || !width || !height || width > MaxWidth || height > MaxHeight || stride < row ||
-		    !epoch_.is_current(epoch)) {
+		if (!bytes || !width || !height || width > MaxWidth || height > MaxHeight ||
+		    !valid_frame_stride(row, stride, height) || !epoch_.is_current(epoch)) {
 			rejected_.fetch_add(1, std::memory_order_relaxed);
 			return false;
 		}
 		const auto sequence = ++sequence_;
-		if (input_.publish([&](Frame &slot) noexcept {
-			    slot.info = {};
-			    slot.info.epoch = epoch;
-			    slot.info.sequence = sequence;
-			    slot.info.width = width;
-			    slot.info.height = height;
-			    slot.info.captured = captured;
-			    for (uint32_t y = 0; y < height; ++y)
-				    std::memcpy(slot.bytes.get() + y * row, bytes + y * stride, row);
-		    }))
+		bool superseded = false;
+		if (!input_.try_publish(
+			    [&](Frame &slot) noexcept {
+				    if (!slot.bytes.fit(row * height))
+					    return false;
+				    slot.info = {};
+				    slot.info.epoch = epoch;
+				    slot.info.sequence = sequence;
+				    slot.info.width = width;
+				    slot.info.height = height;
+				    slot.info.captured = captured;
+				    for (uint32_t y = 0; y < height; ++y)
+					    std::memcpy(slot.bytes.get() + y * row, bytes + y * stride, row);
+				    return true;
+			    },
+			    superseded)) {
+			rejected_.fetch_add(1, std::memory_order_relaxed);
+			return false;
+		}
+		if (superseded)
 			superseded_.fetch_add(1, std::memory_order_relaxed);
 		return true;
 	}
