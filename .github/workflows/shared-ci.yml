@@ -15,18 +15,26 @@ on:
         description: Optional comma-separated pinned OBS versions
         type: string
         default: ""
+      linux-feature-focus:
+        description: Linux feature focus (feature name or all for exhaustive 512-subset qualification)
+        type: string
+        default: gpu-worker-filter
+      linux-rust-pixels:
+        description: Also qualify opt-in Rust pixel kernels in generated Linux modules (no change to base archive)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   build:
-    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@1ae02451126523bfd3b0775fde2a6e469aaf4777
+    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@d6f3a2eac8057c805358daf2ec08b40be918f435
     with:
       module: plugintemplate-for-obs
       profile: ${{ inputs.profile }}
       targets: ${{ inputs.targets }}
       obs-versions: ${{ inputs.obs-versions }}
       driver: caller
-      engine-revision: 1ae02451126523bfd3b0775fde2a6e469aaf4777
+      engine-revision: d6f3a2eac8057c805358daf2ec08b40be918f435
       minimum-tests: 5
       linux-sdk-cache: true
       linux-sdk-cache-recovery: true

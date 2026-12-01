@@ -1,5 +1,47 @@
 # Sourced by the pinned obs-plugin-ci Linux caller driver.
-ci_dependencies(){ :; }
+# The local test command stays exhaustive unless explicitly focused.
+# Hosted workflow dispatch selects a bounded, visible test profile.
+ci_select_profile(){
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+        [[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]] || return 2
+        local selection focus rust
+        selection="$(python3 - "$CI_ROOT/buildspec.schema.json" "${GITHUB_EVENT_PATH:?}" <<'PYPROFILE'
+import json, sys
+schema = json.load(open(sys.argv[1], encoding="utf-8"))
+inputs = json.load(open(sys.argv[2], encoding="utf-8")).get("inputs") or {}
+features = schema["properties"]["starter"]["properties"]["features"]["items"]["enum"]
+focus = inputs.get("linux-feature-focus", "gpu-worker-filter")
+rust = inputs.get("linux-rust-pixels", "false")
+if focus not in [*features, "all"] or (type(rust) is not bool and rust not in ("true", "false")):
+    raise SystemExit("Invalid starter Linux qualification profile")
+print(focus, "1" if rust in ("true", True) else "0")
+PYPROFILE
+        )" || return 2
+        read -r focus rust <<< "$selection"
+        export OBS_TEMPLATE_MATRIX_FOCUS="$focus" OBS_TEMPLATE_RUST_PIXELS="$rust"
+        if [[ "$focus" == all ]]; then export OBS_TEMPLATE_MATRIX_FOCUS=""; fi
+    else
+        export OBS_TEMPLATE_MATRIX_FOCUS="${OBS_TEMPLATE_MATRIX_FOCUS:-}"
+        export OBS_TEMPLATE_RUST_PIXELS="${OBS_TEMPLATE_RUST_PIXELS:-0}"
+    fi
+}
+# The shared engine deliberately replaces HOME before native tests.
+# Preserve only the explicitly selected toolchain directory, not the
+# user's OBS configuration or other caches.
+ci_preserve_rust_home(){
+    if [[ "$OBS_TEMPLATE_RUST_PIXELS" == 1 ]]; then
+        local toolchain
+        toolchain="$(realpath -e "${RUSTUP_HOME:-$HOME/.rustup}")" || return 2
+        [[ -d "$toolchain" ]] || return 2
+        export RUSTUP_HOME="$toolchain"
+    fi
+}
+ci_dependencies(){
+    ci_select_profile
+    if [[ "$OBS_TEMPLATE_RUST_PIXELS" == 1 && "${GITHUB_ACTIONS:-}" == true ]]; then
+        rustup toolchain install 1.93.1 --profile minimal
+    fi
+}
 ci_build(){
     [[ "$MODULE" == "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$CI_ROOT/buildspec.json")" ]]
     cmake -S "$CI_ROOT" -B "$CI_BUILD" -G Ninja \
@@ -9,7 +51,9 @@ ci_build(){
     cmake --build "$CI_BUILD" --parallel 2
 }
 ci_test(){
+    ci_select_profile
     export MESA_SHADER_CACHE_DISABLE=true
+    python3 "$CI_ROOT/tests/test_ci_profile.py"
     python3 "$CI_ROOT/tests/test_init.py"
     python3 "$CI_ROOT/tests/test_buildspec.py"
     python3 "$CI_ROOT/tests/test_dependency_cache.py"

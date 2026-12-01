@@ -5,7 +5,13 @@ engine="${OBS_CI_ENGINE_ROOT:?Missing verified shared engine}"
 pin="${ENGINE_REVISION:?Missing immutable engine pin}"
 [[ "$(git -C "$engine" rev-parse HEAD)" == "$pin" ]]
 case "$TARGET" in
-  linux-x86_64) exec bash "$engine/scripts/run-linux-caller.sh" "$root" ;;
+  linux-x86_64)
+    CI_ROOT="$root"
+    source "$root/.github/scripts/ci-project.sh"
+    ci_select_profile
+    ci_preserve_rust_home
+    exec bash "$engine/scripts/run-linux-caller.sh" "$root"
+    ;;
   windows-x64|macos-arm64|macos-x86_64)
     python "$root/tests/test_native_adapter.py"
     python "$root/tests/test_buildspec.py"

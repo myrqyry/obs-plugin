@@ -988,3 +988,40 @@ For future pushes, run the actual formatter wrappers with CI's
 versions against changed files before committing. Do not substitute
 clang-format 18 or disable the checks. Hosted rerun still needs
 verification.
+
+## Published shared CI migration
+
+Shared engine d6f3a2eac8057c805358daf2ec08b40be918f435 published,
+all four hosted contract jobs green (run 46581295792), 94 local
+Python contracts and pinned Rust checks passed. Exact local engine
+OBS32 focused default packaging pilot 12/12, base CTests 5/5,
+installed module probe and observed build receipt SHA256
+8594c90bfcb656dae63e08fa1296666dd62d12a49613d2d651ef3b728f99e94a.
+ /tmp/obs-ci-published-pilot.rsVw71/qualification.log
+Starter's previous legacy push run 46578207089 also passed all
+three platform builds and both format checks; not shared SDK matrix.
+
+Advanced both shared workflow/engine pins to d6f3a2e. Replaced
+starter formatting wrapper jobs with shared format.yml, including
+CUDA source; actual 43 C-family/CUDA and 25 CMake files passed
+with exact pinned tools. Legacy build/release path unchanged.
+Hosted dispatch now explicitly selects linux-feature-focus
+(default gpu-worker-filter, 12 configurations; all = 512) and
+linux-rust-pixels (default false; opt-in pinned Rust 1.93.1).
+Local no-focus remains exhaustive. Caller owns dependency policy;
+no mandatory GPU/ONNX/Rust changes to shared build engine.
+Four dispatch/profile tests passed, generator 10/10, native adapter
+6/6. Initial actual Rust shared packaging pilot failed because
+shared test HOME isolation hid installed toolchain. Regression
+test RED missing preservation; caller now explicitly exports
+resolved RUSTUP_HOME only for selected Rust profile before shared
+driver replaces HOME. Default no Rust path unchanged.
+ /tmp/obs-ci-new-pin-rust.zhWPOi/qualification.log
+ /tmp/obs-rust-home-red.log
+Final full focused Rust caller pilot OBS32 12/12 generated
+configurations with actual staged module loads, 5/5 base CTests,
+archive SHA256 ce41ed58802b19faa6cd0cf2f59935fa319f8e57d5f7a65e3abf69f11dea935f
+matches C++ pilot exactly. No claim 512 subsets, hosted starter
+matrix or hardware inference qualified by this run.
+ /tmp/obs-ci-rust-home-fixed.0YYP8Z/qualification.log
+Other 15 shared CI callers retain their existing pins.

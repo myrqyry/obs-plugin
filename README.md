@@ -64,7 +64,7 @@ Default GitHub Actions workflows are available for the following repository acti
 * `pr-pull`: Run when a Pull Request has been pushed or synchronized.
 * `dispatch`: Run when triggered by the workflow dispatch in GitHub's user interface.
 * `build-project`: Builds the actual project and is triggered by other workflows.
-* `check-format`: Checks CMake and plugin source code formatting and is triggered by other workflows.
+* `check-format`: Calls the immutable shared-CI formatting workflow to check all tracked C/C++/CUDA and CMake files with pinned clang-format 19.1.1 and gersemi 0.21.0.
 
 The workflows make use of GitHub repository actions (contained in `.github/actions`) and build scripts (contained in `.github/scripts`) which are not needed for local development, but might need to be adjusted if additional/different steps are required to build the plugin.
 
@@ -151,13 +151,24 @@ They do not certify the full OBS frontend, render or device behavior.
 
 The manually dispatched **Shared OBS starter qualification** workflow
 uses the existing [obs-plugin-ci](https://github.com/myrqyry/obs-plugin-ci)
-engine at an immutable revision. By default it targets Linux OBS 32.2.0 and 33.0.3,
+engine at immutable revision [`d6f3a2e`](https://github.com/myrqyry/obs-plugin-ci/commit/d6f3a2eac8057c805358daf2ec08b40be918f435), whose shared contract tests passed on all four hosted platforms. By default it targets Linux OBS 32.2.0 and 33.0.3,
 uses fingerprinted SDK caching and verifies each staged module with the
 appropriate libobs before packaging. It includes the GPL license and
 locale data and produces checksum-verified test archives; it does not
-publish a release. Hosted qualification is still pending. The original
+publish a release. The exact engine passed a local OBS 32.2.0 build/package/load pilot with an observed build receipt. The separate hosted starter SDK matrix still requires qualification. The original
 legacy workflow is intentionally not removed until the corresponding
 platform contracts have been qualified.
+
+The hosted Linux dispatch defaults to `linux-feature-focus: gpu-worker-filter`
+(12 generated configurations: minimal, selected feature, pairings,
+all features and all except selected). Choose any supported feature name
+or explicitly select `all` for the exhaustive 512-subset matrix, which
+can exceed the hosted job's time budget. The local test command keeps
+its exhaustive default. Set `linux-rust-pixels: true` to install the
+pinned Rust 1.93.1 toolchain and test opt-in generated modules; the
+base package remains dependency-free C++. ONNX/CUDA hardware
+qualification stays separate and explicitly local, with trusted model
+and runtime paths.
 
 For an opt-in native qualification run, choose `profile: full` and
 optionally restrict `targets` to comma-separated `windows-x64`,
@@ -351,9 +362,9 @@ buffers, odd vector tails, invalid arguments, exact 1080p parity and
 the integer reciprocal across its full input domain. Native integration
 tests use the actual installed modules. Explicit local matrix:
 `OBS_TEMPLATE_RUST_PIXELS=1 OBS_TEMPLATE_MATRIX_FOCUS=gpu-capture python3 tests/test_feature_matrix.py`
-with matching SDK/loader environment. The default CI remains C++ and
-exhaustive across the existing feature set. Rust-enabled CI is not yet
-a hosted qualification profile.
+with matching SDK/loader environment. The default hosted CI remains C++ and uses the selected feature focus.
+Opt-in hosted Rust qualification is selected with `linux-rust-pixels: true`;
+the generated-feature matrix enables Rust while the base package stays C++.
 
 Repeat the isolated benchmark after building the Rust archive:
 ```sh
@@ -879,8 +890,8 @@ automatically dispatched by the libobs-only shared CI environment.
 ### Managed package installation and rollback
 
 Use the shared `obs-plugin-ci/scripts/install_package.py` installer,
-available in local shared engine commit `5062311` (not a change to the
-pinned hosted caller). See that repository's managed Linux deployment
+available in the published shared engine revision `d6f3a2e` (introduced
+in commit `5062311`). See that repository's managed Linux deployment
 section. It consumes the verified binary archive and adjacent checksum,
 defaults to a plan, requires explicit stopped-profile application and
 maintains an owned-file manifest. It refuses unmanaged previous trees
