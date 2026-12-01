@@ -36,7 +36,8 @@ struct WorkerFilter {
 #ifdef STARTER_ONNX_EDGE
 	// Protected by the control mutex. Only the worker owns the session.
 	std::array<char, 4096> requested_model{};
-	bool requested_cuda = false;
+	bool requested_cuda = false, requested_binding = false;
+	std::atomic<bool> model_bound{false};
 	std::atomic<uint64_t> revision{0};
 	std::atomic<unsigned> model_state{0}; // demo, loading, CPU, CUDA, error
 	std::atomic<uint64_t> model_runs{0}, model_errors{0};
@@ -74,6 +75,7 @@ struct WorkerFilter {
 #ifdef STARTER_ONNX_EDGE
 		set_model_path(requested_model, obs_data_get_string(settings, "model"));
 		requested_cuda = obs_data_get_bool(settings, "cuda");
+		requested_binding = obs_data_get_bool(settings, "binding");
 		model_state.store(requested_model[0] ? 1 : 0);
 #else
 		(void)settings;
@@ -90,7 +92,7 @@ struct WorkerFilter {
 				const auto request = revision.load(std::memory_order_acquire);
 				if (request != applied) {
 					const auto path = requested_model;
-					const bool cuda = requested_cuda;
+					const bool cuda = requested_cuda, bound = requested_binding;
 					lock.unlock();
 					model.reset();
 					demo = path[0] == 0;
@@ -102,7 +104,7 @@ struct WorkerFilter {
 								throw std::runtime_error(
 									"STARTER_ONNX_RUNTIME not configured");
 							model = std::make_unique<starter::runtime::OnnxEdge>(
-								runtime, path.data(), cuda);
+								runtime, path.data(), cuda, nullptr, bound);
 							result = cuda ? 3 : 2;
 						} catch (const std::exception &e) {
 							result = 4;
@@ -115,6 +117,8 @@ struct WorkerFilter {
 						break;
 					applied = request;
 					if (revision.load(std::memory_order_acquire) == request) {
+						model_bound.store(model && model->device_bound(),
+								  std::memory_order_release);
 						model_state.store(result, std::memory_order_release);
 						if (result == 4)
 							model_errors.fetch_add(1, std::memory_order_relaxed);
@@ -142,6 +146,7 @@ struct WorkerFilter {
 						model.reset();
 						std::lock_guard<std::mutex> guard(mutex);
 						if (revision.load(std::memory_order_acquire) == applied) {
+							model_bound.store(false, std::memory_order_release);
 							model_state.store(4, std::memory_order_release);
 							model_errors.fetch_add(1, std::memory_order_relaxed);
 							pipe.invalidate();
@@ -245,10 +250,12 @@ void status(void *opaque, calldata_t *args)
 	calldata_set_int(args, "rate", rate);
 #ifdef STARTER_ONNX_EDGE
 	calldata_set_int(args, "model_state", state.model_state.load(std::memory_order_acquire));
+	calldata_set_bool(args, "model_bound", state.model_bound.load(std::memory_order_acquire));
 	calldata_set_int(args, "model_runs", counter(state.model_runs.load(std::memory_order_relaxed)));
 	calldata_set_int(args, "model_errors", counter(state.model_errors.load(std::memory_order_relaxed)));
 #else
 	calldata_set_int(args, "model_state", 0);
+	calldata_set_bool(args, "model_bound", false);
 	calldata_set_int(args, "model_runs", 0);
 	calldata_set_int(args, "model_errors", 0);
 #endif
@@ -263,7 +270,7 @@ void *create(obs_data_t *settings, obs_source_t *source)
 			"void starter_gpu_worker_v1(out bool available, out int sequence, out int width, "
 			"out int height, out int age_ms, out int staged, out int mapped, out int failures, "
 			"out int uploads, out int allocations, out int draws, out int completed, out int superseded, "
-			"out int replaced, out int rate, out int model_state, out int model_runs, out int model_errors)",
+			"out int replaced, out int rate, out int model_state, out int model_runs, out int model_errors, out bool model_bound)",
 			status, state.get());
 		return state.release();
 	} catch (...) {
@@ -286,9 +293,12 @@ void update(void *opaque, obs_data_t *settings)
 		std::array<char, 4096> path{};
 		WorkerFilter::set_model_path(path, obs_data_get_string(settings, "model"));
 		const bool cuda = obs_data_get_bool(settings, "cuda");
-		if (state.requested_model != path || state.requested_cuda != cuda) {
+		const bool bound = obs_data_get_bool(settings, "binding");
+		if (state.requested_model != path || state.requested_cuda != cuda || state.requested_binding != bound) {
 			state.requested_model = path;
 			state.requested_cuda = cuda;
+			state.requested_binding = bound;
+			state.model_bound.store(false, std::memory_order_release);
 			state.revision.fetch_add(1, std::memory_order_acq_rel);
 			state.pipe.invalidate();
 			state.model_state.store(path[0] ? 1 : 0, std::memory_order_release);
@@ -315,6 +325,7 @@ obs_properties_t *properties(void *)
 	obs_properties_add_path(props, "model", obs_module_text("GpuWorker.Model"), OBS_PATH_FILE, "ONNX (*.onnx)",
 				nullptr);
 	obs_properties_add_bool(props, "cuda", obs_module_text("GpuWorker.Cuda"));
+	obs_properties_add_bool(props, "binding", obs_module_text("GpuWorker.Binding"));
 	obs_properties_add_text(props, "model_info", obs_module_text("GpuWorker.ModelInfo"), OBS_TEXT_INFO);
 #endif
 	obs_properties_add_text(props, "description", obs_module_text("GpuWorker.Info"), OBS_TEXT_INFO);

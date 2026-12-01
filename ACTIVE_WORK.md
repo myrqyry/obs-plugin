@@ -849,3 +849,70 @@ OBS graphics tests use llvmpipe; inference CUDA uses actual hardware.
 No live OBS install, push, Windows/macOS, sanitizer or A/V
 synchronization qualification. Runtime and model compatibility
 beyond tested local files is unverified.
+
+## Persistent CUDA I/O binding and physical OpenGL texture interop
+
+Optional binding checkbox in existing ONNX edge worker, requires
+explicit CUDA, default off. ORT C API device-0 Cuda allocator creates
+persistent float input/output tensors, validates actual device memory
+info, binds both, retains pointers for session lifetime. CUDA driver
+ABI dynamically resolved libcuda.so.1 with scoped primary context,
+no hard CUDA/ORT ELF dependencies or CUDA toolkit needed by module.
+CPU-mediated production path uploads normalized host tensor and
+downloads edge tensor into reusable buffer; no claim eliminated
+frame transfers. run_device/device_input/device_output allow trusted
+device producer/consumer, one serialized worker, caller owns
+synchronization and lease lifetime. No silent fallback if binding fails.
+model_bound proc reports initialized binding.
+
+RED missing binding constructor/device_bound; actual changing-frame
+comparison vs original CUDA Run with alpha, 5 rounds within one byte.
+Production native tests exercise binding selected, actual model output,
+invalid model bypass, valid reload, explicit demo recovery.
+Exact all-nine-feature builds:
+ OBS32 GCC CUDA+Rust binding 8/8, OBS33 Clang CUDA+Rust binding 8/8,
+ both installed module probes; OBS32 CPU no Rust 7/7, OBS33 default
+ no ORT/Rust 6/6. No direct ORT/CUDA DT_NEEDED. Generator 10/10,
+ manifest 3/3, CPack privacy 1/1. Default exhaustive 512 not rerun.
+ /tmp/obs-binding-final.EEtvHX/{32-bound,33-bound,32-cpu,33-default}-test.log
+
+Experimental reusable cuda-gl-edge.cuh separately compiled by nvcc
+12.9 sm_75; actual OBS native OpenGL on NVIDIA RTX2070 SUPER,
+driver 615.71.09, ORT 1.23.2, CUDA12.9/cuDNN9, previous PiDiNet
+160x96 model unchanged. GL resource registration/map/unmap on
+graphics lane, checked device 0, RGBA8 2D/extent/geometry/distinct
+resources, worker-only CUDA surface read Q8 BGR normalization
+into bound device input, RunWithBinding, GPU postprocess into mapped
+output, four-byte invalid status transfer. Worker session persists;
+graphics context released during model processing. Map/unmap and
+synchronization may block. Test waits outside context; not a
+production scheduler or installed interop filter. Fatal GPU/unmap
+errors require quarantine; no production fault recovery claim.
+No host frame/tensor bytes in this bridge (verification uses separate
+host reference/readback); no GPU zero-copy-internal/fence claim.
+Actual drawn OBS result 7 changing frames per size 127x73,160x96,
+1920x1080, both SDKs, all 42 byte-exact including alpha. Reject
+aliased mapping before CUDA call. Software llvmpipe negative clean
+exit 1 invalid device context. Initial proof synchronous inside
+graphics scope, refactored to persistent independent worker.
+
+Final benchmark: warm median of 6 after first frame per size,
+serialized stage/map/copy + C++ host pre/postprocess + CUDA Run +
+dynamic upload submission vs direct map/worker inference/unmap.
+Excludes source capture, validation draw/readback, allocation setup;
+not actual live-filter FPS nor Rust baseline.
+                 OBS32 host/direct ms     OBS33 host/direct ms
+127x73           2.067 / 2.015            2.301 / 3.200
+160x96           2.527 / 3.513            2.091 / 3.765
+1920x1080       11.472 / 4.626           11.186 / 4.547
+Small frames mixed/slower; full HD ~2.46–2.48x in this probe.
+ /tmp/obs-cuda-gl-qualification.4uaXA3/test.log
+ /tmp/obs-cuda-gl-qualification.yGdVg1/test.log
+ /tmp/obs-cuda-gl-qualification.4uaXA3/software-negative.log
+
+Next: non-waiting production scheduler with independent capture/work/
+display textures, generation-tagged mapped resource leases, poll
+completion, defer resize/detach destruction, and actual filter output
+on hardware. No live OBS install, push, hardware production filter,
+cross-platform interop, GPU failure injection, sanitizer qualification,
+other model/provider or A/V sync claim. No downloads.

@@ -578,6 +578,79 @@ runtime path, model path, provider, and an optional profiling prefix
 for actual ORT kernel placement inspection. No model or ORT binaries
 are bundled or downloaded by the template.
 
+### Persistent CUDA tensors and direct OpenGL interoperability
+
+In the optional ONNX edge mode, choose **Require CUDA provider** and
+**Persistent CUDA tensors** to reuse fixed device-0 input/output tensors
+and an ORT I/O binding for the session lifetime. This opt-in is distinct
+from the original CUDA Run path; requiring binding without CUDA is an
+error. It uses the local CUDA driver ABI dynamically, not a hard
+libcuda/libcudart dependency or CUDA toolkit requirement for the plugin
+build. ORT's CUDA allocator supplies the tensors; their memory location
+and device ordinal are checked. The worker uploads the normalized input,
+runs the bound session, synchronizes output, and downloads the edge
+tensor into reusable host storage. No silent alternate provider or
+unbound fallback on failure. The existing CPU pixel handoff and OBS
+texture upload are still used in the production filter. The additional
+`model_bound` diagnostic indicates an initialized bound session, not
+confirmed inference or presentation.
+
+`OnnxEdge::device_input()`, `device_output()`, `model_width()`,
+`model_height()`, and `run_device()` allow a trusted device-side consumer
+to prepare/read the session's tensors directly. These are borrowed
+addresses, not shared ownership. One worker owns the session; the caller
+must use device 0's primary CUDA context, synchronize its producer
+before inference, not access data during a run, and retire leases before
+destroying the session. CUDA readiness does not guarantee all graph
+partitions run on CUDA.
+
+The separately compiled experimental `src/runtime/cuda-gl-edge.cuh`
+provides actual OpenGL registration, mapping, CUDA Q8 bilinear BGR
+preprocessing into the bound input, inference, and finite edge-map
+conversion into a mapped output RGBA8 texture. It validates backend,
+matching CUDA device, texture geometry/format, nonaliased resources and
+mapped array extent. Alpha is preserved. No frame or tensor bytes pass
+through host memory in this bridge for the qualified graph; a four-byte
+finite-output status is copied to host. GPU copies, driver synchronization
+and mapping overhead are not ruled out.
+
+Graphics lane owns registration/map/unmap and the underlying textures.
+A persistent CUDA worker may use the mapped arrays after the graphics
+context is released. Completion must be established before unmap; do
+not draw, overwrite, resize or destroy mapped resources. On failure,
+discard partial output and retire the job; fatal device/unmap failures
+require quarantine rather than reuse. The helper is an experimental
+interop component, not a production render scheduler: the qualification
+program waits outside the graphics context. A production filter must
+poll completion without waiting on inference, retain old valid output
+in an independent texture, handle generation retirement, and defer
+resource destruction until the compute lease completes. No portable
+D3D/Metal or cross-device path is implemented.
+
+Run actual-model binding tests with `STARTER_TEST_CUDA_BINDING=ON`
+and `STARTER_TEST_ONNX_PROVIDER=cuda` plus the existing explicit runtime
+and model test paths. The ordinary CMake build does not compile CUDA
+kernels. To compile and run the physical OpenGL qualification separately
+with an existing CUDA toolkit, authenticated NVIDIA display and
+matching runtime dependencies available to the process:
+
+```sh
+NVCC=/path/to/nvcc CUDA_GL_ARCH=sm_75 tests/verify-cuda-gl.sh \
+  /path/to/obs-sdk /path/to/ort-api17/include \
+  /path/to/libonnxruntime.so /path/to/pidinet-160x96.onnx
+```
+
+The probe renders real OBS textures, maps them, runs a persistent
+worker outside the graphics context, unmaps, renders the result, and
+compares actual readback with the host-mediated reference over changing
+frames and multiple source geometries. The benchmark compares serialized
+stage/map/copy + C++ preprocessing/CUDA Run/postprocess + dynamic
+upload submission against direct map/worker inference/unmap, excluding
+capture and verification draw/readback. This is not live-filter FPS or
+a comparison against the optional Rust preprocessing path. It can be
+slower at small source resolutions; measure on the target backend.
+No downloads, live OBS install or new default dependency.
+
 ### Asynchronous video processing archetype
 
 Generate with `--feature async-video-filter` and attach **Starter Async

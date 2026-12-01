@@ -1,6 +1,7 @@
 #include "runtime/onnx-edge.hpp"
 #include <cstdio>
 #include <chrono>
+#include <cstdlib>
 #include <vector>
 int main(int argc, char **argv)
 {
@@ -34,6 +35,25 @@ int main(int argc, char **argv)
 			return 5;
 		if (!model.process(input.data(), other.data(), w, h) || out != other)
 			return 6;
+		if (std::string(argv[3]) == "cuda" && std::getenv("STARTER_TEST_CUDA_BINDING")) {
+			OnnxEdge bound(argv[1], argv[2], true, nullptr, true);
+			if (!bound.device_bound())
+				return 11;
+			for (unsigned frame = 0; frame < 5; ++frame) {
+				for (size_t i = 0; i < input.size(); i += 4) {
+					input[i] = uint8_t(input[i] + frame * 31);
+					input[i + 3] = uint8_t(255 - (i / 4) % 127);
+				}
+				if (!model.process(input.data(), out.data(), w, h) ||
+				    !bound.process(input.data(), other.data(), w, h))
+					return 12;
+				for (size_t i = 0; i < out.size(); ++i)
+					if (std::abs(int(out[i]) - int(other[i])) > 1)
+						return 13;
+			}
+			std::puts(
+				"ONNX CUDA binding: PASS (resident buffers, changing input, alpha, reference parity)");
+		}
 		const auto start = std::chrono::steady_clock::now();
 		for (unsigned i = 0; i < 10; ++i)
 			if (!model.process(input.data(), other.data(), w, h))

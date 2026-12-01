@@ -1,5 +1,7 @@
 #pragma once
 #include "pixel-preprocess.hpp"
+#include "cuda-driver.hpp"
+#include <memory>
 #include <onnxruntime_c_api.h>
 #include <dlfcn.h>
 #include <cstring>
@@ -22,6 +24,41 @@ class OnnxEdge {
 	std::vector<float> input_;
 	uint32_t w_ = 0, h_ = 0;
 	std::string input_name_, output_name_;
+	std::unique_ptr<CudaDriver> driver_;
+	OrtAllocator *device_allocator_ = nullptr;
+	OrtMemoryInfo *device_memory_ = nullptr;
+	OrtValue *device_input_ = nullptr, *device_output_ = nullptr;
+	OrtIoBinding *binding_ = nullptr;
+	void *device_input_data_ = nullptr, *device_output_data_ = nullptr;
+	std::vector<float> host_edges_;
+	void bind_device()
+	{
+		driver_ = std::make_unique<CudaDriver>();
+		CudaDriver::Scope scope(*driver_);
+		check(api_->CreateMemoryInfo("Cuda", OrtDeviceAllocator, 0, OrtMemTypeDefault, &device_memory_));
+		check(api_->CreateAllocator(session_, device_memory_, &device_allocator_));
+		const int64_t in[] = {1, 3, h_, w_}, out[] = {1, 1, h_, w_};
+		check(api_->CreateTensorAsOrtValue(device_allocator_, in, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT,
+						   &device_input_));
+		check(api_->CreateTensorAsOrtValue(device_allocator_, out, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT,
+						   &device_output_));
+		for (auto *v : {device_input_, device_output_}) {
+			const OrtMemoryInfo *info = nullptr;
+			const char *name = nullptr;
+			int id = -1;
+			check(api_->GetTensorMemoryInfo(v, &info));
+			check(api_->MemoryInfoGetName(info, &name));
+			check(api_->MemoryInfoGetId(info, &id));
+			if (!name || std::strcmp(name, "Cuda") || id != 0)
+				throw std::runtime_error("Expected device-0 CUDA tensor allocation");
+		}
+		check(api_->GetTensorMutableData(device_input_, &device_input_data_));
+		check(api_->GetTensorMutableData(device_output_, &device_output_data_));
+		check(api_->CreateIoBinding(session_, &binding_));
+		check(api_->BindInput(binding_, input_name_.c_str(), device_input_));
+		check(api_->BindOutput(binding_, output_name_.c_str(), device_output_));
+		host_edges_.resize(size_t(w_) * h_);
+	}
 	void check(OrtStatus *s)
 	{
 		if (!s)
@@ -32,6 +69,16 @@ class OnnxEdge {
 	}
 	void release() noexcept
 	{
+		if (binding_)
+			api_->ReleaseIoBinding(binding_);
+		if (device_output_)
+			api_->ReleaseValue(device_output_);
+		if (device_input_)
+			api_->ReleaseValue(device_input_);
+		if (device_allocator_)
+			api_->ReleaseAllocator(device_allocator_);
+		if (device_memory_)
+			api_->ReleaseMemoryInfo(device_memory_);
 		if (memory_)
 			api_->ReleaseMemoryInfo(memory_);
 		if (session_)
@@ -98,9 +145,12 @@ class OnnxEdge {
 	}
 
 public:
-	OnnxEdge(const std::string &runtime, const std::string &model, bool cuda, const char *profile = nullptr)
+	OnnxEdge(const std::string &runtime, const std::string &model, bool cuda, const char *profile = nullptr,
+		 bool bound = false)
 	{
 		try {
+			if (bound && !cuda)
+				throw std::runtime_error("CUDA binding requires CUDA provider");
 			if (!std::filesystem::path(runtime).is_absolute() ||
 			    !std::filesystem::is_regular_file(runtime) || !std::filesystem::path(model).is_absolute() ||
 			    !std::filesystem::is_regular_file(model))
@@ -155,6 +205,8 @@ public:
 			h_ = uint32_t(in[2]);
 			input_.resize(size_t(w_) * h_ * 3);
 			check(api_->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory_));
+			if (bound)
+				bind_device();
 		} catch (...) {
 			release();
 			throw;
@@ -176,6 +228,43 @@ public:
 		check(api_->AllocatorFree(allocator, path));
 		return result;
 	}
+	bool device_bound() const noexcept { return binding_ != nullptr; }
+	uint32_t model_width() const noexcept { return w_; }
+	uint32_t model_height() const noexcept { return h_; }
+	// Synchronous worker-owned device buffers. These addresses are borrowed
+	// for this session lifetime only. Caller must use device 0's primary
+	// context and synchronize its producer before run_device().
+	void *device_input() const noexcept { return device_input_data_; }
+	const void *device_output() const noexcept { return device_output_data_; }
+	void run_device()
+	{
+		if (!binding_)
+			throw std::runtime_error("CUDA binding not selected");
+		CudaDriver::Scope scope(*driver_);
+		check(api_->SynchronizeBoundInputs(binding_));
+		check(api_->RunWithBinding(session_, nullptr, binding_));
+		check(api_->SynchronizeBoundOutputs(binding_));
+	}
+
+private:
+	void convert_edges(const float *edges, const uint8_t *rgba, uint8_t *output, uint32_t w, uint32_t h)
+	{
+		for (size_t i = 0; i < size_t(w_) * h_; ++i)
+			if (!std::isfinite(edges[i]))
+				throw std::runtime_error("Nonfinite edge output");
+		for (uint32_t y = 0; y < h; ++y)
+			for (uint32_t x = 0; x < w; ++x) {
+				const auto i = (size_t(y) * w + x) * 4;
+				const auto value = uint8_t(
+					std::clamp(edges[(size_t(y) * h_ / h) * w_ + size_t(x) * w_ / w], 0.f, 1.f) *
+						rgba[i + 3] +
+					0.5f);
+				output[i] = output[i + 1] = output[i + 2] = value;
+				output[i + 3] = rgba[i + 3];
+			}
+	}
+
+public:
 	bool process(const uint8_t *rgba, uint8_t *output, uint32_t w, uint32_t h)
 	{
 		if (!rgba || !output || !w || !h || w > 1920 || h > 1080)
@@ -186,6 +275,14 @@ public:
 		if (!pixels::tensor({rgba, size_t(w) * h * 4, w, h, size_t(w) * 4, true},
 				    {input_.data(), input_.size(), w_, h_}, norm))
 			return false;
+		if (binding_) {
+			CudaDriver::Scope scope(*driver_);
+			driver_->upload(device_input_data_, input_.data(), input_.size() * sizeof(float));
+			run_device();
+			driver_->download(host_edges_.data(), device_output_data_, host_edges_.size() * sizeof(float));
+			convert_edges(host_edges_.data(), rgba, output, w, h);
+			return true;
+		}
 		const int64_t dims[] = {1, 3, h_, w_};
 		OrtValue *in = nullptr, *out = nullptr;
 		try {
@@ -209,24 +306,7 @@ public:
 				throw std::runtime_error("Wrong edge tensor dimensions");
 			void *data = nullptr;
 			check(api_->GetTensorMutableData(out, &data));
-			const auto *edges = static_cast<const float *>(data);
-			for (size_t i = 0; i < size_t(w_) * h_; ++i)
-				if (!std::isfinite(edges[i]))
-					throw std::runtime_error("Nonfinite edge output");
-			// Nearest-neighbor edge-map upsample. Preserve input alpha;
-			// premultiply gray by that alpha for OBS compositing.
-			for (uint32_t y = 0; y < h; ++y)
-				for (uint32_t x = 0; x < w; ++x) {
-					const auto i = (size_t(y) * w + x) * 4;
-					// Index rows independently (do not truncate after multiplying by width).
-					const auto value = uint8_t(
-						std::clamp(edges[(size_t(y) * h_ / h) * w_ + size_t(x) * w_ / w], 0.f,
-							   1.f) *
-							rgba[i + 3] +
-						0.5f);
-					output[i] = output[i + 1] = output[i + 2] = value;
-					output[i + 3] = rgba[i + 3];
-				}
+			convert_edges(static_cast<const float *>(data), rgba, output, w, h);
 			api_->ReleaseValue(out);
 			api_->ReleaseValue(in);
 			return true;

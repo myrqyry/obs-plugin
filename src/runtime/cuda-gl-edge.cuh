@@ -1,0 +1,194 @@
+#pragma once
+// Optional native CUDA/OpenGL bridge; compile with nvcc. Graphics lane
+// owns registration/map/unmap, compute lane owns the model and kernels.
+// No resource may be rendered or destroyed until the worker has finished
+// and graphics lane has unmapped it. This does not supply a scheduler.
+#include "onnx-edge.hpp"
+#include <obs.h>
+#include <cuda_runtime.h>
+#include <cuda_gl_interop.h>
+#include <stdexcept>
+namespace starter::runtime::cuda_gl {
+inline void checked(cudaError_t e)
+{
+	if (e != cudaSuccess)
+		throw std::runtime_error(cudaGetErrorString(e));
+}
+static __device__ void axis(int i, int src, int dst, int &a, int &b, int &weight)
+{
+	int q = ((2 * i + 1) * src - dst) * 256 + dst;
+	q = max(0, min(q / (2 * dst), (src - 1) * 256));
+	a = q / 256;
+	b = min(a + 1, src - 1);
+	weight = q % 256;
+}
+static __device__ unsigned channel(uchar4 v, int c)
+{
+	return c == 0 ? v.z : c == 1 ? v.y : v.x;
+}
+static __global__ void prepare(cudaSurfaceObject_t source, float *dest, int sw, int sh, int dw, int dh)
+{
+	int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
+	if (x >= dw || y >= dh)
+		return;
+	int a, b, c, d, wx, wy;
+	axis(x, sw, dw, a, b, wx);
+	axis(y, sh, dh, c, d, wy);
+	auto p = surf2Dread<uchar4>(source, a * 4, c);
+	auto q = surf2Dread<uchar4>(source, b * 4, c);
+	auto r = surf2Dread<uchar4>(source, a * 4, d);
+	auto s = surf2Dread<uchar4>(source, b * 4, d);
+	for (int i = 0; i < 3; ++i) {
+		unsigned top = channel(p, i) * (256 - wx) + channel(q, i) * wx;
+		unsigned bot = channel(r, i) * (256 - wx) + channel(s, i) * wx;
+		dest[i * dw * dh + y * dw + x] = float((top * (256 - wy) + bot * wy + 32768) >> 16) * (1.f / 255.f);
+	}
+}
+static __global__ void finish(cudaSurfaceObject_t source, cudaSurfaceObject_t dest, const float *edges, int sw, int sh,
+			      int mw, int mh, int *invalid)
+{
+	int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
+	if (x >= sw || y >= sh)
+		return;
+	float e = edges[(y * mh / sh) * mw + x * mw / sw];
+	if (!isfinite(e)) {
+		atomicExch(invalid, 1);
+		e = 0;
+	}
+	auto p = surf2Dread<uchar4>(source, x * 4, y);
+	unsigned char v = (unsigned char)(fminf(1.f, fmaxf(0.f, e)) * p.w + 0.5f);
+	surf2Dwrite(make_uchar4(v, v, v, p.w), dest, x * 4, y);
+}
+struct Registered {
+	cudaGraphicsResource_t p = nullptr;
+	unsigned width = 0, height = 0;
+	explicit Registered(gs_texture_t *texture)
+	{
+		if (!texture || gs_get_device_type() != GS_DEVICE_OPENGL ||
+		    gs_get_texture_type(texture) != GS_TEXTURE_2D || gs_texture_get_color_format(texture) != GS_RGBA)
+			throw std::runtime_error("Expected OBS OpenGL 2D RGBA texture");
+		width = gs_texture_get_width(texture);
+		height = gs_texture_get_height(texture);
+		if (!width || !height || width > 1920 || height > 1080)
+			throw std::runtime_error("CUDA GL texture geometry outside supported bounds");
+		auto *gl = static_cast<unsigned *>(gs_texture_get_obj(texture));
+		if (!gl || !*gl)
+			throw std::runtime_error("No OpenGL texture name");
+		checked(cudaGraphicsGLRegisterImage(&p, *gl, GL_TEXTURE_2D, cudaGraphicsRegisterFlagsSurfaceLoadStore));
+	}
+	~Registered()
+	{
+		if (p)
+			cudaGraphicsUnregisterResource(p);
+	}
+	Registered(const Registered &) = delete;
+	Registered &operator=(const Registered &) = delete;
+};
+struct Mapping {
+	cudaGraphicsResource_t resources[2];
+	const unsigned width, height;
+	bool mapped = false;
+	explicit Mapping(Registered &a, Registered &b) : resources{a.p, b.p}, width(a.width), height(a.height)
+	{
+		if (!a.p || !b.p || a.p == b.p || a.width != b.width || a.height != b.height)
+			throw std::runtime_error("Expected distinct matching CUDA GL resources");
+		checked(cudaGraphicsMapResources(2, resources));
+		mapped = true;
+	}
+	~Mapping()
+	{
+		if (mapped)
+			cudaGraphicsUnmapResources(2, resources);
+	}
+	void finish()
+	{
+		checked(cudaGraphicsUnmapResources(2, resources));
+		mapped = false;
+	}
+	Mapping(const Mapping &) = delete;
+	Mapping &operator=(const Mapping &) = delete;
+};
+struct Surface {
+	cudaSurfaceObject_t p = 0;
+	explicit Surface(cudaGraphicsResource_t resource, unsigned w, unsigned h)
+	{
+		cudaArray_t array = nullptr;
+		checked(cudaGraphicsSubResourceGetMappedArray(&array, resource, 0, 0));
+		cudaChannelFormatDesc format{};
+		cudaExtent extent{};
+		unsigned flags = 0;
+		checked(cudaArrayGetInfo(&format, &extent, &flags, array));
+		if (extent.width != w || extent.height != h || extent.depth != 0 || format.x != 8 || format.y != 8 ||
+		    format.z != 8 || format.w != 8 || format.f != cudaChannelFormatKindUnsigned)
+			throw std::runtime_error("Mapped CUDA array does not match RGBA8 extent");
+		cudaResourceDesc desc{};
+		desc.resType = cudaResourceTypeArray;
+		desc.res.array.array = array;
+		checked(cudaCreateSurfaceObject(&p, &desc));
+	}
+	~Surface()
+	{
+		if (p)
+			cudaDestroySurfaceObject(p);
+	}
+	Surface(const Surface &) = delete;
+};
+struct DeviceFlag {
+	int *p = nullptr;
+	DeviceFlag() { checked(cudaMalloc(&p, sizeof(int))); }
+	~DeviceFlag()
+	{
+		if (p)
+			cudaFree(p);
+	}
+	DeviceFlag(const DeviceFlag &) = delete;
+};
+
+// Call with the actual OBS graphics context held before registering.
+inline void require_matching_device()
+{
+	if (gs_get_device_type() != GS_DEVICE_OPENGL)
+		throw std::runtime_error("Requires OpenGL OBS");
+	unsigned count = 0;
+	int devices[8]{};
+	checked(cudaGLGetDevices(&count, devices, 8, cudaGLDeviceListAll));
+	if (count != 1 || devices[0] != 0)
+		throw std::runtime_error("OBS GL context not on ORT CUDA device 0");
+	checked(cudaSetDevice(0));
+}
+// Worker-only operation. Graphics lane must not touch either resource
+// while this function is active. Synchronization here is intentionally
+// conservative; no promise of fence-free execution or overlapping streams.
+inline void process(OnnxEdge &bound, const Mapping &map, DeviceFlag &invalid, unsigned w, unsigned h)
+{
+	if (!bound.device_bound() || !w || !h || w > 1920 || h > 1080 || w != map.width || h != map.height ||
+	    !map.mapped)
+		throw std::runtime_error("Invalid mapped inference request");
+	checked(cudaSetDevice(0));
+	Surface a(map.resources[0], w, h), b(map.resources[1], w, h);
+	try {
+		const dim3 block(16, 16);
+		const unsigned mw = bound.model_width(), mh = bound.model_height();
+		checked(cudaMemset(invalid.p, 0, sizeof(int)));
+		prepare<<<dim3((mw + 15) / 16, (mh + 15) / 16), block>>>(
+			a.p, static_cast<float *>(bound.device_input()), w, h, mw, mh);
+		checked(cudaGetLastError());
+		checked(cudaDeviceSynchronize());
+		bound.run_device();
+		finish<<<dim3((w + 15) / 16, (h + 15) / 16), block>>>(
+			a.p, b.p, static_cast<const float *>(bound.device_output()), w, h, mw, mh, invalid.p);
+		checked(cudaGetLastError());
+		checked(cudaDeviceSynchronize());
+		int error = 0;
+		checked(cudaMemcpy(&error, invalid.p, sizeof(error), cudaMemcpyDeviceToHost));
+		if (error)
+			throw std::runtime_error("nonfinite model output");
+	} catch (...) {
+		// Best effort on a failed device. The caller must retire the job,
+		// not present partial output, and treat a fatal context/unmap
+		// failure as a poisoned resource set rather than reuse it.
+		cudaDeviceSynchronize();
+		throw;
+	}
+}
+} // namespace starter::runtime::cuda_gl

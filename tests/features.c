@@ -979,7 +979,7 @@ static bool test_gpu_dim_chain(void)
 
 #ifdef STARTER_GPU_WORKER_FILTER
 struct worker_reading {
-	bool available;
+	bool available, model_bound;
 	long long sequence, uploads, allocations, draws, failures, rate, staged, mapped;
 	long long model_state, model_runs, model_errors;
 };
@@ -998,7 +998,8 @@ static bool worker_read(obs_source_t *filter, struct worker_reading *r)
 		calldata_get_int(&args,"rate",&r->rate) &&
 		calldata_get_int(&args,"model_state",&r->model_state) &&
 		calldata_get_int(&args,"model_runs",&r->model_runs) &&
-		calldata_get_int(&args,"model_errors",&r->model_errors);
+		calldata_get_int(&args,"model_errors",&r->model_errors) &&
+		calldata_get_bool(&args,"model_bound",&r->model_bound);
 	calldata_free(&args);
 	return ok;
 }
@@ -1140,6 +1141,7 @@ static bool test_worker_model(void)
 	const char *provider=getenv("STARTER_TEST_ONNX_PROVIDER");
 	if (!model || !provider) return false;
 	const bool cuda=!strcmp(provider,"cuda");
+	const bool bound=cuda && getenv("STARTER_TEST_CUDA_BINDING");
 	struct model_output_probe probe;
 	atomic_init(&probe.matched,false);
 	if (!starter_test_onnx_expected(probe.expected,16,16)) return false;
@@ -1150,13 +1152,14 @@ static bool test_worker_model(void)
 	obs_data_t *settings=obs_data_create();
 	obs_data_set_string(settings,"model",model);
 	obs_data_set_bool(settings,"cuda",cuda);
+	obs_data_set_bool(settings,"binding",bound);
 	obs_data_set_int(settings,"rate",10);
 	obs_source_t *filter=obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter","Model worker",settings);
 	bool ok=distinct && input && filter;
 	struct worker_reading r={0};
 	if (ok) {
 		obs_source_filter_add(input,filter);
-		ok=wait_model_output(input,filter,&probe,cuda,0,&r) && ok;
+		ok=wait_model_output(input,filter,&probe,cuda,0,&r) && r.model_bound==bound && ok;
 		obs_data_set_string(settings,"model","/nonexistent/starter-edge.onnx");
 		gpu_update_on_video_lane(filter,settings);
 		for (unsigned i=0;i<200;++i) {
@@ -1169,7 +1172,7 @@ static bool test_worker_model(void)
 		const long long previous=r.model_runs;
 		obs_data_set_string(settings,"model",model);
 		gpu_update_on_video_lane(filter,settings);
-		ok=wait_model_output(input,filter,&probe,cuda,previous,&r) && ok;
+		ok=wait_model_output(input,filter,&probe,cuda,previous,&r) && r.model_bound==bound && ok;
 		obs_data_set_string(settings,"model","");
 		gpu_update_on_video_lane(filter,settings);
 		const uint8_t gray[4]={62,62,62,255};
