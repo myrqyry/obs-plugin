@@ -540,3 +540,65 @@ similar to earlier control, full suite 4/5. External SDK not instrumented.
  /tmp/obs-async-output-control.hyQHsw/thread.log
 No real-time performance/AV sync, hardware GPU, Windows/macOS execution,
 live install, push or engine pin change.
+
+## Optional rendered-video GPU capture and CPU worker
+
+Added gpu-capture as eighth composable feature. Native side-channel SDR
+video filter, rate 0–10 samples/s (default 5), max 1920x1080. Sampling
+draw captures immediate upstream using OBS skip-filter contract into
+RGBA texrender, draws captured texture with premultiplied blend, stages
+one surface. Non-sampling draws direct bypass. Unsupported geometry/
+color space, rate zero and allocation failure bypass. Graphics-context
+lane owns texture/surface/map/unmap/destruction; one outstanding stage,
+map on later render at least 16 ms from stage, one attempt per draw.
+Copy validated RGBA rows into independently owned triple mailbox before
+unmapping. CPU worker polls 5 ms, computes channel byte means and
+publishes coherent diagnostic snapshot. Three preallocated slots reserve
+23.73 MiB maximum pixel capacity; nominal GPU target/stage payload
+7.91 MiB each, actual allocations differ. Generation/age validation
+(1.5 s), rate/enable/detach/resize/unsupported invalidation, conditional
+epoch retirement avoids adopting racing control revision. Observable
+allocation/begin/map failure backs off 1s. Proc starter_gpu_capture_v1
+exposes availability, sequence, dimensions, age, RGBA means and separate
+lifetime staged/mapped/failure/superseded/rate counters. No worker
+graphics call or borrowed GPU pointer. Delayed stage is not a completion
+fence: matching GL glMapBuffer and D3D11 Map READ flags 0 may block;
+void stage API cannot independently certify transfer success.
+No GPU zero-copy, inference or measured latency guarantee.
+
+RED missing capture meter header/feature and missing conditional epoch
+CAS. Portable tests verify stride, owned mapped-byte copy, supersession,
+invalid input, retired generation, freshness and conditional retirement.
+Native tests verify first stage without same-draw map, actual staged
+pixel means and unchanged rendering, translucent alpha, dimensions,
+disable/reattach, zero rate, oversized bypass. Actual native chains
+solid-source, video-dim and async-video pass; normal OBS output
+fixture explicitly selects BGRA (initial RGBA output label exposed
+BGR channel order, separate RGBA staging readback was correct).
+First full shared pinned Linux OBS32 and OBS33 direct focused matrices
+11/11 each; all eight features, baseline, each pair with capture,
+capture alone, seven previous features. Default 256 subsets exhaustive
+not executed in full this turn. Shared baseline gate 10 generator,
+3 manifest, 7 dependency, 6 native adapter, privacy, 5 CTests and
+package inspection passed; SHA256
+18cc5f8e2a1541d92ccfb2dcac6cb08df9ba30d5d776a6260fb6ae3514c5382d.
+ /tmp/obs-gpu-capture-focus32.qgYwEi/qualification.log
+ /tmp/obs-gpu-capture-focus33.dqjhi7/matrix.log
+
+Initial TSan exposed libobs settings application/read race during rapid
+fixture updates; test now queues settings merge on graphics lane,
+waits for actual applied state, no production change or suppression.
+Final capture-only TSan softpipe 5/5. ASan/UBSan functional tests pass,
+LSan graphics shutdown 3424 bytes/9 allocations, same class/size as
+earlier independent solid-source control; full address diagnostic 4/5.
+External SDK/graphics libraries not instrumented.
+ /tmp/obs-gpu-capture-diagnostic.etrCvD/{thread,address}.log
+ /tmp/obs-gpu-capture-serialized.LVUSEZ/{thread,address}.log
+Full focused matrices preceded final fixture-only settings serialization.
+Exact final capture-only (5/5) and all-feature (6/6) CTests and installed
+module probes pass on both SDKs, 22/22 CTests in four builds:
+ /tmp/obs-gpu-capture-final.bxFCnf
+Final generator 10/10 and manifest 3/3 pass; inherited GPU skill and
+engineering guide updated. Actual Linux software OpenGL, not hardware
+GPU performance, Windows/macOS runtime or nonblocking mapping.
+No live OBS installation, publication or engine pin change.

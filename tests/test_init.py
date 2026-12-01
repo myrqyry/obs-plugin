@@ -42,7 +42,7 @@ class InitPluginTests(unittest.TestCase):
             self.assertEqual((dest / "docs/ENGINEERING_GUIDE.md").read_bytes(),
                              (ROOT / "docs/ENGINEERING_GUIDE.md").read_bytes())
             self.assertFalse((dest / "docs/PATTERN_SOURCES.md").exists())
-            for name in ("async-frame-processor.hpp", "audio-block-analysis.hpp", "spsc-ring.hpp", "realtime-snapshot.hpp", "latest-mailbox.hpp",
+            for name in ("captured-frame-meter.hpp", "async-frame-processor.hpp", "audio-block-analysis.hpp", "spsc-ring.hpp", "realtime-snapshot.hpp", "latest-mailbox.hpp",
                          "worker-state.hpp", "graphics-scope.hpp"):
                 header = Path("src/runtime") / name
                 self.assertEqual((dest / header).read_bytes(), (ROOT / header).read_bytes())
@@ -69,11 +69,12 @@ class InitPluginTests(unittest.TestCase):
             dest = Path(tmp) / "created"
             result = self.invoke(dest, "test-starter", "--feature", "solid-source",
                                  "--feature", "audio-gain", "--feature", "video-dim", "--feature", "native-dock",
-                                 "--feature", "audio-analysis", "--feature", "async-video", "--feature", "async-video-filter")
+                                 "--feature", "audio-analysis", "--feature", "async-video", "--feature", "async-video-filter", "--feature", "gpu-capture")
             self.assertEqual(result.returncode, 0, result.stderr)
             spec = json.loads((dest / "buildspec.json").read_text())
             self.assertEqual(spec["starter"], {"schemaVersion": 1,
-                             "features": ["async-video", "async-video-filter", "audio-analysis", "audio-gain", "native-dock", "solid-source", "video-dim"]})
+                             "features": ["async-video", "async-video-filter", "audio-analysis", "audio-gain", "gpu-capture", "native-dock", "solid-source", "video-dim"]})
+            self.assertIn("GpuCapture.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("AsyncVideoFilter.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("AsyncVideo.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("AudioAnalysis.Name", (dest / "data/locale/en-US.ini").read_text())

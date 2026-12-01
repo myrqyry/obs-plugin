@@ -18,6 +18,11 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
    under the graphics context; video_tick does not imply a held context.
    Reuse render targets. Reset feedback on applicable resize/config
    discontinuities; bound GPU readback, frame-time allocation and logging.
+   A portable stagesurface map can wait on GPU completion; a later
+   render invocation is not a fence. Keep stage/map/unmap on the
+   graphics lane, copy validated rows into owned CPU slots, and do
+   not let a worker retain the mapped address. Qualify any claimed
+   nonblocking or zero-copy path against the actual backend.
 4. Test at the failing boundary: effect compilation, parameter lookup,
    persisted value, final binding after intervening passes, then rendered
    pixels. Use known input and extreme values, simple diagnostic passes and

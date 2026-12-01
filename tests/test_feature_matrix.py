@@ -90,19 +90,25 @@ class FeatureMatrix(unittest.TestCase):
                 self.assertIn("Audio block analysis: PASS", output)
                 self.assertIn("Async frame processing: PASS", output)
                 self.assertIn("Async concurrent frames: PASS", output)
+                self.assertIn("Captured frame meter: PASS", output)
                 self.assertIn("Runtime OBS audio: PASS", output)
                 self.assertEqual("Starter dock widget: PASS" in output, "native-dock" in features)
                 run("cmake", "--install", str(build), "--prefix", str(installed))
                 output = run("xvfb-run", "-a", str(build / "template-module-test"),
                              str(installed / "lib/obs-plugins" / f"{module}.so"),
                              str(installed / "share/obs/obs-plugins" / module), env=env, cwd=sdk_prefix())
-                for feature, marker in (("async-video-filter", "Starter async video filter: PASS"),
+                for feature, marker in (("gpu-capture", "Starter GPU capture: PASS"),
+                                        ("async-video-filter", "Starter async video filter: PASS"),
                                         ("async-video", "Starter async video: PASS"),
                                         ("audio-analysis", "Starter audio analysis: PASS"),
                                         ("audio-gain", "Starter gain: PASS"),
                                         ("solid-source", "Starter solid source: PASS"),
                                         ("video-dim", "Starter video dim: PASS")):
                     self.assertEqual(marker in output, feature in features)
+                self.assertEqual("Starter GPU normal output: PASS" in output, "gpu-capture" in features)
+                self.assertEqual("Starter GPU async chain: PASS" in output, "gpu-capture" in features and "async-video" in features)
+                self.assertEqual("Starter GPU solid chain: PASS" in output, "gpu-capture" in features and "solid-source" in features)
+                self.assertEqual("Starter GPU dim chain: PASS" in output, "gpu-capture" in features and "video-dim" in features)
                 self.assertEqual("Starter async filter render: PASS" in output, "async-video-filter" in features)
                 self.assertEqual("Starter async pipeline: PASS" in output,
                                  "async-video" in features and "async-video-filter" in features)

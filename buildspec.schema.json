@@ -121,6 +121,7 @@
               "async-video-filter",
               "audio-analysis",
               "audio-gain",
+              "gpu-capture",
               "native-dock",
               "solid-source",
               "video-dim"

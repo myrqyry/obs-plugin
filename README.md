@@ -201,13 +201,14 @@ python3 scripts/init-plugin.py ../example-plugin --name example-plugin \
   --display-name "Example Plugin" --author "Developer" \
   --email dev@example.com --website https://example.com \
   --bundle-id org.example.plugin --feature audio-gain --feature audio-analysis --feature solid-source --feature video-dim \
-  --feature native-dock --feature async-video --feature async-video-filter
+  --feature native-dock --feature async-video --feature async-video-filter --feature gpu-capture
 ```
 
 | Feature | Registered type | Behavior |
 | --- | --- | --- |
 | `async-video` | Asynchronous video input, `<module>.async-video` | Worker-generated animated RGBA pattern, configurable resolution/rate, visibility-aware lifecycle and native status proc |
 | `async-video-filter` | Asynchronous video filter, `<module>.async-video-filter` | Worker desaturation with exact prior-frame identity, bounded raw fallback, zero-strength/unsupported-format bypass |
+| `gpu-capture` | Rendered-video filter, `<module>.gpu-capture` | Delayed GPU staging, owned CPU frames, worker RGBA measurement, SDR passthrough |
 | `audio-analysis` | Audio filter, `<module>.audio-analysis` | Non-destructive asynchronous block peak/RMS, bounded latest-block handoff, fresh/invalid diagnostics and optional native proc |
 | `audio-gain` | Audio filter, `<module>.audio-gain` | Planar float gain, default unity, -60 to +24 dB, block-level control publication (not a limiter or smoothed automation) |
 | `solid-source` | Video input, `<module>.solid-source` | Opaque configurable color, dimensions 1–4096, coherent settings, OBS solid effect |
@@ -283,6 +284,67 @@ resolution/color while retaining an old libobs frame, and checks
 hidden/disabled idle, resume and shutdown.
 Unlike a direct GPU texture producer, this CPU source does not require
 a custom frame-pool or GPU fence ABI.
+
+### Rendered-video capture and worker archetype
+
+Generate with `--feature gpu-capture` and attach **Starter GPU Capture**
+to a rendered OBS source. Select 0–10 capture samples per second
+(default 5; 0 disables capture). This is an SDR capture and diagnostics
+filter, not an inference model, a recorder, or an output frame processor.
+The native source remains visible and is not retimed by worker progress.
+
+For a capture sample, the filter renders its immediate upstream target
+once into a reusable RGBA texrender, draws that texture with
+premultiplied-alpha compositing, then stages it. Other draws bypass
+normally. Only GS_CS_SRGB input/output, nonzero dimensions up to
+1920×1080 and a usable default effect are accepted. Unsupported inputs
+bypass rather than being silently converted or downscaled. GPU handles
+are owned by the graphics-context lane, and destruction takes that
+context explicitly. One outstanding staging surface is mapped on a
+later render invocation at least 16 ms after the stage, with at most
+one map attempt per draw. A successful map is copied row by row into
+an owned latest-frame mailbox and unmapped before returning. The
+worker never receives a mapped pointer or performs a graphics call.
+
+Three preallocated CPU slots reserve at most 23.73 MiB of RGBA pixel
+capacity per instance, plus a render texture and staging surface
+(7.91 MiB nominal pixel payload each at maximum dimensions; actual
+backend allocation/stride may differ). Old unread CPU frames may be
+superseded. The worker polls at 5 ms and publishes a small coherent
+RGBA channel-mean snapshot. Values are arithmetic averages of the
+captured RGBA bytes (0–255, including the captured premultiplied-alpha
+representation); they are not linear-light luminance or a colorimetry
+measurement. A generation guard rejects retired results after rate,
+enable, detach, resize or unsupported-input transitions. Conditional
+generation retirement prevents a graphics reconfiguration from adopting
+a newer concurrent control revision. Readings expire at 1.5 seconds
+from the stage invocation. Observable allocation, begin, or map/copy
+failures invalidate results and back off for one second before retry.
+
+This uses the portable OBS staging API, which offers no completion
+fence/readiness query and whose map operation may block in both
+OpenGL and D3D11. Delaying and rate-limiting staging reduces the
+frequency of readback, but does not guarantee nonblocking rendering.
+`gs_stage_texture` returns void; a staged count is a submission
+attempt, not a driver-verified successful transfer, and map success
+does not independently certify that the preceding stage succeeded.
+Do not make a GPU latency/throughput guarantee without measuring the
+actual backend. The portable CPU handoff is not GPU zero-copy.
+
+With a strong reference to the filter, call
+`starter_gpu_capture_v1` on its OBS procedure handler. Outputs:
+`available` (bool), `sequence`, `width`, `height`, `age_ms`, `staged`,
+`mapped`, `failures`, `superseded`, `rate` (int), and `red`, `green`,
+`blue`, `alpha` (float/double calldata). Read age and availability,
+not just the counters. Counters are independent lifetime observations;
+mapped means an accepted CPU copy, not proof of visual presentation.
+Missing proc means no provider. Call outside real-time audio callbacks.
+
+Tests verify actual stage/map bytes, unchanged opaque and translucent
+rendered pixels, resize/disable/detach, zero-rate and oversized bypass,
+normal OBS program output, and native composition with solid-source,
+video-dim, and async-video. The program-output fixture explicitly uses
+BGRA; the staging texture uses RGBA, and tests assert each separately.
 
 ### Asynchronous video processing archetype
 
@@ -405,7 +467,7 @@ layout. It uses native widgets and the host Docks menu, never forces itself
 open, and releases its callback and OBS-owned dock at frontend exit.
 It is inert in a headless libobs host.
 
-The Linux feature matrix builds all 128 subsets by default, checks direct Qt and
+The Linux feature matrix builds all 256 subsets by default, checks direct Qt and
 frontend dependency isolation, runs a real Qt widget test for dock
 configurations and exercises the installed libobs module. That matrix is
 not by itself a complete desktop test. For a matching installed Debian-family

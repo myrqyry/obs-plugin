@@ -1,6 +1,7 @@
 #include "runtime/spsc-ring.hpp"
 #include "runtime/audio-block-analysis.hpp"
 #include "runtime/async-frame-processor.hpp"
+#include "runtime/captured-frame-meter.hpp"
 #include "runtime/realtime-snapshot.hpp"
 #include "runtime/latest-mailbox.hpp"
 #include "runtime/worker-state.hpp"
@@ -228,6 +229,10 @@ static bool worker_state()
 	CHECK(epoch.is_current(old));
 	const auto next = epoch.advance();
 	CHECK(next != old && !epoch.is_current(old) && epoch.is_current(next));
+	CHECK(!epoch.advance_if_current(old));
+	CHECK(epoch.is_current(next));
+	CHECK(epoch.advance_if_current(next) == next + 1);
+	CHECK(epoch.is_current(next + 1));
 	RetryBudget retry(2);
 	CHECK(retry.take_retry() == 250ms);
 	retry.on_fault();
@@ -393,9 +398,40 @@ static bool async_frame_concurrent()
 	return true;
 }
 
+static bool captured_frame_meter()
+{
+	using Meter = CapturedFrameMeter<8, 8>;
+	auto meter = std::make_unique<Meter>();
+	const auto t = Meter::Clock::time_point{};
+	const auto epoch = meter->generation();
+	uint8_t pixels[24] = {100, 50, 20, 255, 50, 100, 200, 128, 99, 99, 99, 99,
+			      0, 10, 20, 255, 10, 20, 30, 0, 88, 88, 88, 88};
+	CHECK(!meter->read(t).available);
+	CHECK(!meter->offer(pixels, 7, 2, 2, epoch, t));
+	CHECK(!meter->offer(pixels, 12, 9, 2, epoch, t));
+	CHECK(meter->offer(pixels, 12, 2, 2, epoch, t));
+	CHECK(meter->offer(pixels, 12, 2, 2, epoch, t + 1ms));
+	CHECK(meter->superseded() == 1 && meter->rejected() == 2);
+	std::memset(pixels, 0, sizeof(pixels)); // mapped bytes may no longer exist
+	CHECK(meter->process_one());
+	auto r = meter->read(t + 10ms);
+	CHECK(r.available && r.width == 2 && r.height == 2 && r.sequence == 2 && r.age_ms == 9);
+	CHECK(std::abs(r.red - 40.0) < 1e-9 && std::abs(r.green - 45.0) < 1e-9);
+	CHECK(std::abs(r.blue - 67.5) < 1e-9 && std::abs(r.alpha - 159.5) < 1e-9);
+	CHECK(!meter->read(t + 1501ms).available);
+	CHECK(meter->offer(pixels, 12, 2, 2, epoch, t + 1502ms));
+	meter->invalidate();
+	CHECK(meter->process_one() && !meter->read(t + 1503ms).available);
+	CHECK(!meter->offer(pixels, 12, 2, 2, epoch, t + 1504ms));
+	CHECK(meter->offer(pixels, 12, 2, 2, meter->generation(), t + 1505ms));
+	CHECK(meter->process_one() && meter->read(t + 1506ms).available);
+	std::puts("Captured frame meter: PASS (owned stride-aware bytes, supersession, retired epoch, age)");
+	return true;
+}
+
 int main()
 {
-	if (!ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() || !async_frame_concurrent())
+	if (!ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() || !async_frame_concurrent() || !captured_frame_meter())
 		return 1;
 	std::puts("Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");
 	return 0;

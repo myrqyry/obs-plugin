@@ -17,6 +17,16 @@ public:
 	uint64_t capture() const noexcept { return generation_.load(std::memory_order_acquire); }
 	uint64_t advance() noexcept { return generation_.fetch_add(1, std::memory_order_acq_rel) + 1; }
 	bool is_current(uint64_t token) const noexcept { return capture() == token; }
+	// Retire only the epoch observed by this lane; do not adopt a newer
+	// control transition that raced with local resource reconfiguration.
+	std::optional<uint64_t> advance_if_current(uint64_t expected) noexcept
+	{
+		const auto next = expected + 1;
+		if (generation_.compare_exchange_strong(expected, next, std::memory_order_acq_rel,
+							std::memory_order_acquire))
+			return next;
+		return std::nullopt;
+	}
 };
 
 // Worker-owned policy, not a scheduler: caller performs interruptible waits

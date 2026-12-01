@@ -22,6 +22,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 
+#ifdef STARTER_GPU_CAPTURE
+void starter_register_gpu_capture(void);
+#endif
 #ifdef STARTER_ASYNC_VIDEO_FILTER
 void starter_register_async_video_filter(void);
 #endif
@@ -54,6 +57,9 @@ bool obs_module_load(void)
 #endif
 #ifdef STARTER_VIDEO_DIM
 	starter_register_video_dim();
+#endif
+#ifdef STARTER_GPU_CAPTURE
+	starter_register_gpu_capture();
 #endif
 #ifdef STARTER_ASYNC_VIDEO_FILTER
 	starter_register_async_video_filter();

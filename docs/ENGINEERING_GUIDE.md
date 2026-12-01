@@ -178,6 +178,40 @@ reference while reading. Use real received-frame tests across visibility,
 resolution, timing and teardown, and report graphics-backend diagnostics
 separately from normal functional qualification.
 
+#### Rendered-video capture and CPU worker recipe
+
+The gpu-capture archetype is a side-channel native video filter,
+not a delayed output processor. Capture renders the immediate
+upstream target into an SDR RGBA texrender and draws the captured
+texture with the appropriate alpha blend; normal draws bypass.
+Use the OBS skip-filter path to select the appropriate upstream
+render contract, not an unguarded recursive parent render. Restrict
+dimensions and color space; verify transparent as well as opaque
+content and test actual upstream filter combinations.
+
+Graphics-context ownership encompasses texrender, staging surface,
+stage/map/unmap and destroy. A single pending stage is mapped on a
+later render invocation; copy valid rows to an independently owned
+CPU mailbox before unmapping. No mapped pointer, GPU resource,
+or OBS source pointer belongs to the CPU worker. Observe that OBS's
+portable stage API has no success result or readiness fence, and
+both GL and D3D map implementations can wait on the driver. Deferred
+mapping and a rate limit do not imply asynchronous GPU completion.
+A true nonblocking/zero-copy path requires an independently verified
+backend-specific completion and lifetime contract.
+
+One render producer, one worker and coherent diagnostic readers.
+Use the captured-frame meter's bounded owned mailbox and capture
+epoch/age; on graphics resize or unsupported transition, conditional
+generation retirement must not adopt a control epoch that raced
+with render. Observe allocation/map failure and use bounded retry
+without repeatedly logging from render. No capture for unsupported
+geometry/color or disabled rate; retire stale results. The status
+proc starter_gpu_capture_v1 reports available, sequence, dimensions,
+age_ms, RGBA byte means, staged/mapped/failures/superseded and rate.
+Submission counts, mapped copies, actual worker completion and
+presentation are distinct. Test all relevant boundaries separately.
+
 #### Exact-frame asynchronous video processing recipe
 
 The async-video-filter archetype demonstrates an attached native

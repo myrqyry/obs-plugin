@@ -165,6 +165,9 @@ def generate(args):
             "`xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure`.\n"
             "Run Shared OBS starter qualification manually (Linux by default; full profile opts into native compile/package qualification).\n"
             f"Selected starter features: {', '.join(sorted(args.feature)) or 'none'}.\n" +
+            ("Starter GPU Capture samples rendered SDR sources into owned CPU frames for worker diagnostics. "
+             "Attach as a video filter; deferred GPU maps may still wait on the driver. See the engineering guide.\n"
+             if "gpu-capture" in args.feature else "") +
             ("Starter Async Video Filter performs worker desaturation with one-input-frame delay and exact raw fallback. "
              "Attach to an asynchronous source; see the guide for format and ownership limits.\n"
              if "async-video-filter" in args.feature else "") +
