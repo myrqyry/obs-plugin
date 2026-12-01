@@ -1034,6 +1034,7 @@ struct worker_reading {
 	bool available, model_bound;
 	long long sequence, uploads, allocations, draws, failures, rate, staged, mapped;
 	long long model_state, model_runs, model_errors;
+	long long width, height, sample_width, sample_height;
 };
 static bool worker_read(obs_source_t *filter, struct worker_reading *r)
 {
@@ -1048,7 +1049,10 @@ static bool worker_read(obs_source_t *filter, struct worker_reading *r)
 		calldata_get_int(&args, "rate", &r->rate) && calldata_get_int(&args, "model_state", &r->model_state) &&
 		calldata_get_int(&args, "model_runs", &r->model_runs) &&
 		calldata_get_int(&args, "model_errors", &r->model_errors) &&
-		calldata_get_bool(&args, "model_bound", &r->model_bound);
+		calldata_get_bool(&args, "model_bound", &r->model_bound) &&
+		calldata_get_int(&args, "width", &r->width) && calldata_get_int(&args, "height", &r->height) &&
+		calldata_get_int(&args, "sample_width", &r->sample_width) &&
+		calldata_get_int(&args, "sample_height", &r->sample_height);
 	calldata_free(&args);
 	return ok;
 }
@@ -1148,6 +1152,7 @@ static bool test_gpu_worker_filter(void)
 extern bool starter_test_onnx_expected(uint8_t *, uint32_t, uint32_t);
 struct model_output_probe {
 	atomic_bool matched;
+	uint32_t width, height;
 	uint8_t expected[16 * 16 * 4];
 };
 static void capture_model_output(void *opaque, struct video_data *frame)
@@ -1155,11 +1160,11 @@ static void capture_model_output(void *opaque, struct video_data *frame)
 	struct model_output_probe *p = opaque;
 	if (!frame->data[0] || frame->linesize[0] < 64 * 4)
 		return;
-	for (unsigned y = 0; y < 16; ++y)
-		for (unsigned x = 0; x < 16; ++x)
+	for (unsigned y = 0; y < p->height; ++y)
+		for (unsigned x = 0; x < p->width; ++x)
 			for (unsigned c = 0; c < 3; ++c)
 				if (abs((int)frame->data[0][y * frame->linesize[0] + x * 4 + 2 - c] -
-					(int)p->expected[(y * 16 + x) * 4 + c]) > 2)
+					(int)p->expected[(y * p->width + x) * 4 + c]) > 2)
 					return;
 	atomic_store_explicit(&p->matched, true, memory_order_release);
 }
@@ -1250,6 +1255,7 @@ static bool test_direct_model(void)
 {
 	const char *model = getenv("STARTER_TEST_ONNX_MODEL");
 	struct model_output_probe probe;
+	probe.width = probe.height = 16;
 	atomic_init(&probe.matched, false);
 	if (!model || !starter_test_onnx_expected(probe.expected, 16, 16))
 		return false;
@@ -1334,6 +1340,83 @@ static bool test_direct_model(void)
 	return ok;
 }
 #endif
+extern bool starter_test_gpu_reduce(void);
+extern bool starter_test_onnx_reduced_expected(uint8_t *, uint32_t *, uint32_t *);
+static bool test_reduced_model(void)
+{
+	const char *model = getenv("STARTER_TEST_ONNX_MODEL"), *provider = getenv("STARTER_TEST_ONNX_PROVIDER");
+	struct model_output_probe probe;
+	probe.width = probe.height = 16;
+	atomic_init(&probe.matched, false);
+	uint32_t mw = 0, mh = 0;
+	if (!model || !provider || !starter_test_onnx_reduced_expected(probe.expected, &mw, &mh))
+		return false;
+	const bool cuda = !strcmp(provider, "cuda");
+	obs_source_t *input = obs_source_create_private("starter-test-gpu-input", "Reduced model input", NULL);
+	obs_data_t *settings = obs_data_create(), *geometry = obs_data_create();
+	obs_data_set_string(settings, "model", model);
+	obs_data_set_bool(settings, "cuda", cuda);
+	obs_data_set_bool(settings, "binding", cuda && getenv("STARTER_TEST_CUDA_BINDING"));
+	obs_data_set_bool(settings, "reduced", true);
+	obs_data_set_int(settings, "rate", 10);
+	obs_data_set_int(geometry, "width", mw * 2);
+	obs_data_set_int(geometry, "height", mh * 2);
+	obs_data_set_int(geometry, "color", 0xff143264);
+	obs_source_t *filter =
+		obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter", "Reduced model worker", settings);
+	bool ok = input && filter && starter_test_gpu_reduce();
+	struct worker_reading r = {0};
+	if (ok) {
+		gpu_update_on_video_lane(input, geometry);
+		for (unsigned i = 0; i < 100 && obs_source_get_width(input) != mw * 2; ++i)
+			os_sleep_ms(10);
+		obs_source_filter_add(input, filter);
+		ok = wait_model_output(input, filter, &probe, cuda, 0, &r) && ok;
+		ok = r.width == mw * 2 && r.height == mh * 2 && r.sample_width == mw && r.sample_height == mh && ok;
+		fprintf(stderr, "Reduced model geometry: source=%lldx%lld sample=%lldx%lld\n", r.width, r.height,
+			r.sample_width, r.sample_height);
+		// On switch off, full-resolution processing is restored.
+		obs_data_set_bool(settings, "reduced", false);
+		gpu_update_on_video_lane(filter, settings);
+		bool restored = false;
+		const uint8_t raw[4] = {100, 50, 20, 255};
+		for (unsigned i = 0; i < 150; ++i) {
+			(void)check_pixels_with_tolerance(input, mw * 2, mh * 2, raw, 1);
+			if (worker_read(filter, &r) && r.available && r.sample_width == mw * 2 &&
+			    r.sample_height == mh * 2) {
+				restored = true;
+				break;
+			}
+			os_sleep_ms(20);
+		}
+		ok = restored && ok;
+		// No downsample when source is smaller than the model.
+		obs_data_set_bool(settings, "reduced", true);
+		gpu_update_on_video_lane(filter, settings);
+		probe.width = mw > 16 ? 16 : mw - 1;
+		probe.height = mh > 16 ? 16 : mh - 1;
+		obs_data_set_int(geometry, "width", probe.width);
+		obs_data_set_int(geometry, "height", probe.height);
+		gpu_update_on_video_lane(input, geometry);
+		for (unsigned i = 0; i < 100 && (obs_source_get_width(input) != probe.width ||
+						 obs_source_get_height(input) != probe.height);
+		     ++i)
+			os_sleep_ms(10);
+		ok = starter_test_onnx_expected(probe.expected, probe.width, probe.height) && ok;
+		ok = wait_model_output(input, filter, &probe, cuda, r.model_runs, &r) &&
+		     r.sample_width == probe.width && r.sample_height == probe.height && ok;
+		obs_source_filter_remove(input, filter);
+	}
+	obs_source_release(filter);
+	obs_source_release(input);
+	obs_data_release(settings);
+	obs_data_release(geometry);
+	fprintf(stderr,
+		"Starter reduced ONNX staging: %s (program pixels, reduced geometry, full restore, small source)\n",
+		ok ? "PASS" : "FAIL");
+	return ok;
+}
+
 static bool test_worker_model(void)
 {
 	const char *model = getenv("STARTER_TEST_ONNX_MODEL");
@@ -1343,6 +1426,7 @@ static bool test_worker_model(void)
 	const bool cuda = !strcmp(provider, "cuda");
 	const bool bound = cuda && getenv("STARTER_TEST_CUDA_BINDING");
 	struct model_output_probe probe;
+	probe.width = probe.height = 16;
 	atomic_init(&probe.matched, false);
 	if (!starter_test_onnx_expected(probe.expected, 16, 16))
 		return false;
@@ -1718,6 +1802,7 @@ int test_starter_features(bool missing_effect)
 	ok = test_gpu_worker_filter() && ok;
 #ifdef STARTER_TEST_ONNX_EDGE
 	ok = test_worker_model() && ok;
+	ok = test_reduced_model() && ok;
 #ifdef STARTER_CUDA_GL_EDGE
 	if (getenv("STARTER_TEST_DIRECT_GL"))
 		ok = test_direct_model() && ok;

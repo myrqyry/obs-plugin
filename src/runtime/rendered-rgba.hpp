@@ -41,6 +41,39 @@ inline void draw_sdr_rgba(gs_texture_t *texture, gs_effect_t *effect, uint32_t w
 		gs_draw_sprite(texture, 0, width, height);
 }
 
+// Sample captured premultiplied RGBA8 in byte space with OBS's linear
+// clamp sampler. This is approximate relative to the Q8 CPU resize;
+// no area filtering or original full-resolution alpha reconstruction.
+// Render lane only; destination must be independent of source.
+inline gs_texture_t *reduce_sdr_rgba(gs_texture_t *source, gs_texrender_t *target, gs_effect_t *effect, uint32_t width,
+				     uint32_t height) noexcept
+{
+	if (!source || !target || !effect || !width || !height || gs_texture_get_color_format(source) != GS_RGBA ||
+	    width > gs_texture_get_width(source) || height > gs_texture_get_height(source) ||
+	    source == gs_texrender_get_texture(target))
+		return nullptr;
+	auto *image = gs_effect_get_param_by_name(effect, "image");
+	if (!image || !gs_effect_get_technique(effect, "Draw"))
+		return nullptr;
+	gs_texrender_reset(target);
+	if (!gs_texrender_begin(target, width, height))
+		return nullptr;
+	{
+		const BlendScope blend;
+		const FramebufferSrgbScope srgb(false);
+		gs_matrix_push();
+		gs_matrix_identity();
+		gs_ortho(0, static_cast<float>(width), 0, static_cast<float>(height), -100, 100);
+		gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
+		gs_effect_set_texture(image, source);
+		while (gs_effect_loop(effect, "Draw"))
+			gs_draw_sprite(source, 0, width, height);
+		gs_matrix_pop();
+	}
+	gs_texrender_end(target);
+	return gs_texrender_get_texture(target);
+}
+
 // Caller provides a matching dynamic RGBA texture and initialized,
 // accessible packed bytes. Map/unmap and copy are synchronous with this
 // call; true means the mapped rows were written, not GPU completion.

@@ -25,9 +25,9 @@ engine when ready. This is a developer template, not an end-user OBS plugin.
 **Current qualification:** native Linux OBS 32.2.0 and 33.0.3, real
 libobs loading and installed-module probes, physical NVIDIA CUDA/OpenGL
 inference, and dependency-free C++ controls. Hosted Windows x64 and
-macOS ARM64/Intel OBS 32.2.0 headless loading, audio, logging and
-package verification passed. Native OBS 33 and full graphics/desktop
-qualification on those hosts remain separate. Rust, ONNX, and CUDA/OpenGL are opt-in,
+macOS ARM64/Intel OBS 32.2.0 and 33.0.3 headless loading, audio,
+logging and package verification passed. Full graphics/desktop
+qualification on those hosts remains separate. Rust, ONNX, and CUDA/OpenGL are opt-in,
 not requirements of a minimal plugin. The original upstream OBS 31.1.1
 dependency path remains available.
 
@@ -86,7 +86,7 @@ Basic concepts of codesigning and notarization on macOS are explained in the cor
 This maintained starter adds a checked project generator and an opt-in
 shared CI qualification path. The original template's Windows/macOS
 bootstrap and release workflows remain available; the new shared
-adapters passed hosted OBS 32 headless qualification. The legacy dependency pin is unchanged.
+adapters passed hosted OBS 32 and 33 headless qualification. The legacy dependency pin is unchanged.
 
 ### Create a new plugin
 
@@ -156,7 +156,7 @@ engine at immutable revision [`d6f3a2e`](https://github.com/myrqyry/obs-plugin-c
 uses fingerprinted SDK caching and verifies each staged module with the
 appropriate libobs before packaging. It includes the GPL license and
 locale data and produces checksum-verified test archives; it does not
-publish a release. The exact engine passed a local OBS 32.2.0 build/package/load pilot with an observed build receipt. The hosted OBS 32.2.0 Rust-enabled focused qualification passed ([run 46582604284](https://github.com/myrqyry/obs-plugin/actions/runs/46582604284)); hosted OBS 33 remains separate; Windows/macOS OBS 32 headless qualification passed. The original
+publish a release. The exact engine passed a local OBS 32.2.0 build/package/load pilot with an observed build receipt. The hosted OBS 32.2.0 Rust-enabled focused qualification passed ([run 46582604284](https://github.com/myrqyry/obs-plugin/actions/runs/46582604284)); hosted Linux OBS 33 remains separate; Windows/macOS OBS 32 and 33 headless qualification passed. The original
 legacy workflow is intentionally not removed until the corresponding
 platform contracts have been qualified.
 
@@ -198,8 +198,9 @@ desktop. Full video, Qt frontend and hardware tests remain separate.
 The headless mode and full media regression passed local Linux
 qualification. [Hosted OBS 32 native run 46589009116](https://github.com/myrqyry/obs-plugin/actions/runs/46589009116)
 passed on Windows x64, Apple Silicon and Intel macOS, including this
-headless gate and native packaging. OBS 33 and subsequent runtime
-changes require their own native qualification.
+headless gate and native packaging. [Hosted OBS 33 native run 46657913492](https://github.com/myrqyry/obs-plugin/actions/runs/46657913492)
+passed the same three native targets at revision 9a6727f. Subsequent
+runtime changes still require their own native qualification.
 
 The native adapter sets `STARTER_EXTERNAL_SDK_VERSION` to the selected
 exact OBS version. Supply explicit `libobs_DIR` and (when needed)
@@ -629,6 +630,76 @@ qualify inference. The test executable `template-onnx-test` accepts
 runtime path, model path, provider, and an optional profiling prefix
 for actual ORT kernel placement inspection. No model or ORT binaries
 are bundled or downloaded by the template.
+
+### Optional model-resolution staging
+
+In the ONNX worker filter, **Reduce transfers at model resolution
+(approximate alpha and interpolation)** is off by default. After a
+local model is validated and ready, use its fixed input dimensions
+for both staging and upload if neither dimension exceeds the source.
+Do not upscale a small source just to stage it. The demo, exact
+capture meter, direct CUDA GL filter and default full-resolution
+model path retain their existing contracts.
+
+The graphics lane captures upstream once at full source resolution,
+then renders that texture into an independent reusable RGBA8 target
+at model resolution using OBS's linear clamp sampler in byte space.
+It stages only the smaller texture; mapped rows are copied into
+owned CPU mailboxes before unmap. The worker processes model-sized
+RGBA and the graphics lane uploads model-sized RGBA. The normal OBS
+draw scales the result to the source dimensions. Both source and
+sample geometry travel with the epoch/sequence/time tag. Source,
+model or sampling-mode changes retire the prior texture and work.
+The proc retains source dimensions in `width`/`height` and adds
+`sample_width`/`sample_height` for the presented result. A failed
+reduction bypasses using the live captured image, without rendering
+upstream a second time.
+
+This is an explicit quality/performance tradeoff: GPU bilinear
+sampling can differ from CPU Q8 rounding, the output is interpolated
+on display rather than nearest-neighbor expanded on CPU, and the
+original full-resolution alpha detail is not reconstructed. Alpha is
+preserved at the sampled resolution. It is not an area-filtered
+downsampler, exact matte or zero-copy inference. Full-resolution
+capture is still needed; capture/readback/upload can still stall.
+Keep the default mode when exact original alpha or the existing
+pixel reference is required.
+
+For the tested 160x96 PiDiNet export, 1080p nominal packed RGBA
+readback+upload falls from 16,588,800 to 122,880 bytes (135x less,
+99.26% reduction), and the six CPU frame slots fit the smaller
+geometry after warmup (0.35 MiB rather than 47.46 MiB). Driver row
+pitch, GPU resources, tensor transfers and model storage are
+additional. Real program-output tests compare this mode with an
+independent model+linear presentation reference, exercise switch
+back to full resolution and smaller-than-model sources, and verify
+patterned RGBA downsampling and state restoration on actual OBS
+graphics.
+
+An explicit physical-GPU benchmark compares serialized full and
+reduced stage/map/copy, C++ preprocessing, bound CUDA inference,
+postprocessing and upload admission, with existing textures,
+alternating samples and a warm median of 10. It excludes source
+capture, production worker scheduling, final presentation and GPU
+upload completion. Run with trusted local dependencies available
+on the loader path:
+
+```sh
+tests/benchmark-reduced-staging.sh /path/to/obs-sdk \
+  /path/to/ort-api17/include /path/to/libonnxruntime.so \
+  /path/to/pidinet-160x96.onnx
+```
+
+Measured on OBS 32.2.0, RTX 2070 SUPER, Ryzen 7 7700, NVIDIA
+OpenGL, CUDA 12.9/ORT 1.23.2 and the tested model:
+
+| Source | Full | Reduced | Ratio |
+|---|---:|---:|---:|
+| 640x360 | 3.274 ms | 2.320 ms | 1.41x |
+| 1920x1080 | 10.896 ms | 3.235 ms | 3.37x |
+
+These are serialized probe measurements, not sustained live-filter
+FPS, a Rust baseline, or a guarantee on other hardware.
 
 ### Persistent CUDA tensors and direct OpenGL interoperability
 

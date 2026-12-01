@@ -20,16 +20,19 @@ public:
 	static constexpr size_t capacity = size_t(MaxWidth) * MaxHeight * 4;
 	struct Info {
 		Info() noexcept = default;
-		Info(uint64_t e, uint64_t s, uint32_t w, uint32_t h, Clock::time_point t) noexcept
+		Info(uint64_t e, uint64_t s, uint32_t w, uint32_t h, Clock::time_point t, uint32_t sw = 0,
+		     uint32_t sh = 0) noexcept
 			: epoch(e),
 			  sequence(s),
 			  width(w),
 			  height(h),
+			  source_width(sw ? sw : w),
+			  source_height(sh ? sh : h),
 			  captured(t)
 		{
 		}
 		uint64_t epoch{}, sequence{};
-		uint32_t width{}, height{};
+		uint32_t width{}, height{}, source_width{}, source_height{};
 		Clock::time_point captured{};
 	};
 
@@ -67,12 +70,14 @@ public:
 		       now - i.captured < freshness;
 	}
 	bool offer(const uint8_t *bytes, size_t stride, uint32_t w, uint32_t h, uint64_t epoch,
-		   Clock::time_point captured) noexcept
+		   Clock::time_point captured, uint32_t sw = 0, uint32_t sh = 0) noexcept
 	{
 		if (!bytes || !w || !h || w > MaxWidth || h > MaxHeight ||
 		    !valid_frame_stride(size_t(w) * 4, stride, h) || stride > 16384 || !epoch_.is_current(epoch))
 			return false;
-		const Info info{epoch, ++sequence_, w, h, captured};
+		if (((sw == 0) != (sh == 0)) || (sw && (sw < w || sh < h || sw > MaxWidth || sh > MaxHeight)))
+			return false;
+		const Info info{epoch, ++sequence_, w, h, captured, sw, sh};
 		const size_t row = size_t(w) * 4;
 		bool superseded = false;
 		if (!input_.try_publish(

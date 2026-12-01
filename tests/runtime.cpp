@@ -642,6 +642,17 @@ static bool rendered_frame_processor()
 		return false;
 	}));
 	CHECK(!pipe.consume(2, 1, t + 510ms, [](const auto &, const uint8_t *) noexcept {}));
+	// Sample and source geometry travel together through the worker.
+	CHECK(!pipe.offer(a, 12, 2, 1, pipe.generation(), t, 1, 1));
+	CHECK(!pipe.offer(a, 12, 2, 1, pipe.generation(), t, 4, 0));
+	CHECK(!pipe.offer(a, 12, 2, 1, pipe.generation(), t, 9, 8));
+	CHECK(pipe.offer(a, 12, 2, 1, pipe.generation(), t, 8, 4));
+	CHECK(pipe.process_one());
+	bool geometry = false;
+	CHECK(pipe.consume(2, 1, t, [&](const auto &info, const uint8_t *) noexcept {
+		geometry = info.width == 2 && info.height == 1 && info.source_width == 8 && info.source_height == 4;
+	}));
+	CHECK(geometry);
 	std::puts("Rendered frame processor: PASS (owned pixels, supersession, stale/epoch/geometry rejection)");
 	return true;
 }

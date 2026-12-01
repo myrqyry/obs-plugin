@@ -313,6 +313,32 @@ recreation after observed unload/reload crashes. Release sessions
 and buffers nonetheless; qualify repeated load/destroy/reload
 and avoid promising arbitrary-runtime coexistence.
 
+#### Model-resolution GPU staging
+
+A fixed-shape neural model does not necessarily need full-resolution
+host pixels. The optional reduced mode captures upstream once,
+samples into a separate model-sized RGBA8 texrender with the native
+linear clamp sampler, and stages only that texture. The GPU lane
+restores blend and framebuffer sRGB state. Never apply this policy
+to exact full-frame statistics or implicitly replace a model's
+qualified input/output contract. This example samples premultiplied
+alpha at model resolution and presents a linearly interpolated
+texture, which differs from the exact full-resolution alpha and
+nearest-neighbor output of the default mode. Expose that choice.
+No upsample for a source smaller than the model.
+
+Track sampled and source geometry separately through the CPU
+mailbox and final draw, invalidate on geometry/config transitions,
+and reject incompatible results even when sample dimensions match.
+Reusing a smaller texture and reducing transfer payload do not
+prove that a graphics map is asynchronous or that the transfer
+latency decreases proportionally. Compare actual patterned RGBA
+including alpha, normal program output and model reference. Use
+physical hardware for timing; separate the costs of capture,
+reduction, staging, inference, upload admission and presentation.
+The independent benchmark uses the same model and helpers for both
+paths, not a claim about whole-pipeline FPS.
+
 #### Persistent device tensors and graphics interop
 
 Separate the ORT device binding contract from graphics interoperability.

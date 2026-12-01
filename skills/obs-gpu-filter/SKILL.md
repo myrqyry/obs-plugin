@@ -23,6 +23,11 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
    graphics lane, copy validated rows into owned CPU slots, and do
    not let a worker retain the mapped address. Qualify any claimed
    nonblocking or zero-copy path against the actual backend.
+   For explicit model-resolution staging, separate source/sample geometry
+   and use an independent smaller target, restore graphics state, keep
+   a full-resolution option, and document interpolation/alpha changes.
+   Do not downsample exact meters or claim transfer-byte savings are
+   equivalent to measured latency savings.
 4. Test at the failing boundary: effect compilation, parameter lookup,
    persisted value, final binding after intervening passes, then rendered
    pixels. Use known input and extreme values, simple diagnostic passes and

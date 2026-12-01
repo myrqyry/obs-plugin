@@ -1160,3 +1160,62 @@ or other plugin changes. Next: explicit reduced-size GPU staging
 for model paths (preserve exact meter semantics), then edge-plane
 presentation and private CUDA stream; benchmark rather than
 assume transfer-volume gains equal latency gains.
+
+## Model-resolution GPU staging and measured transfer reduction
+
+Native OBS33 run 46657913492 at 9a6727f passed Windows x64 and
+macOS ARM64/x86_64 headless runtime and packaging, in addition
+to prior OBS32 native qualification. Not full desktop/graphics
+tests and not evidence for later changes.
+
+Optional "reduced" setting in ONNX GPU worker filter, default
+false, only when validated model ready and neither model
+dimension exceeds source geometry. Capture upstream once at full
+resolution, render byte-domain linear clamp sample into independent
+model-sized RGBA8 texrender; restore blend/sRGB/matrix state.
+Stage/map/copy only sampled RGBA, process on worker, upload
+sample-sized RGBA, scale with native OBS draw. No extra render
+of upstream on reduction failure (live captured texture drawn).
+Tag source and sample geometry separately, retire on config/size
+change, validate both at upload/draw. Status width/height retain
+source meaning, sample_width/sample_height report actual sampled
+result. Exact meter, demo, default full-resolution model and direct
+CUDA GL untouched. Approximate input Q8 rounding, interpolated
+output, and sampled rather than original full-resolution alpha.
+No 4K extension, area filter, zero-copy, hard latency or exact
+matte claim.
+
+RED missing reduce_sdr_rgba; first integrated CPU test caught
+incorrect stage admission dimensions (rejected frame); fixed.
+Real patterned 18x14 -> 9x7 RGBA sampling (including alpha,
+1-byte tolerance and restored sRGB state); actual normal program
+pixels for 320x192 -> 160x96 match independent PiDiNet and linear
+presentation reference. Full-size switch restore and smaller
+source exact-mode recovery passed. Runtime tests reject invalid
+source/sample geometry and preserve geometry metadata.
+Final all-nine generated builds: OBS32 CPU 7/7, OBS32 physical
+CUDA+Rust/direct 8/8, OBS33 physical CUDA+Rust/direct 8/8, OBS33
+default 6/6, both CUDA installed probes pass. Generator 10/10,
+metadata 3/3, exact shared format 71/71. Evidence:
+ /tmp/obs-reduced-qualified.xyWfey/{32-cpu,32-cuda,33-cuda,33-default}-final-test.log
+ /tmp/obs-reduced-qualified.xyWfey/{32-cuda,33-cuda}-final-installed.log
+Original full/native lifecycle regressions retained. No new
+sanitizer, cross-platform graphics or hosted-current-revision claim.
+
+New reproducible tests/benchmark-reduced-staging.sh and .cpp:
+physical NVIDIA RTX2070 SUPER OpenGL 615.71.09, Ryzen7700,
+OBS32.2.0, CUDA12.9/ORT1.23.2, bound CUDA model PiDiNet160x96;
+same C++ model and helpers, alternating full/reduced cycles,
+median 10 warm cycles. Serialized reduce (if selected) + stage/
+map/copy + CPU prep/post and bound CUDA model + upload admission,
+excluding source capture, final draw, real worker scheduling and
+upload completion. 640x360 3.274 -> 2.320ms (1.41x);
+1920x1080 10.896 -> 3.235ms (3.37x). Packed RGBA readback+upload
+16,588,800 -> 122,880 bytes at 1080p (135x less, 99.26%).
+Six CPU slot payload at model resolution 0.3516MiB vs 47.46MiB
+at full HD after warmup (derived from actual storage contract).
+ /tmp/obs-reduced-benchmark.hCU0A4/test.log
+Bench is not a Rust baseline, sustained FPS or cross-backend
+claim. Docs and inherited GPU skill updated; next compact
+edge-plane upload with explicit alpha policy and/or private
+CUDA stream. No live install or other plugin changes.
