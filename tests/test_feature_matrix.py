@@ -77,13 +77,15 @@ class FeatureMatrix(unittest.TestCase):
                              "--output-on-failure", "--no-tests=error", "-V", env=env)
                 self.assertIn("100% tests passed", output)
                 self.assertIn("Runtime primitives: PASS", output)
+                self.assertIn("Audio block analysis: PASS", output)
                 self.assertIn("Runtime OBS audio: PASS", output)
                 self.assertEqual("Starter dock widget: PASS" in output, "native-dock" in features)
                 run("cmake", "--install", str(build), "--prefix", str(installed))
                 output = run("xvfb-run", "-a", str(build / "template-module-test"),
                              str(installed / "lib/obs-plugins" / f"{module}.so"),
                              str(installed / "share/obs/obs-plugins" / module), env=env, cwd=sdk_prefix())
-                for feature, marker in (("audio-gain", "Starter gain: PASS"),
+                for feature, marker in (("audio-analysis", "Starter audio analysis: PASS"),
+                                        ("audio-gain", "Starter gain: PASS"),
                                         ("solid-source", "Starter solid source: PASS"),
                                         ("video-dim", "Starter video dim: PASS")):
                     self.assertEqual(marker in output, feature in features)

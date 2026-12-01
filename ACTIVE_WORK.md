@@ -360,3 +360,60 @@ collect flag. Conditional collector now enabled only when all targets
 or Linux selected; each native leg still has its own archive gate.
 Four selected matrix profiles passed the pinned planner (native-only 6,
 full 8, Linux 2, mixed 4); all six adapter tests passed. No hosted run.
+
+## Optional asynchronous audio-analysis archetype
+
+Added audio-analysis as fifth composable feature. Production OBS audio
+filter returns original buffer and copies bounded owned planar floats
+(up to 8 planes, 4096 frames; 384 KiB raw triple buffer) using
+AudioBlockAnalysis/LatestMailbox. Independent worker polls 5 ms with
+interruptible shutdown wait; no allocation, lock, logging or worker wake
+in steady-state audio callback. Worker computes aggregate finite-sample
+linear RMS/sample peak, publishes RealtimeSnapshot, rejects stale
+GenerationToken results at read. Enable signal and filter_remove retire
+epoch. Callback copies, never retains OBS buffer; OBS serializes filter
+audio callbacks under parent filter mutex in inspected 32.2 source.
+Worker joined on destruction; strong source reference required for proc.
+Native properties show on-demand refresh (not a live visual meter).
+Versioned starter_audio_analysis_v1 proc outputs available, sequence,
+frames/channels, age_ms, invalid_samples, rms/peak and independent
+superseded/rejected lifetime counters. 500 ms capture age cutoff; disabled/
+detached data invalidated, all-invalid unavailable. No LUFS/true peak,
+spectral analysis, audio recording or guaranteed timing/CPU load.
+No new Qt/model/network dependency; feature omitted from baseline
+production code and absent from registration when not selected.
+
+RED: missing feature source/core; first real attached-filter test failed
+because OBS sets enabled after create (actual libobs source confirmed).
+Fixed initial enabled default and subsequent host signal handling.
+Portable runtime tests force supersession, finite RMS/peak, oversized/
+empty block rejection, invalid samples, retired epochs and capture age.
+Actual OBS source -> attached filter -> audio capture unchanged stereo,
+first-use, proc fields, native property refresh, disabled/reattach, 128
+block burst newest sequence, stale reading, remove and unload.
+All 32 installed feature subsets passed on OBS32 GCC and OBS33 Clang:
+ /tmp/obs-analysis-matrix32.eCjweL/qualification.log
+ /tmp/obs-analysis-matrix33.SJNLzn/matrix.log
+Full pinned Linux32 caller also passed 10 generator, 3 manifest, 7
+dependency cache, 6 native adapter, source privacy, base 5/5 native
+CTests and inspected archive. Package SHA256
+a913e8dcf08effd042fc2bef746e39a7b34a2f2f830d7cec58a69d0073bde615
+(changed locale resources even when feature unselected).
+
+ASan/UBSan initially could not load C++ module from C-only probe
+(undefined __ubsan_vptr_type_cache). Use C++ link driver for C media
+probe. Subsequent feature test passed, LeakSanitizer reported allocations
+on unnecessary OpenGL setup, including libdrm frames. Restricted graphics
+initialization to video-selected tests; audio-only tests need no GPU.
+ASan/UBSan+LSan 5/5, TSan 5/5 passed for actual audio-analysis module and
+tests with Clang18/OBS32 after both harness fixes, no suppressions:
+ /tmp/obs-analysis-sanitizers.uAH2aF/address-audio.log
+ /tmp/obs-analysis-sanitizers.uAH2aF/thread-audio.log
+External SDK not instrumented; not full Qt/video sanitizer coverage.
+Both full 32-case matrices preceded final test harness fixes. Exact final
+audio-only and all-feature configurations rebuilt and installed on both
+SDKs, all native tests and staged-module probes passed (5/5,6/6 each):
+ /tmp/obs-analysis-final.5ygVB6
+Audio-only verified no OpenGL initialization. Final 10 generator and 3
+manifest tests passed. No native Windows/macOS execution, real-time
+deadline/CPU benchmark, live OBS install, push or pin change.

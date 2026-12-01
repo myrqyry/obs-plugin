@@ -165,6 +165,9 @@ def generate(args):
             "`xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure`.\n"
             "Run Shared OBS starter qualification manually (Linux by default; full profile opts into native compile/package qualification).\n"
             f"Selected starter features: {', '.join(sorted(args.feature)) or 'none'}.\n" +
+            ("Starter Audio Analysis is an unchanged-audio block meter. Attach the filter, then use Refresh analysis in its properties. "
+             "See the engineering guide and src/features/audio-analysis.cpp for the versioned proc.\n"
+             if "audio-analysis" in args.feature else "") +
             ("Native dock requires Qt6 Widgets and the matching obs-frontend-api SDK. "
              "Open the Scene Inspector from OBS Docks; OBS owns visibility and layout.\n"
              if "native-dock" in args.feature else "") +

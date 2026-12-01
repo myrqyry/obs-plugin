@@ -68,6 +68,10 @@ foreach(_feature IN LISTS STARTER_FEATURES)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE "STARTER_${_define}")
 endforeach()
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE STARTER_MODULE_ID="${_name}")
+if("audio-analysis" IN_LIST STARTER_FEATURES)
+  find_package(Threads REQUIRED)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Threads::Threads)
+endif()
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
 
@@ -97,6 +101,9 @@ if(ENABLE_TESTS)
     set(_media_features ${STARTER_FEATURES})
     list(REMOVE_ITEM _media_features native-dock)
     if(_media_features)
+      # The C probe loads a C++ module. Use the C++ link driver so sanitizer
+      # builds carry the complete C++ runtime, including UBSan vptr checks.
+      set_property(TARGET template-module-test PROPERTY LINKER_LANGUAGE CXX)
       target_sources(template-module-test PRIVATE tests/features.c)
       target_compile_definitions(template-module-test PRIVATE STARTER_HAS_FEATURES)
       foreach(_feature IN LISTS _media_features)

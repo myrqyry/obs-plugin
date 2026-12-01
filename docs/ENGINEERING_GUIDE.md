@@ -147,6 +147,42 @@ network requests, not only between calls. Do not infer capture-to-render
 latency from network RTT or inference completion age; correlate frames or
 calibrate actual audio/video output before applying offsets.
 
+#### Concrete asynchronous audio-analysis recipe
+
+The optional audio-analysis archetype is a real production consumer of
+the LatestMailbox, RealtimeSnapshot and GenerationToken utilities.
+It deliberately uses latest-block semantics: a block meter can drop
+obsolete analysis, but a recorder or streaming STT pipeline cannot
+silently substitute this for an ordered sample queue. The filter returns
+the original OBS buffer immediately after copying bounded owned planes.
+The worker measures finite-sample aggregate RMS/peak; readers reject
+disabled/retired/stale snapshots. Its 5 ms polling cadence avoids worker
+notification from the callback; measure actual scheduling cost before
+adopting it for large instance counts. With a strong reference to the
+specific filter, call its starter_audio_analysis_v1 proc from a
+non-real-time consumer. The outputs are available (bool), sequence,
+frames, channels, age_ms, invalid_samples, superseded, rejected (int),
+rms and peak (float/double calldata). Aggregate linear RMS is the square
+root of the mean square of finite samples, and peak is the maximum
+absolute finite sample. Exclude and count non-finite samples; all-invalid
+blocks are unavailable. Values may exceed unity. Age is measured since
+capture; at 500 ms the result becomes unavailable with zero RMS/peak.
+Age -1 means no current result. Sequence gaps are expected; superseded
+and rejected are independent lifetime counters, not snapshot fields.
+A missing proc means no provider. Do not interpret unavailable as
+silence or as evidence that the source is muted.
+
+OBS 32 source creation sets enabled=true after the create callback;
+do not initialize the meter by querying the not-yet-finalized source flag.
+Use the default enabled state and subsequent enable signals, and
+invalidate on filter_remove. OBS 32 serializes audio filter callbacks
+with the parent filter mutex; lifecycle changes use the host control lane.
+Do not retain the callback buffer, or join workers under an audio callback.
+For C tests that dlopen C++ modules, link the loader with the C++ driver
+so UBSan's vptr runtime is available. Exercise audio-only features without
+initializing unrelated graphics; preserve actual video tests for video
+features.
+
 #### Portable runtime building blocks
 
 The starter's `src/runtime/` contains narrowly scoped C++17 headers:

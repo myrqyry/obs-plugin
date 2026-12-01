@@ -200,12 +200,13 @@ Pass repeatable `--feature` arguments to `scripts/init-plugin.py`, for example:
 python3 scripts/init-plugin.py ../example-plugin --name example-plugin \
   --display-name "Example Plugin" --author "Developer" \
   --email dev@example.com --website https://example.com \
-  --bundle-id org.example.plugin --feature audio-gain --feature solid-source --feature video-dim \
+  --bundle-id org.example.plugin --feature audio-gain --feature audio-analysis --feature solid-source --feature video-dim \
   --feature native-dock
 ```
 
 | Feature | Registered type | Behavior |
 | --- | --- | --- |
+| `audio-analysis` | Audio filter, `<module>.audio-analysis` | Non-destructive asynchronous block peak/RMS, bounded latest-block handoff, fresh/invalid diagnostics and optional native proc |
 | `audio-gain` | Audio filter, `<module>.audio-gain` | Planar float gain, default unity, -60 to +24 dB, block-level control publication (not a limiter or smoothed automation) |
 | `solid-source` | Video input, `<module>.solid-source` | Opaque configurable color, dimensions 1–4096, coherent settings, OBS solid effect |
 | `video-dim` | Video filter, `<module>.video-dim` | SDR RGB multiplier 0–1, native effect, alpha retained, unity and missing-effect passthrough; HDR bypass policy |
@@ -233,6 +234,64 @@ This is not evidence of Windows/macOS runtime
 or hardware rendering qualification. Use the feature-specific skills and
 add tests for any behavior introduced by a derived project.
 
+### Asynchronous audio analysis archetype
+
+Generate with `--feature audio-analysis`, attach **Starter Audio Analysis**
+to an audio source, and use **Refresh analysis** in its properties to see
+the latest aggregate linear sample RMS and sample peak. It does not change
+samples, timing, gain, or monitoring. It does not need Qt, a network service
+or an inference model. This is a block meter, not LUFS, true peak,
+a continuous recording, or a meter synchronized to video.
+
+The OBS audio callback copies a complete planar block into three
+preallocated, ownership-separated mailbox slots (up to eight channels,
+4096 frames per block, 384 KiB maximum raw float payload per instance).
+An independent worker polls every 5 ms, measures the newest pending block,
+and publishes a small coherent snapshot. Superseded blocks are discarded
+only for analysis. Malformed, empty or oversized blocks are rejected
+without affecting audio; no resize, allocation, worker lock, logging,
+or notification is performed in the filter's steady-state callback.
+The polling interval is not a measured scheduling/latency guarantee.
+The worker joins before the filter state is destroyed.
+
+Other native plugins can call the instance's procedure while retaining
+a strong reference to the exact filter source:
+
+```c
+calldata_t args = {0};
+if (proc_handler_call(obs_source_get_proc_handler(filter),
+                      "starter_audio_analysis_v1", &args) &&
+    calldata_bool(&args, "available")) {
+    double rms = calldata_float(&args, "rms");
+    double peak = calldata_float(&args, "peak");
+    /* Consume the coherent measurements. */
+}
+calldata_free(&args);
+```
+
+The versioned proc outputs `available` (bool), `sequence`, `frames`,
+`channels`, `age_ms`, `invalid_samples`, `superseded`, `rejected`
+(integers), `rms` and `peak` (float/double calldata). RMS is
+sqrt(mean of squared finite samples across planes); peak is maximum
+absolute finite sample. Non-finite samples are excluded and counted,
+and an entirely non-finite block is unavailable. Values may exceed 1.0.
+Age is monotonic time since capture; a result aged 500 ms or more is
+unavailable with zeroed measurements. Disabled, detached or superseded
+generation data is invalidated, and age -1 denotes no current reading.
+Sequence advances per accepted block (gaps are expected); the superseded
+and rejected lifetime counters are independent diagnostic observations.
+Missing proc means absent provider. Do not call this proc on a real-time
+audio thread or retain an OBS pointer without its lifetime reference.
+The refresh button is on demand, not a live visualization.
+
+The matrix uses actual OBS input -> attached filter -> capture callback,
+then reads the real procedure and native properties. It verifies unchanged
+stereo samples, RMS/peak, first-use, enable/disable, detach/reattach,
+a 128-block burst ending at the newest result, and stale capture age.
+The portable regression forces a blocked mailbox, non-finite samples,
+oversized input and generation changes without depending on scheduler timing.
+Audio-only tests do not require graphics initialization.
+
 ### Optional native desktop qualification
 
 The Scene Inspector registers during module load, before OBS restores its
@@ -240,7 +299,7 @@ layout. It uses native widgets and the host Docks menu, never forces itself
 open, and releases its callback and OBS-owned dock at frontend exit.
 It is inert in a headless libobs host.
 
-The Linux feature matrix builds all sixteen subsets, checks direct Qt and
+The Linux feature matrix builds all 32 subsets, checks direct Qt and
 frontend dependency isolation, runs a real Qt widget test for dock
 configurations and exercises the installed libobs module. That matrix is
 not by itself a complete desktop test. For a matching installed Debian-family

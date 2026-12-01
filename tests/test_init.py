@@ -42,7 +42,7 @@ class InitPluginTests(unittest.TestCase):
             self.assertEqual((dest / "docs/ENGINEERING_GUIDE.md").read_bytes(),
                              (ROOT / "docs/ENGINEERING_GUIDE.md").read_bytes())
             self.assertFalse((dest / "docs/PATTERN_SOURCES.md").exists())
-            for name in ("spsc-ring.hpp", "realtime-snapshot.hpp", "latest-mailbox.hpp",
+            for name in ("audio-block-analysis.hpp", "spsc-ring.hpp", "realtime-snapshot.hpp", "latest-mailbox.hpp",
                          "worker-state.hpp", "graphics-scope.hpp"):
                 header = Path("src/runtime") / name
                 self.assertEqual((dest / header).read_bytes(), (ROOT / header).read_bytes())
@@ -68,11 +68,13 @@ class InitPluginTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "created"
             result = self.invoke(dest, "test-starter", "--feature", "solid-source",
-                                 "--feature", "audio-gain", "--feature", "video-dim", "--feature", "native-dock")
+                                 "--feature", "audio-gain", "--feature", "video-dim", "--feature", "native-dock",
+                                 "--feature", "audio-analysis")
             self.assertEqual(result.returncode, 0, result.stderr)
             spec = json.loads((dest / "buildspec.json").read_text())
             self.assertEqual(spec["starter"], {"schemaVersion": 1,
-                             "features": ["audio-gain", "native-dock", "solid-source", "video-dim"]})
+                             "features": ["audio-analysis", "audio-gain", "native-dock", "solid-source", "video-dim"]})
+            self.assertIn("AudioAnalysis.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("AudioGain.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("SolidSource.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("VideoDim.Name", (dest / "data/locale/en-US.ini").read_text())

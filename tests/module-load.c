@@ -13,6 +13,17 @@ static int gain_registered(void)
 }
 #endif
 
+#ifndef STARTER_AUDIO_ANALYSIS
+static int analysis_registered(void)
+{
+	const char *id;
+	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
+		if (strcmp(id, STARTER_MODULE_ID ".audio-analysis") == 0)
+			return 1;
+	return 0;
+}
+#endif
+
 #ifndef STARTER_SOLID_SOURCE
 static int solid_registered(void)
 {
@@ -73,6 +84,13 @@ int main(int argc, char **argv)
 #ifndef STARTER_AUDIO_GAIN
 	if (gain_registered()) {
 		fprintf(stderr, "Unselected gain filter registered\n");
+		obs_shutdown();
+		return 6;
+	}
+#endif
+#ifndef STARTER_AUDIO_ANALYSIS
+	if (analysis_registered()) {
+		fprintf(stderr, "Unselected analysis filter registered\n");
 		obs_shutdown();
 		return 6;
 	}

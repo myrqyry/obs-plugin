@@ -1,4 +1,5 @@
 #include "runtime/spsc-ring.hpp"
+#include "runtime/audio-block-analysis.hpp"
 #include "runtime/realtime-snapshot.hpp"
 #include "runtime/latest-mailbox.hpp"
 #include "runtime/worker-state.hpp"
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -252,9 +254,51 @@ static bool worker_state()
 	return true;
 }
 
+static bool audio_analysis()
+{
+	using Meter = AudioBlockAnalysis;
+	auto meter = std::make_unique<Meter>();
+	const auto start = Meter::Clock::time_point{};
+	float left[4] = {0.5f, -0.5f, 0.5f, -0.5f}, right[4] = {0.25f, -0.25f, 0.25f, -0.25f};
+	const float *planes[] = {left, right};
+	CHECK(!meter->read(start).available);
+	CHECK(meter->offer(planes, 2, 4, start));
+	CHECK(meter->offer(planes, 2, 4, start + 1ms));
+	CHECK(meter->superseded() == 1);
+	CHECK(meter->process_one());
+	auto result = meter->read(start + 2ms);
+	CHECK(result.available && result.sequence == 2 && result.frames == 4 && result.channels == 2);
+	CHECK(std::abs(result.rms - std::sqrt(0.15625)) < 1e-9 && result.peak == 0.5);
+	CHECK(!meter->process_one());
+	CHECK(!meter->read(start + 501ms).available);
+	CHECK(meter->offer(planes, 2, 4, start + 600ms));
+	meter->invalidate();
+	CHECK(meter->process_one() && !meter->read(start + 601ms).available);
+	meter->set_enabled(false);
+	CHECK(!meter->offer(planes, 2, 4, start + 602ms));
+	meter->set_enabled(true);
+	CHECK(!meter->offer(planes, 2, Meter::max_frames + 1, start + 603ms));
+	CHECK(!meter->offer(planes, 0, 4, start + 604ms));
+	CHECK(meter->rejected() == 2);
+	left[0] = std::numeric_limits<float>::quiet_NaN();
+	left[1] = std::numeric_limits<float>::infinity();
+	CHECK(meter->offer(planes, 2, 4, start + 605ms));
+	CHECK(meter->process_one());
+	result = meter->read(start + 606ms);
+	CHECK(result.available && result.invalid_samples == 2 && result.peak == 0.5);
+	CHECK(std::abs(result.rms - std::sqrt(0.75 / 6.0)) < 1e-9);
+	std::fill_n(left, 4, std::numeric_limits<float>::quiet_NaN());
+	std::fill_n(right, 4, std::numeric_limits<float>::infinity());
+	CHECK(meter->offer(planes, 2, 4, start + 607ms) && meter->process_one());
+	result = meter->read(start + 608ms);
+	CHECK(!result.available && result.invalid_samples == 8);
+	std::puts("Audio block analysis: PASS (owned latest block, epoch, finite metrics, overflow and age)");
+	return true;
+}
+
 int main()
 {
-	if (!ring() || !snapshots() || !mailbox() || !worker_state())
+	if (!ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis())
 		return 1;
 	std::puts("Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");
 	return 0;

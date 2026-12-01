@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#ifdef STARTER_AUDIO_GAIN
+#if defined(STARTER_AUDIO_GAIN) || defined(STARTER_AUDIO_ANALYSIS)
 struct captured_audio {
 	unsigned calls;
 	bool ok;
@@ -76,6 +76,8 @@ static bool send_audio(obs_source_t *source, struct captured_audio *result, floa
 	return result->calls == 1 && result->ok;
 }
 
+#endif
+#ifdef STARTER_AUDIO_GAIN
 static bool test_audio_gain(void)
 {
 	struct obs_audio_info audio = {.samples_per_sec = 48000, .speakers = SPEAKERS_STEREO};
@@ -121,6 +123,108 @@ static bool test_audio_gain(void)
 	obs_source_release(input);
 	fprintf(stderr, "Starter gain: %s (real libobs filter, stereo, default, boost, cut, disabled, clamp, detach)\n",
 		ok ? "PASS" : "FAIL");
+	return ok;
+}
+#endif
+
+#ifdef STARTER_AUDIO_ANALYSIS
+struct analysis_reading {
+	bool available;
+	long long sequence, frames, channels, age_ms, invalid_samples, superseded, rejected;
+	double rms, peak;
+};
+static bool read_analysis(obs_source_t *filter, struct analysis_reading *result)
+{
+	calldata_t args = {0};
+	bool called = proc_handler_call(obs_source_get_proc_handler(filter), "starter_audio_analysis_v1", &args);
+	bool ok = called && calldata_get_bool(&args, "available", &result->available) &&
+		  calldata_get_int(&args, "sequence", &result->sequence) &&
+		  calldata_get_int(&args, "frames", &result->frames) &&
+		  calldata_get_int(&args, "channels", &result->channels) &&
+		  calldata_get_int(&args, "age_ms", &result->age_ms) &&
+		  calldata_get_int(&args, "invalid_samples", &result->invalid_samples) &&
+		  calldata_get_int(&args, "superseded", &result->superseded) &&
+		  calldata_get_int(&args, "rejected", &result->rejected) &&
+		  calldata_get_float(&args, "rms", &result->rms) &&
+		  calldata_get_float(&args, "peak", &result->peak);
+	calldata_free(&args);
+	return ok;
+}
+static bool wait_analysis(obs_source_t *filter, long long after, struct analysis_reading *result)
+{
+	for (unsigned i = 0; i < 100; ++i) {
+		if (read_analysis(filter, result) && result->available && result->sequence > after)
+			return true;
+		os_sleep_ms(5);
+	}
+	return false;
+}
+static bool test_audio_analysis(void)
+{
+	struct obs_audio_info audio = {.samples_per_sec = 48000, .speakers = SPEAKERS_STEREO};
+	struct obs_audio_info existing;
+	if (!obs_get_audio_info(&existing) && !obs_reset_audio(&audio))
+		return false;
+	struct obs_source_info info = {
+		.id = "starter-test-analysis-input", .type = OBS_SOURCE_TYPE_INPUT,
+		.output_flags = OBS_SOURCE_AUDIO, .get_name = test_audio_name,
+		.create = test_audio_create, .destroy = test_audio_destroy,
+	};
+	obs_register_source(&info);
+	obs_source_t *input = obs_source_create_private(info.id, "Test analysis input", NULL);
+	obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".audio-analysis", "Test analysis", NULL);
+	struct analysis_reading reading = {0};
+	bool ok = input && filter && obs_source_get_type(filter) == OBS_SOURCE_TYPE_FILTER;
+	if (ok) {
+		struct captured_audio result = {0};
+		uint64_t ts = os_gettime_ns();
+		ok = read_analysis(filter, &reading) && !reading.available;
+		obs_source_filter_add(input, filter);
+		obs_source_add_audio_capture_callback(input, capture, &result);
+		ok = send_audio(input, &result, 1.0f, ts) && ok;
+		ok = wait_analysis(filter, 0, &reading) && ok;
+		ok = reading.frames == 8 && reading.channels == 2 && reading.invalid_samples == 0 &&
+		     fabs(reading.peak - 0.25) < 1e-7 &&
+		     fabs(reading.rms - sqrt((0.125 * 0.125 + 0.25 * 0.25) / 2)) < 1e-7 && ok;
+		obs_properties_t *props = obs_source_properties(filter);
+		obs_property_t *summary = props ? obs_properties_get(props, "analysis_summary") : NULL;
+		obs_property_t *refresh = props ? obs_properties_get(props, "analysis_refresh") : NULL;
+		ok = summary && refresh && strstr(obs_property_description(summary), "0.250000") && ok;
+		long long sequence = reading.sequence;
+		obs_source_set_enabled(filter, false);
+		ok = summary && refresh && obs_property_button_clicked(refresh, filter) &&
+		     strstr(obs_property_description(summary), "disabled") && ok;
+		obs_properties_destroy(props);
+		ok = read_analysis(filter, &reading) && !reading.available && ok;
+		ok = send_audio(input, &result, 1.0f, ts + 166667) && ok;
+		obs_source_set_enabled(filter, true);
+		ok = read_analysis(filter, &reading) && !reading.available && ok;
+		ok = send_audio(input, &result, 1.0f, ts + 333333) && ok;
+		ok = wait_analysis(filter, sequence, &reading) && ok;
+		sequence = reading.sequence;
+		obs_source_filter_remove(input, filter);
+		ok = read_analysis(filter, &reading) && !reading.available && ok;
+		ok = send_audio(input, &result, 1.0f, ts + 500000) && ok;
+		obs_source_filter_add(input, filter);
+		ok = read_analysis(filter, &reading) && !reading.available && ok;
+		ok = send_audio(input, &result, 1.0f, ts + 666667) && ok;
+		ok = wait_analysis(filter, sequence, &reading) && ok;
+		sequence = reading.sequence;
+		// Burst arrival can supersede pending analysis but must never drop
+		// or modify the audio delivered to the capture callback.
+		for (unsigned i = 0; i < 128; ++i)
+			ok = send_audio(input, &result, 1.0f, ts + (5 + i) * 166667ULL) && ok;
+		ok = wait_analysis(filter, sequence + 127, &reading) && ok;
+		ok = reading.sequence == sequence + 128 && fabs(reading.peak - 0.25) < 1e-7 && ok;
+		// Observe real elapsed capture age, not a worker timestamp.
+		os_sleep_ms(550);
+		ok = read_analysis(filter, &reading) && !reading.available && reading.age_ms >= 500 && ok;
+		obs_source_remove_audio_capture_callback(input, capture, &result);
+		obs_source_filter_remove(input, filter);
+	}
+	obs_source_release(filter);
+	obs_source_release(input);
+	fprintf(stderr, "Starter audio analysis: %s (real filter, unchanged stereo, RMS/peak, enable, detach, freshness)\n", ok ? "PASS" : "FAIL");
 	return ok;
 }
 #endif
@@ -321,6 +425,7 @@ int test_starter_features(bool missing_effect)
 	if (!matched)
 		return 6;
 #endif
+#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM)
 	struct obs_video_info video = {
 		.graphics_module = "libobs-opengl.so",
 		.fps_num = 30, .fps_den = 1, .base_width = 64, .base_height = 64,
@@ -329,9 +434,13 @@ int test_starter_features(bool missing_effect)
 	};
 	if (obs_reset_video(&video) != OBS_VIDEO_SUCCESS)
 		return 6;
+#endif
 	bool ok = true;
 #ifdef STARTER_AUDIO_GAIN
 	ok = test_audio_gain() && ok;
+#endif
+#ifdef STARTER_AUDIO_ANALYSIS
+	ok = test_audio_analysis() && ok;
 #endif
 #ifdef STARTER_SOLID_SOURCE
 	ok = test_solid_source() && ok;
