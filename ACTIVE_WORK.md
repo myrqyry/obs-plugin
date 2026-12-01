@@ -1025,3 +1025,35 @@ matches C++ pilot exactly. No claim 512 subsets, hosted starter
 matrix or hardware inference qualified by this run.
  /tmp/obs-ci-rust-home-fixed.0YYP8Z/qualification.log
 Other 15 shared CI callers retain their existing pins.
+
+## Second architectural audit: bounded default feature qualification
+
+Audit supplied 2026-11-30 (100-item follow-up). Reconciled hosted
+OBS32 Rust qualification run 46582604284: all four jobs passed
+(plan, engine, build, collector). Shared CI engine remains d6f3a2e.
+Implemented audit #88 and automatic Linux regression gate (#79):
+deterministic pairwise default, empty/full, every singleton and
+every all-but-one composition. All four binary states for every
+feature pair proven by anchors; not exhaustive higher-order or
+all isolated pair pipelines. Nine features = 20 builds versus 512.
+Explicit feature focus remains available; "all" opts into exhaustive.
+Automatic PR and main/master push shared OBS32 qualification,
+no release or changes to existing legacy platform build. Manual
+dispatch still supports both SDKs and opt-in Rust.
+RED missing planner; pair coverage tests verify 0,1,2,9,16,40
+features, deterministic uniqueness and anchors, focus/exhaustive.
+2 planner tests, 4 profile tests (including push/PR), 10 generator,
+6 native adapter (including one-leg linux-obs32 planner) passed.
+Actual pinned shared OBS32 C++ caller: all 20 generated builds,
+CTest and installed-module probes, missing effect fallback, direct
+Qt dependency isolation, base 5/5, staged archive inspection pass.
+Evidence /tmp/obs-pairwise-sdk32.qSj19Q/qualification.log
+(200.63s total; archive SHA unchanged ce41ed58802b19faa6cd0cf2f59935fa319f8e57d5f7a65e3abf69f11dea935f).
+No hosted execution of this new automatic gate, no full exhaustive
+or new OBS33/Windows/macOS runtime qualification claim. Remaining
+audit priorities: native headless module/audio qualification, safe
+worker wakeup and geometry-sized storage, reduced-resolution GPU
+readback and edge-plane presentation (preserve exact measurement/
+frame semantics), private CUDA stream, YUV, explicit ModelSpec,
+then measured no_std Rust footprint. Audit estimates are hypotheses,
+not measured gains. No other repo or live OBS changes.

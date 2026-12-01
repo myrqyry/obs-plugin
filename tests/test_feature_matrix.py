@@ -51,21 +51,42 @@ def configure(src, build):
     return args
 
 
+def plan_configurations(available, focus="pairwise"):
+    """Bounded binary pair coverage with explicit singleton/omission anchors.
+
+    For every feature pair, empty/full witness 00/11 and the singletons
+    witness 10/01. Complements add isolation of each absent feature in
+    the fully composed plugin. This is coverage, not proof of higher
+    order interactions; explicit feature focus and exhaustive remain.
+    """
+    available = tuple(available)
+    if focus == "all":
+        return itertools.chain.from_iterable(itertools.combinations(available, size)
+                                              for size in range(len(available) + 1))
+    selected = {(), available}
+    if focus in ("", "pairwise"):
+        selected.update((f,) for f in available)
+        selected.update(tuple(f for f in available if f != absent) for absent in available)
+    elif focus in available:
+        selected.add((focus,))
+        selected.add(tuple(f for f in available if f != focus))
+        selected.update(tuple(f for f in available if f in (focus, other))
+                        for other in available if other != focus)
+    else:
+        raise ValueError(f"Unknown feature matrix profile: {focus}")
+    return sorted(selected, key=lambda value: (len(value), value))
+
+
 class FeatureMatrix(unittest.TestCase):
     def test_composable_native_features(self):
         available = tuple(json.loads((ROOT / "buildspec.schema.json").read_text(encoding="utf-8"))
                           ["properties"]["starter"]["properties"]["features"]["items"]["enum"])
-        focus = os.environ.get("OBS_TEMPLATE_MATRIX_FOCUS")
-        if focus:
-            self.assertIn(focus, available)
-            selected = {(), (focus,), available, tuple(f for f in available if f != focus)}
-            selected.update(tuple(f for f in available if f in (focus, other))
-                            for other in available if other != focus)
-            configurations = sorted(selected, key=lambda value: (len(value), value))
-            print(f"Focused matrix ({focus}): {len(configurations)} configurations; not exhaustive", flush=True)
+        focus = os.environ.get("OBS_TEMPLATE_MATRIX_FOCUS") or "pairwise"
+        configurations = plan_configurations(available, focus)
+        if focus == "all":
+            print(f"Exhaustive matrix: {2 ** len(available)} configurations", flush=True)
         else:
-            configurations = itertools.chain.from_iterable(itertools.combinations(available, size)
-                                                            for size in range(len(available) + 1))
+            print(f"{focus} matrix: {len(configurations)} configurations; not exhaustive", flush=True)
         for features in configurations:
             with self.subTest(features=features), tempfile.TemporaryDirectory(prefix="obs-starter-features-") as tmp:
                 work = Path(tmp)

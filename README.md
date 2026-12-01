@@ -149,26 +149,32 @@ They do not certify the full OBS frontend, render or device behavior.
 
 ### Shared CI
 
-The manually dispatched **Shared OBS starter qualification** workflow
+The **Shared OBS starter qualification** workflow
 uses the existing [obs-plugin-ci](https://github.com/myrqyry/obs-plugin-ci)
-engine at immutable revision [`d6f3a2e`](https://github.com/myrqyry/obs-plugin-ci/commit/d6f3a2eac8057c805358daf2ec08b40be918f435), whose shared contract tests passed on all four hosted platforms. By default it targets Linux OBS 32.2.0 and 33.0.3,
+engine at immutable revision [`d6f3a2e`](https://github.com/myrqyry/obs-plugin-ci/commit/d6f3a2eac8057c805358daf2ec08b40be918f435), whose shared contract tests passed on all four hosted platforms. On PRs and main/master pushes it targets Linux OBS 32.2.0; manual dispatch defaults to both 32.2.0 and 33.0.3,
 uses fingerprinted SDK caching and verifies each staged module with the
 appropriate libobs before packaging. It includes the GPL license and
 locale data and produces checksum-verified test archives; it does not
-publish a release. The exact engine passed a local OBS 32.2.0 build/package/load pilot with an observed build receipt. The separate hosted starter SDK matrix still requires qualification. The original
+publish a release. The exact engine passed a local OBS 32.2.0 build/package/load pilot with an observed build receipt. The hosted OBS 32.2.0 Rust-enabled focused qualification passed ([run 46582604284](https://github.com/myrqyry/obs-plugin/actions/runs/46582604284)); hosted OBS 33 and native Windows/macOS runtime qualification remain separate. The original
 legacy workflow is intentionally not removed until the corresponding
 platform contracts have been qualified.
 
-The hosted Linux dispatch defaults to `linux-feature-focus: gpu-worker-filter`
-(12 generated configurations: minimal, selected feature, pairings,
-all features and all except selected). Choose any supported feature name
-or explicitly select `all` for the exhaustive 512-subset matrix, which
-can exceed the hosted job's time budget. The local test command keeps
-its exhaustive default. Set `linux-rust-pixels: true` to install the
-pinned Rust 1.93.1 toolchain and test opt-in generated modules; the
-base package remains dependency-free C++. ONNX/CUDA hardware
-qualification stays separate and explicitly local, with trusted model
-and runtime paths.
+The default Linux matrix (both local and hosted) is pairwise:
+minimal, all features, every singleton and every all-but-one
+configuration. For nine features this is 20 builds instead of 512.
+For each pair, all four on/off combinations occur, and every individual
+feature is tested in isolation and omitted from a full composition.
+This does not exhaust higher-order combinations or every isolated
+two-feature pipeline. Select a specific feature name with
+`linux-feature-focus` to test its isolated pairings, or explicitly
+select `all` for exhaustive qualification. The equivalent local
+environment variable is `OBS_TEMPLATE_MATRIX_FOCUS` (unset or
+`pairwise` selects the default). Exhaustive runs can exceed hosted
+job time limits. Set `linux-rust-pixels: true` in manual dispatch
+to install the pinned Rust 1.93.1 toolchain and test opt-in generated
+modules; the base package remains dependency-free C++.
+ONNX/CUDA hardware qualification stays separate and explicitly local,
+with trusted model and runtime paths.
 
 For an opt-in native qualification run, choose `profile: full` and
 optionally restrict `targets` to comma-separated `windows-x64`,
@@ -362,7 +368,7 @@ buffers, odd vector tails, invalid arguments, exact 1080p parity and
 the integer reciprocal across its full input domain. Native integration
 tests use the actual installed modules. Explicit local matrix:
 `OBS_TEMPLATE_RUST_PIXELS=1 OBS_TEMPLATE_MATRIX_FOCUS=gpu-capture python3 tests/test_feature_matrix.py`
-with matching SDK/loader environment. The default hosted CI remains C++ and uses the selected feature focus.
+with matching SDK/loader environment. The default hosted CI remains C++ and uses the pairwise feature profile.
 Opt-in hosted Rust qualification is selected with `linux-rust-pixels: true`;
 the generated-feature matrix enables Rust while the base package stays C++.
 
@@ -800,8 +806,8 @@ For a fast explicit local compatibility slice use
 `OBS_TEMPLATE_MATRIX_FOCUS=async-video-filter python3 tests/test_feature_matrix.py`
 with the selected SDK/loader environment. It checks baseline, the
 selected feature alone, each pair involving it, all other features,
-and all features. The default CI behavior remains all combinations;
-focused results are not exhaustive qualification.
+and all features. Pairwise is the default; set
+`OBS_TEMPLATE_MATRIX_FOCUS=all` for exhaustive qualification.
 
 ### Asynchronous audio analysis archetype
 
@@ -868,7 +874,7 @@ layout. It uses native widgets and the host Docks menu, never forces itself
 open, and releases its callback and OBS-owned dock at frontend exit.
 It is inert in a headless libobs host.
 
-The Linux feature matrix builds all 512 subsets by default, checks direct Qt and
+The Linux feature matrix builds 20 pairwise configurations by default (512 subsets when explicitly exhaustive), checks direct Qt and
 frontend dependency isolation, runs a real Qt widget test for dock
 configurations and exercises the installed libobs module. That matrix is
 not by itself a complete desktop test. For a matching installed Debian-family

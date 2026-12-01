@@ -22,15 +22,17 @@ class SharedProfile(unittest.TestCase):
                                   env=environment, capture_output=True, text=True)
 
     def test_default_and_explicit_hosted_options(self):
-        self.assertEqual(self.select({}).stdout.strip(), "gpu-worker-filter|0")
-        self.assertEqual(self.select({"linux-feature-focus":"all", "linux-rust-pixels":"true"}).stdout.strip(), "|1")
+        self.assertEqual(self.select({}).stdout.strip(), "pairwise|0")
+        self.assertEqual(self.select({"linux-feature-focus":"all", "linux-rust-pixels":"true"}).stdout.strip(), "all|1")
         self.assertEqual(self.select({"linux-feature-focus":"native-dock", "linux-rust-pixels":True}).stdout.strip(), "native-dock|1")
 
     def test_invalid_profile_refuses(self):
         self.assertNotEqual(self.select({"linux-feature-focus":"unknown"}).returncode, 0)
         self.assertNotEqual(self.select({"linux-rust-pixels":"maybe"}).returncode, 0)
         self.assertNotEqual(self.select({"linux-rust-pixels":1}).returncode, 0)
-        self.assertNotEqual(self.select({}, event_name="push").returncode, 0)
+        self.assertEqual(self.select({}, event_name="push").stdout.strip(), "pairwise|0")
+        self.assertEqual(self.select({"linux-feature-focus":"all","linux-rust-pixels":True}, event_name="pull_request").stdout.strip(), "pairwise|0")
+        self.assertNotEqual(self.select({}, event_name="schedule").returncode, 0)
 
     def test_local_caller_preserves_explicit_environment(self):
         result = self.select({"linux-feature-focus":"unknown"}, hosted=False,

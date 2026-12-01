@@ -1,5 +1,11 @@
 name: Shared OBS starter qualification
 on:
+  push:
+    branches: [master, main]
+    paths-ignore: ['**.md']
+  pull_request:
+    branches: [master, main]
+    paths-ignore: ['**.md']
   workflow_dispatch:
     inputs:
       profile:
@@ -16,9 +22,9 @@ on:
         type: string
         default: ""
       linux-feature-focus:
-        description: Linux feature focus (feature name or all for exhaustive 512-subset qualification)
+        description: Linux feature profile (pairwise, feature name, or all for exhaustive qualification)
         type: string
-        default: gpu-worker-filter
+        default: pairwise
       linux-rust-pixels:
         description: Also qualify opt-in Rust pixel kernels in generated Linux modules (no change to base archive)
         type: boolean
@@ -30,9 +36,9 @@ jobs:
     uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@d6f3a2eac8057c805358daf2ec08b40be918f435
     with:
       module: plugintemplate-for-obs
-      profile: ${{ inputs.profile }}
-      targets: ${{ inputs.targets }}
-      obs-versions: ${{ inputs.obs-versions }}
+      profile: ${{ inputs.profile || 'linux-obs32' }}
+      targets: ${{ inputs.targets || '' }}
+      obs-versions: ${{ inputs.obs-versions || '' }}
       driver: caller
       engine-revision: d6f3a2eac8057c805358daf2ec08b40be918f435
       minimum-tests: 5
