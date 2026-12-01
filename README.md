@@ -1,12 +1,34 @@
-# OBS Plugin Template
+# Loam OBS Plugin Starter
 
-## Introduction
+A maintained native OBS Studio plugin starter derived from
+[obsproject/obs-plugintemplate](https://github.com/obsproject/obs-plugintemplate).
+Generate a small native plugin with only the features you select, inherit
+tested runtime utilities, and use the shared packaging/qualification
+engine when ready. This is a developer template, not an end-user OBS plugin.
 
-The plugin template is meant to be used as a starting point for OBS Studio plugin development. It includes:
+## Start here
 
-* Boilerplate plugin source code
-* A CMake project file
-* GitHub Actions workflows and repository actions
+- [Generate a plugin](#create-a-new-plugin) with validated metadata and an
+  atomic no-overwrite generator.
+- [Choose native starter features](#composable-native-starter-features):
+  audio gain and analysis, rendered and asynchronous video, GPU capture,
+  worker presentation, and an optional native scene dock.
+- [Use local Rust SIMD](#optional-rust-simd-pixel-core) for reusable
+  pixel processing and tensor preparation, or keep the C++ fallback.
+- [Run local ONNX models](#optional-local-onnx-edge-model-mode) with explicit
+  CPU/CUDA selection, optional persistent CUDA tensors, and the
+  [direct NVIDIA OpenGL filter](#direct-cuda-opengl-edge-filter).
+- [Qualify and package](#shared-ci) through pinned shared CI, or retain
+  the upstream build path. See the [engineering guide](docs/ENGINEERING_GUIDE.md)
+  and [portable skills](skills/README.md) for architecture and lifecycle patterns.
+
+**Current qualification:** native Linux OBS 32.2.0 and 33.0.3, real
+libobs loading and installed-module probes, physical NVIDIA CUDA/OpenGL
+inference, and dependency-free C++ controls. Windows/macOS shared
+packaging adapters are present; hosted and native execution on those
+platforms are not yet qualified. Rust, ONNX, and CUDA/OpenGL are opt-in,
+not requirements of a minimal plugin. The original upstream OBS 31.1.1
+dependency path remains available.
 
 ## Supported Build Environments
 
@@ -26,7 +48,7 @@ An absolute bare-bones [Quick Start Guide](https://github.com/obsproject/obs-plu
 
 ## Documentation
 
-All documentation can be found in the [Plugin Template Wiki](https://github.com/obsproject/obs-plugintemplate/wiki).
+The maintained starter is documented here, in the [engineering guide](docs/ENGINEERING_GUIDE.md), and in [repository-local skills](skills/README.md). The [upstream Plugin Template Wiki](https://github.com/obsproject/obs-plugintemplate/wiki) remains useful for the original build and release workflow.
 
 Suggested reading to get up and running:
 
@@ -62,8 +84,8 @@ Basic concepts of codesigning and notarization on macOS are explained in the cor
 
 This maintained starter adds a checked project generator and an opt-in
 shared CI qualification path. The original template's Windows/macOS
-bootstrap and release workflows remain available; they are not yet
-qualified against the shared engine. The legacy dependency pin is unchanged.
+bootstrap and release workflows remain available; the new shared
+adapters have local layout tests but not hosted native qualification. The legacy dependency pin is unchanged.
 
 ### Create a new plugin
 
@@ -604,7 +626,7 @@ before inference, not access data during a run, and retire leases before
 destroying the session. CUDA readiness does not guarantee all graph
 partitions run on CUDA.
 
-The separately compiled experimental `src/runtime/cuda-gl-edge.cuh`
+The separately compiled `src/runtime/cuda-gl-edge.cuh`
 provides actual OpenGL registration, mapping, CUDA Q8 bilinear BGR
 preprocessing into the bound input, inference, and finite edge-map
 conversion into a mapped output RGBA8 texture. It validates backend,
@@ -615,17 +637,13 @@ finite-output status is copied to host. GPU copies, driver synchronization
 and mapping overhead are not ruled out.
 
 Graphics lane owns registration/map/unmap and the underlying textures.
-A persistent CUDA worker may use the mapped arrays after the graphics
-context is released. Completion must be established before unmap; do
+A persistent CUDA worker uses mapped arrays without acquiring the
+OBS graphics context. Completion must be established before unmap; do
 not draw, overwrite, resize or destroy mapped resources. On failure,
 discard partial output and retire the job; fatal device/unmap failures
-require quarantine rather than reuse. The helper is an experimental
-interop component, not a production render scheduler: the qualification
-program waits outside the graphics context. A production filter must
-poll completion without waiting on inference, retain old valid output
-in an independent texture, handle generation retirement, and defer
-resource destruction until the compute lease completes. No portable
-D3D/Metal or cross-device path is implemented.
+require quarantine rather than reuse. The direct filter below uses
+this helper in a bounded non-waiting scheduler. No portable D3D/Metal
+or cross-device path is implemented.
 
 Run actual-model binding tests with `STARTER_TEST_CUDA_BINDING=ON`
 and `STARTER_TEST_ONNX_PROVIDER=cuda` plus the existing explicit runtime
@@ -650,6 +668,73 @@ capture and verification draw/readback. This is not live-filter FPS or
 a comparison against the optional Rust preprocessing path. It can be
 slower at small source resolutions; measure on the target backend.
 No downloads, live OBS install or new default dependency.
+
+### Direct CUDA/OpenGL edge filter
+
+For supported native Linux NVIDIA systems, the optional
+**Starter CUDA GL Edge Filter** (`<module>.cuda-gl-edge`) integrates
+the direct texture bridge with a real OBS filter scheduler. It is a
+separate opt-in source type, not an automatic change to the
+CPU-mediated worker filter. Generate with `--feature gpu-worker-filter`
+and configure the same explicit local ONNX SDK/runtime/model contract
+described above, plus:
+
+```sh
+cmake -S . -B build -G Ninja \
+  -Dlibobs_DIR=/path/to/obs-sdk/lib/cmake/libobs \
+  -DSTARTER_ENABLE_ONNX_EDGE=ON \
+  -DSTARTER_ONNX_INCLUDE_DIR=/path/to/ort-api17/include \
+  -DSTARTER_ENABLE_CUDA_GL_EDGE=ON \
+  -DCUDAToolkit_ROOT=/path/to/cuda \
+  -DSTARTER_CUDA_GL_ARCH=sm_75
+cmake --build build
+```
+
+Choose the actual GPU architecture (sm_75 is the tested RTX 2070
+SUPER). CUDA toolkit/nvcc and its shared runtime are required only for
+this build option; the CUDA runtime and ORT provider dependencies must
+be resolvable by OBS at runtime. Set `STARTER_ONNX_RUNTIME` before
+launching OBS, attach the filter, select the trusted local PiDiNet
+model and a processing rate from 0–10 samples/s. Empty path or zero
+rate is live bypass. No automatic CPU or host-mediated fallback.
+
+One capture texrender and two reusable output textures form a
+bounded resource set (up to 23.73 MiB RGBA8 pixel capacity at 1080p,
+excluding driver/model allocations). One in-flight lease holds the
+capture and work texture; the other output may remain available for
+drawing. The render callback polls completion and never waits on the
+model worker. Capture is rate-limited; no queue grows under load.
+Unmap completed work before promotion. A generation-tagged result
+expires 350 ms after capture; resize, enable/detach, target and
+model/rate changes retire old work. Stale leases are reclaimed after
+completion on render/tick or final destruction; resize does not
+destroy mapped resources. Missing, stale, loading, failed or
+unsupported output bypasses live video. Destruction joins the
+worker before destroying graphics resources. CUDA map/unmap,
+allocation, registration, synchronization and shutdown can still
+block; no hard latency/cancellation or fence-free guarantee.
+Fatal map/unmap/unregister errors quarantine the bounded resource set
+rather than reusing potentially mapped textures; restart OBS after a
+poisoned driver state. This is a narrowly qualified local model
+example, not universal neural inference or an A/V sync filter.
+
+Read `starter_cuda_gl_edge_v1` using a strong source reference.
+It reports `available`, `busy`, `state` (0 empty, 1 loading,
+3 ready, 4 error, 5 poisoned), `submitted`, `completed`, `presented`
+(draw submissions), `retired`, `failures`, `sequence`, `width`, and
+`height`. These independent observations are not display fences.
+
+For hardware qualification, configure `ENABLE_TESTS=ON`,
+`STARTER_TEST_ONNX_PROVIDER=cuda`, both actual-model test paths,
+`STARTER_TEST_DIRECT_GL=ON`, and optionally
+`STARTER_TEST_CUDA_BINDING=ON`. Run CTest on the actual NVIDIA display,
+not Xvfb/llvmpipe. The direct filter tests exercise normal program-output
+pixels, disable, retirement while mapped, resize and model reload.
+Use the separate `verify-cuda-gl.sh` probe to compare changing texture
+bytes and serialized transfer costs. Neither benchmark establishes
+end-to-end FPS. Software GL and other unsupported devices must bypass;
+Windows D3D, macOS Metal, multi-device, arbitrary model and fatal driver
+recovery are not qualified.
 
 ### Asynchronous video processing archetype
 

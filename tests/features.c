@@ -1135,6 +1135,111 @@ static bool wait_model_output(obs_source_t *input,obs_source_t *filter,struct mo
 		atomic_load(&probe->matched),r->model_state,r->model_runs,r->uploads);
 	return ok;
 }
+#ifdef STARTER_CUDA_GL_EDGE
+struct direct_reading {
+	bool available, busy;
+	long long state, submitted, completed, presented, retired, failures, sequence, width, height;
+};
+static bool direct_read(obs_source_t *filter,struct direct_reading *r)
+{
+	calldata_t a={0};
+	bool ok=proc_handler_call(obs_source_get_proc_handler(filter),"starter_cuda_gl_edge_v1",&a) &&
+		calldata_get_bool(&a,"available",&r->available) && calldata_get_bool(&a,"busy",&r->busy);
+#define READ_FIELD(x) ok=calldata_get_int(&a,#x,&r->x)&&ok
+	READ_FIELD(state);READ_FIELD(submitted);READ_FIELD(completed);READ_FIELD(presented);
+	READ_FIELD(retired);READ_FIELD(failures);READ_FIELD(sequence);READ_FIELD(width);READ_FIELD(height);
+#undef READ_FIELD
+	calldata_free(&a);
+	return ok;
+}
+static bool direct_wait(obs_source_t *input,obs_source_t *filter,struct model_output_probe *probe,long long after)
+{
+	atomic_store(&probe->matched,false);
+	obs_set_output_source(0,input);
+	const struct video_scale_info conversion={.format=VIDEO_FORMAT_BGRA,.width=64,.height=64,.range=VIDEO_RANGE_FULL,.colorspace=VIDEO_CS_709};
+	obs_add_raw_video_callback(&conversion,capture_model_output,probe);
+	struct direct_reading r={0};
+	bool ok=false;
+	for(unsigned i=0;i<500;++i){
+		if(direct_read(filter,&r) && r.available && r.sequence>after && atomic_load(&probe->matched)){
+			ok=true;break;
+		}
+		if(r.state==5)break;
+		os_sleep_ms(20);
+	}
+	obs_remove_raw_video_callback(capture_model_output,probe);
+	obs_set_output_source(0,NULL);
+	fprintf(stderr,"Direct program matched=%d state=%lld submitted=%lld completed=%lld presented=%lld retired=%lld failures=%lld\n",
+		atomic_load(&probe->matched),r.state,r.submitted,r.completed,r.presented,r.retired,r.failures);
+	return ok;
+}
+static bool test_direct_model(void)
+{
+	const char *model=getenv("STARTER_TEST_ONNX_MODEL");
+	struct model_output_probe probe;
+	atomic_init(&probe.matched,false);
+	if(!model || !starter_test_onnx_expected(probe.expected,16,16))return false;
+	obs_source_t *input=obs_source_create_private("starter-test-gpu-input","Direct input",NULL);
+	obs_data_t *settings=obs_data_create(),*geometry=obs_data_create();
+	obs_data_set_string(settings,"model",model);
+	obs_data_set_int(settings,"rate",10);
+	obs_source_t *filter=obs_source_create_private(STARTER_MODULE_ID ".cuda-gl-edge","Direct model",settings);
+	bool ok=input && filter;
+	struct direct_reading r={0};
+	const uint8_t raw[4]={100,50,20,255};
+	if(ok){
+		obs_source_filter_add(input,filter);
+		ok=direct_wait(input,filter,&probe,0)&&ok;
+		ok=direct_read(filter,&r)&&r.presented>0&&r.failures==0&&ok;
+		long long first=r.sequence;
+		obs_source_set_enabled(filter,false);
+		ok=direct_read(filter,&r)&&!r.available&&check_pixels_with_tolerance(input,16,16,raw,1)&&ok;
+		obs_source_set_enabled(filter,true);
+		ok=direct_wait(input,filter,&probe,first)&&ok;
+		// Render until a job is leased, then retire it via detach.
+		bool busy=false;
+		for(unsigned i=0;i<100;++i){
+			(void)check_pixels_with_tolerance(input,16,16,raw,1);
+			if(direct_read(filter,&r)&&r.busy){busy=true;break;}
+			os_sleep_ms(10);
+		}
+		ok=busy&&ok;
+		const long long retired=r.retired;
+		obs_source_filter_remove(input,filter);
+		ok=direct_read(filter,&r)&&!r.available&&ok;
+		obs_source_filter_add(input,filter);
+		ok=direct_wait(input,filter,&probe,first)&&ok;
+		ok=direct_read(filter,&r)&&r.retired>retired&&ok;
+		// Retire a fresh result on geometry change; validate next dimensions.
+		obs_data_set_int(geometry,"width",24);obs_data_set_int(geometry,"height",12);
+		obs_data_set_int(geometry,"color",0xff143264);
+		gpu_update_on_video_lane(input,geometry);
+		for(unsigned i=0;i<100&&obs_source_get_width(input)!=24;++i)os_sleep_ms(10);
+		(void)check_pixels_with_tolerance(input,24,12,raw,1);
+		bool resized=false;
+		for(unsigned i=0;i<150;++i){
+			(void)check_pixels_with_tolerance(input,24,12,raw,1);
+			if(direct_read(filter,&r)&&r.available&&r.width==24&&r.height==12){resized=true;break;}
+			os_sleep_ms(10);
+		}
+		ok=resized&&ok;
+		obs_data_set_string(settings,"model","/nonexistent/starter-edge.onnx");
+		gpu_update_on_video_lane(filter,settings);
+		for(unsigned i=0;i<200;++i){if(direct_read(filter,&r)&&r.state==4)break;os_sleep_ms(20);}
+		ok=r.state==4&&!r.available&&check_pixels_with_tolerance(input,24,12,raw,1)&&ok;
+		obs_data_set_int(geometry,"width",16);obs_data_set_int(geometry,"height",16);
+		gpu_update_on_video_lane(input,geometry);
+		obs_data_set_string(settings,"model",model);
+		gpu_update_on_video_lane(filter,settings);
+		for(unsigned i=0;i<100&&obs_source_get_width(input)!=16;++i)os_sleep_ms(10);
+		ok=direct_wait(input,filter,&probe,0)&&ok;
+		obs_source_filter_remove(input,filter);
+	}
+	obs_source_release(filter);obs_source_release(input);obs_data_release(settings);obs_data_release(geometry);
+	fprintf(stderr,"Starter direct CUDA GL filter: %s (program pixels, retirement, resize, invalid model, reload)\n",ok?"PASS":"FAIL");
+	return ok;
+}
+#endif
 static bool test_worker_model(void)
 {
 	const char *model=getenv("STARTER_TEST_ONNX_MODEL");
@@ -1487,6 +1592,9 @@ int test_starter_features(bool missing_effect)
 	ok = test_gpu_worker_filter() && ok;
 #ifdef STARTER_TEST_ONNX_EDGE
 	ok = test_worker_model() && ok;
+#ifdef STARTER_CUDA_GL_EDGE
+	if(getenv("STARTER_TEST_DIRECT_GL")) ok=test_direct_model() && ok;
+#endif
 #endif
 	ok = test_worker_normal_output() && ok;
 #ifdef STARTER_ASYNC_VIDEO

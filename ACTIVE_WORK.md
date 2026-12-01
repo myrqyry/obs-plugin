@@ -916,3 +916,56 @@ completion, defer resize/detach destruction, and actual filter output
 on hardware. No live OBS install, push, hardware production filter,
 cross-platform interop, GPU failure injection, sanitizer qualification,
 other model/provider or A/V sync claim. No downloads.
+
+## Direct CUDA/OpenGL filter scheduler
+
+Completed optional STARTER_ENABLE_CUDA_GL_EDGE (default OFF, requires
+native Linux ONNX edge mode + gpu-worker-filter + local CUDA toolkit).
+Registers <module>.cuda-gl-edge separately; no change to default
+archetypes. nvcc builds one PIC translation unit with explicit target
+architecture and no FMA contraction; optional shared libcudart.so.12
+dependency only in direct-enabled module. No hard ORT dependency.
+Trusted process runtime path and local PiDiNet model; explicit CUDA
+bound session, no CPU/host-mediated substitution.
+
+Graphics context owns one capture texrender and two registered output
+textures (up to 23.73 MiB RGBA8 capacity excluding driver/ORT storage).
+One mapping lease at a time; release/acquire job states, persistent
+worker never calls graphics, polls completion without waiting on
+inference in render. Output is unmapped before promotion; independent
+display texture can be drawn while work is mapped. Capture rate 0–10/s,
+350 ms freshness. Resize/target/enable/detach/rate/model generation
+changes retire work; render/tick reclaim stale completion, destruction
+joins worker before unmap/unregister/delete. No unbounded frame queue.
+Missing/failed model, unsupported space/geometry or stale result
+bypasses live input. Poisoned map/unmap/unregister resources quarantined
+rather than reused (bounded resource retention per instance until
+process exit); no injected fatal driver failure qualification.
+Map/unmap, allocation, graphics context acquisition, CUDA sync and
+worker shutdown can still block; no hard latency/cancellation or
+zero-copy internal/provider-wide guarantee. Proc starter_cuda_gl_edge_v1
+reports available/busy/state, submitted/completed/presented/retired/
+failures, sequence and geometry. Empty model and zero rate bypass.
+
+RED: selected .cu missing; first build caught noexcept tag constructor
+requirement. Native positive program-output test initially found fixture
+resize default color and deferred reload polling defects, fixed.
+Physical RTX2070 SUPER NVIDIA OpenGL 615.71.09 CUDA12.9/cuDNN9 and ORT
+1.23.2, same trained 160x96 PiDiNet. Final all-nine-feature opt-in
+Rust + binding + direct filter builds OBS32 GCC and OBS33 Clang,
+8/8 CTests each and installed module probes pass. Normal OBS program
+pixels match independently run model, disable live passthrough,
+outstanding mapped lease retired on detach/readd, resize accepted
+only at new geometry, invalid-model error live bypass and real reload.
+32 default all-nine C++ without ONNX/Rust/CUDA 6/6, direct type
+absent, no CUDA/ORT DT_NEEDED; direct type present in opt-in tests.
+Generator 10/10, manifest 3/3, source archive privacy 1/1.
+Evidence /tmp/obs-direct-final.hTkdJn/{32-direct,33-direct,32-default}-test.log
+and {32-direct,33-direct}-installed.log. Isolated generated baseline
+excluded concurrent unstaged asset-worker change from another session;
+did not edit/stage its work. Prior 42-frame byte-exact physical GPU
+probe and software GL rejection remain separate qualification.
+No sustained FPS, hard RT deadline, Windows/macOS, multi-device,
+arbitrary models, A/V sync, full 512-combination or new sanitizer claim.
+README now leads with maintained starter and direct-filter instructions;
+engineering guide updated to actual scheduler contract. No live install.

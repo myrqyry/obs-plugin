@@ -313,7 +313,7 @@ recreation after observed unload/reload crashes. Release sessions
 and buffers nonetheless; qualify repeated load/destroy/reload
 and avoid promising arbitrary-runtime coexistence.
 
-#### Persistent device tensors and experimental graphics interop
+#### Persistent device tensors and graphics interop
 
 Separate the ORT device binding contract from graphics interoperability.
 Allocate fixed tensors from the session's device allocator, verify actual
@@ -329,12 +329,17 @@ RGBA8 array extent. Graphics owns registration and map/unmap; compute
 owns its session and device work, sees only mapped resources under a
 lease, and does not call OBS. Do not hold the graphics context while
 waiting for inference. Unmap only after completed/synchronized work,
-then render output; never reuse or destroy mapped textures. The probe
-qualifies the helper on a persistent worker but is not a production
-scheduler. Use bounded independent capture/work/display resources and
-non-waiting completion polling for a derived filter; retire generations,
-defer destruction while leased, quarantine fatal driver failures and
-retain live fallback. Synchronization and mapping may stall; no
+then render output; never reuse or destroy mapped textures. The direct CUDA GL filter uses one independent capture texrender and
+two output textures, one mapped job at a time, and release/acquire
+publication of the lease and completion. Only the graphics lane
+promotes a completed unmap to display; the worker never acquires the
+OBS graphics context. Render polls without waiting for inference;
+tick may reclaim a retired completion without promoting it. Generation
+changes invalidate the display immediately and defer destruction of
+leased resources until completion. Join the worker before final
+graphics teardown. Quarantine an uncertain mapping/registration and
+bypass live video instead of risking texture reuse; a fatal driver
+failure can retain bounded resources until process exit. Synchronization and mapping may stall; no
 cross-API fence, overlap, or arbitrary-provider claim. Compare actual
 pixel output and serialized transfer costs on physical hardware; software
 GL or cross-device failure must not be presented as a successful interop

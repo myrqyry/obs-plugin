@@ -2,6 +2,13 @@
 #include <stdio.h>
 #include <string.h>
 
+static bool direct_registered(void)
+{
+	const char *id;
+	for (size_t i=0;obs_enum_filter_types(i,&id);++i)
+		if (!strcmp(id,STARTER_MODULE_ID ".cuda-gl-edge")) return true;
+	return false;
+}
 #ifndef STARTER_GPU_WORKER_FILTER
 static bool gpu_worker_registered(void)
 {
@@ -124,6 +131,14 @@ int main(int argc, char **argv)
 		fprintf(stderr, "Missing or incorrect localized plugin metadata\n");
 		obs_shutdown();
 		return 5;
+	}
+#ifdef STARTER_CUDA_GL_EDGE
+	if(!direct_registered()) {
+#else
+	if(direct_registered()) {
+#endif
+		fprintf(stderr,"Unexpected direct CUDA GL filter registration\n");
+		obs_shutdown();return 6;
 	}
 #ifndef STARTER_GPU_WORKER_FILTER
 	if (gpu_worker_registered()) {

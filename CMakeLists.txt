@@ -6,6 +6,7 @@ project(${_name} VERSION ${_version})
 
 option(ENABLE_FRONTEND_API "Use obs-frontend-api for UI functionality" OFF)
 option(ENABLE_QT "Use Qt functionality" OFF)
+option(STARTER_ENABLE_CUDA_GL_EDGE "Build optional direct CUDA/OpenGL edge filter" OFF)
 option(STARTER_ENABLE_ONNX_EDGE "Enable local ONNX edge model mode in gpu-worker-filter" OFF)
 option(STARTER_ENABLE_RUST_PIXELS "Use optional Rust pixel kernels (native Linux x86_64)" OFF)
 option(ENABLE_TESTS "Build the starter regression tests" OFF)
@@ -95,6 +96,33 @@ if(STARTER_ENABLE_ONNX_EDGE)
   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
+if(STARTER_ENABLE_CUDA_GL_EDGE)
+  if(NOT STARTER_ENABLE_ONNX_EDGE)
+    message(FATAL_ERROR "Direct CUDA GL requires STARTER_ENABLE_ONNX_EDGE")
+  endif()
+  find_package(CUDAToolkit REQUIRED)
+  set(STARTER_CUDA_GL_ARCH "sm_75" CACHE STRING "CUDA architecture for direct GL filter")
+  if(NOT STARTER_CUDA_GL_ARCH MATCHES "^sm_[0-9]+[a-z]?$")
+    message(FATAL_ERROR "Invalid STARTER_CUDA_GL_ARCH")
+  endif()
+  set(_cuda_obj "${CMAKE_CURRENT_BINARY_DIR}/starter-cuda-gl-edge.o")
+  file(GLOB _cuda_headers CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/*.hpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/*.cuh" "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/*.h")
+  add_custom_command(OUTPUT "${_cuda_obj}"
+    COMMAND "${CUDAToolkit_NVCC_EXECUTABLE}" -std=c++17 -O3 --fmad=false -arch=${STARTER_CUDA_GL_ARCH}
+      -Xcompiler=-fPIC,-fvisibility=hidden
+      "$<$<BOOL:${STARTER_ENABLE_RUST_PIXELS}>:-DSTARTER_RUST_PIXELS>"
+      "-DSTARTER_MODULE_ID=\"${_name}\""
+      "-I${STARTER_ONNX_INCLUDE_DIR}"
+      "$<$<BOOL:$<TARGET_PROPERTY:OBS::libobs,INTERFACE_INCLUDE_DIRECTORIES>>:-I$<JOIN:$<TARGET_PROPERTY:OBS::libobs,INTERFACE_INCLUDE_DIRECTORIES>,;-I>>"
+      -c "${CMAKE_CURRENT_SOURCE_DIR}/src/features/cuda-gl-edge.cu" -o "${_cuda_obj}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/features/cuda-gl-edge.cu" ${_cuda_headers}
+    VERBATIM COMMAND_EXPAND_LISTS)
+  set_source_files_properties("${_cuda_obj}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE "${_cuda_obj}")
+  target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE STARTER_CUDA_GL_EDGE)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE CUDA::cudart)
+endif()
+
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
 
 if(ENABLE_TESTS OR STARTER_ENABLE_PORTABLE_TESTS)
@@ -115,6 +143,7 @@ if(ENABLE_TESTS)
   if(STARTER_ENABLE_ONNX_EDGE)
     set(STARTER_TEST_ONNX_RUNTIME "" CACHE FILEPATH "Local ONNX Runtime library for actual model test")
     set(STARTER_TEST_ONNX_MODEL "" CACHE FILEPATH "Local fixed-shape PiDiNet ONNX model for actual model test")
+    option(STARTER_TEST_DIRECT_GL "Run physical NVIDIA OpenGL direct filter test" OFF)
     option(STARTER_TEST_CUDA_BINDING "Exercise persistent CUDA tensor binding in model tests" OFF)
     set(STARTER_TEST_ONNX_PROVIDER "cpu" CACHE STRING "Explicit ONNX test provider: cpu or cuda")
     if(NOT STARTER_TEST_ONNX_PROVIDER MATCHES "^(cpu|cuda)$")
@@ -123,6 +152,9 @@ if(ENABLE_TESTS)
     if((STARTER_TEST_ONNX_RUNTIME AND NOT STARTER_TEST_ONNX_MODEL) OR
        (STARTER_TEST_ONNX_MODEL AND NOT STARTER_TEST_ONNX_RUNTIME))
       message(FATAL_ERROR "Specify both actual-model test paths or neither")
+    endif()
+    if(STARTER_TEST_DIRECT_GL AND (NOT STARTER_ENABLE_CUDA_GL_EDGE OR NOT STARTER_TEST_ONNX_PROVIDER STREQUAL "cuda" OR NOT STARTER_TEST_ONNX_RUNTIME OR NOT STARTER_TEST_ONNX_MODEL))
+      message(FATAL_ERROR "Direct GL test requires enabled filter, CUDA and both actual-model test paths")
     endif()
     add_executable(template-onnx-test tests/onnx-model.cpp)
     target_include_directories(template-onnx-test PRIVATE src)
@@ -176,6 +208,9 @@ if(ENABLE_TESTS)
         starter_link_rust_pixels(template-module-test)
       endif()
     endif()
+    if(STARTER_ENABLE_CUDA_GL_EDGE)
+      target_compile_definitions(template-module-test PRIVATE STARTER_CUDA_GL_EDGE)
+    endif()
     add_test(NAME module-load COMMAND template-module-test
       "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>" "${CMAKE_CURRENT_SOURCE_DIR}/data")
     if(STARTER_ENABLE_ONNX_EDGE AND STARTER_TEST_ONNX_RUNTIME AND STARTER_TEST_ONNX_MODEL)
@@ -191,6 +226,9 @@ if(ENABLE_TESTS)
     endif()
     if(STARTER_ENABLE_ONNX_EDGE AND STARTER_TEST_ONNX_RUNTIME AND STARTER_TEST_ONNX_MODEL AND STARTER_TEST_CUDA_BINDING)
       set_property(TEST module-load APPEND PROPERTY ENVIRONMENT "STARTER_TEST_CUDA_BINDING=1")
+    endif()
+    if(STARTER_ENABLE_CUDA_GL_EDGE AND STARTER_TEST_DIRECT_GL)
+      set_property(TEST module-load APPEND PROPERTY ENVIRONMENT "STARTER_TEST_DIRECT_GL=1")
     endif()
     # Relocated SDKs can have baked-in data paths from the machine that
     # built them. OBS also searches the process cwd for share/obs/libobs.
