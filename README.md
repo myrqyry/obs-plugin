@@ -344,6 +344,56 @@ exact outputs and reports median of five groups of 100 calls, not OBS
 render latency or sustained real-time performance. ARM NEON and native
 Windows/macOS integration require separate implementation/qualification.
 
+### Reusable RGB and model-tensor preprocessing
+
+The CPU worker can include `src/runtime/pixel-preprocess.hpp` and call
+`pixels::resize_rgb(ImageView, RgbView)` or
+`pixels::tensor(ImageView, TensorView, Norm)`. These are synchronous
+caller-owned-buffer operations, not an inference engine. The existing
+C++ implementations remain available when Rust is off; the optional
+Rust path uses runtime AVX2 for RGB packing, bilinear interpolation and
+fused CHW normalization, with scalar tails and non-AVX2 fallback.
+The model-specific consumer must call these kernels explicitly; the
+existing capture filter does not create tensors for no consumer.
+
+The versioned C ABI (`starter_pixels_resize_rgb_v1` and
+`starter_pixels_tensor_v1`) accepts strided RGBA/BGRA bytes and produces
+canonical RGB24 or packed float32 CHW. Dimensions are 1–1920 by
+1–1080, row stride at most 16384 bytes. Lengths must cover all active
+pixels including intermediate row padding, but need not include
+final row padding. Input bytes within the accessed span must be
+initialized. Output storage may be uninitialized; only active bytes
+or float elements are written. Source/destination accessed spans
+must be valid and nonoverlapping. Invalid sizes, alignment, overlap,
+format order or normalization coefficients are rejected before writes.
+No allocation or pointer retention in the kernels.
+
+Resize uses half-pixel centers, clamped edges, Q8 coordinate weights
+rounded to nearest 1/256 and a single rounded integer RGB byte result.
+It is byte-domain bilinear, not antialiased downsampling, linear-light
+resampling, YUV conversion, HDR conversion or alpha unpremultiplication.
+Alpha is discarded. Tensor normalization is
+`resized_byte * scale[channel] + bias[channel]` in float32, with
+three independent coefficients of each kind (finite, magnitude <=1e6).
+Tensor length is measured in float elements; layout is R plane,
+G plane, B plane. The resize rounding is identical in separate and
+fused paths. Adapt these choices to the actual model contract:
+e.g. do not silently substitute this quantized resize when a model
+expects unrounded float interpolation, antialiasing, letterboxing,
+NHWC, or another color/normalization policy.
+
+Run the native tests for the selected C++ or Rust mode. Besides
+strided, unaligned, invalid-input and scalar/SIMD parity tests, the
+GPU capture fixture copies an actual staged texture into owned
+storage, unmaps/releases graphics, and runs a CPU worker tensor
+conversion. This is a test-only integration, not live inference.
+The benchmark `tests/benchmark_preprocess.cpp` measures RGB resize
+alone, separate RGB/normalization stages, and fused Rust tensor
+output. Build with `-O3 -ffp-contract=off -DSTARTER_RUST_PIXELS -Isrc`
+and the same archive/link libraries as the pixel benchmark above.
+Use the actual model's preprocessing and total pipeline measurements
+before selecting a production backend.
+
 ### Rendered-video capture and worker archetype
 
 Generate with `--feature gpu-capture` and attach **Starter GPU Capture**

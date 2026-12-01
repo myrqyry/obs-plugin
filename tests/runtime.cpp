@@ -2,6 +2,7 @@
 #include "runtime/audio-block-analysis.hpp"
 #include "runtime/async-frame-processor.hpp"
 #include "runtime/captured-frame-meter.hpp"
+#include "runtime/pixel-preprocess.hpp"
 #include "runtime/realtime-snapshot.hpp"
 #include "runtime/latest-mailbox.hpp"
 #include "runtime/worker-state.hpp"
@@ -429,6 +430,43 @@ static bool captured_frame_meter()
 	return true;
 }
 
+static bool pixel_preprocessing()
+{
+	using namespace pixels;
+	const uint8_t grid[] = {255,0,0,7, 0,255,0,8, 99,99,99,99, 0,0,255,9, 255,255,255,10};
+	uint8_t rgb[8] = {99,99,99,99,99,99,99,99};
+	CHECK(resize_rgb({grid,sizeof(grid),2,2,12,false},{rgb,8,1,1,8}));
+	CHECK(rgb[0]==128 && rgb[1]==128 && rgb[2]==128 && rgb[3]==99 && rgb[7]==99);
+	const Norm norm{{1.0f/255,0.017f,-0.005f},{-1,0.2f,1}};
+	for (auto shape : {std::array<uint32_t,4>{1,1,19,13},{19,13,19,13},{31,17,9,8},
+			   {17,19,35,21},{1920,1080,224,224},{1920,1080,640,360}}) {
+		const auto sw=shape[0],sh=shape[1],dw=shape[2],dh=shape[3];
+		const size_t stride=sw*4+5, count=size_t(dw)*dh*3, out_stride=dw*3+7;
+		std::vector<uint8_t> input((sh-1)*stride+sw*4+1), a((dh-1)*out_stride+dw*3+1,99), b(a);
+		std::vector<float> ref(count+1,77), result(ref);
+		uint32_t seed=17;
+		for (auto &byte:input) {
+			seed=seed*1664525u+1013904223u;
+			byte=static_cast<uint8_t>(seed>>24);
+		}
+		for (bool bgra:{false,true}) {
+			const ImageView src{input.data()+1,input.size()-1,sw,sh,stride,bgra};
+			CHECK(reference_resize_rgb(src,{a.data(),a.size(),dw,dh,out_stride}));
+			CHECK(resize_rgb(src,{b.data(),b.size(),dw,dh,out_stride}));
+			CHECK(a==b && a.back()==99);
+			CHECK(reference_tensor(src,{ref.data(),ref.size(),dw,dh},norm));
+			CHECK(tensor(src,{result.data(),result.size(),dw,dh},norm));
+			CHECK(ref==result && result.back()==77);
+			CHECK(!tensor(src,{result.data(),count-1,dw,dh},norm));
+			CHECK(ref==result);
+			CHECK(!resize_rgb(src,{b.data(),b.size(),dw,dh,1}));
+			CHECK(a==b);
+		}
+	}
+	std::puts("Pixel preprocessing: PASS (strided RGB, half-pixel Q8, CHW normalization, bounds)");
+	return true;
+}
+
 #ifdef STARTER_RUST_PIXELS
 static bool rust_pixels()
 {
@@ -465,7 +503,7 @@ int main()
 	if (!rust_pixels())
 		return 1;
 #endif
-	if (!ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() || !async_frame_concurrent() || !captured_frame_meter())
+	if (!ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() || !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing())
 		return 1;
 	std::puts("Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");
 	return 0;

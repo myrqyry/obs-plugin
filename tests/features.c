@@ -556,10 +556,20 @@ static bool test_async_pipeline(void)
 #endif
 
 #if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_GPU_CAPTURE)
-static bool check_pixels_with_tolerance(obs_source_t *source, uint32_t width, uint32_t height,
-					const uint8_t expected[4], int tolerance)
+#ifdef STARTER_GPU_CAPTURE
+extern bool starter_test_readback_tensor(const uint8_t *, size_t, uint32_t, uint32_t, size_t, const uint8_t *);
+#endif
+static bool check_pixels_impl(obs_source_t *source, uint32_t width, uint32_t height,
+					const uint8_t expected[4], int tolerance, bool preprocess)
 {
 	bool ok = false;
+#ifdef STARTER_GPU_CAPTURE
+	uint8_t *owned = NULL;
+	const size_t owned_stride = (size_t)width * 4 + 5;
+	const size_t owned_size = owned_stride * height;
+#else
+	(void)preprocess;
+#endif
 	obs_enter_graphics();
 	gs_texrender_t *target = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 	gs_stagesurf_t *stage = gs_stagesurface_create(width, height, GS_RGBA);
@@ -591,6 +601,17 @@ static bool check_pixels_with_tolerance(obs_source_t *source, uint32_t width, ui
 					}
 			if (!ok)
 				fprintf(stderr, "Unexpected pixel RGBA %u %u %u %u\n", bytes[0], bytes[1], bytes[2], bytes[3]);
+#ifdef STARTER_GPU_CAPTURE
+			if (ok && preprocess) {
+				owned = malloc(owned_size);
+				ok = owned != NULL;
+				if (owned) {
+					memset(owned, 0xcc, owned_size);
+					for (uint32_t y = 0; y < height; ++y)
+						memcpy(owned + y * owned_stride, bytes + y * stride, (size_t)width * 4);
+				}
+			}
+#endif
 			gs_stagesurface_unmap(stage);
 		}
 	}
@@ -599,7 +620,19 @@ static bool check_pixels_with_tolerance(obs_source_t *source, uint32_t width, ui
 	if (target)
 		gs_texrender_destroy(target);
 	obs_leave_graphics();
+#ifdef STARTER_GPU_CAPTURE
+	// The test worker sees only an owned copy, after unmap and graphics release.
+	if (preprocess)
+		ok = ok && owned && starter_test_readback_tensor(owned, owned_size, width, height, owned_stride, expected);
+	free(owned);
+#endif
 	return ok;
+}
+
+static bool check_pixels_with_tolerance(obs_source_t *source, uint32_t width, uint32_t height,
+					const uint8_t expected[4], int tolerance)
+{
+	return check_pixels_impl(source, width, height, expected, tolerance, false);
 }
 
 static bool check_pixels(obs_source_t *source, uint32_t width, uint32_t height, const uint8_t expected[4])
@@ -732,7 +765,7 @@ static bool test_gpu_capture(void)
 		ok = gpu_read(filter, &r) && !r.available && ok;
 		obs_source_filter_add(input, filter);
 		// First draw stages but cannot immediately publish mapped pixels.
-		ok = check_pixels_with_tolerance(input, 16, 16, initial, 1) && ok;
+		ok = check_pixels_impl(input, 16, 16, initial, 1, true) && ok;
 		ok = gpu_read(filter, &r) && !r.available && r.staged == 1 && r.mapped == 0 && ok;
 		ok = gpu_sample(input, filter, 16, 16, initial, 0, &r) && ok;
 		const long long seq = r.sequence;

@@ -669,3 +669,66 @@ Default exhaustive 256 subsets remains unchanged; not rerun in full.
 No independent non-AVX2 host test, Rust sanitizer instrumentation,
 ARM NEON, Windows/macOS integration, hosted Rust CI profile or
 distribution license-notice qualification. No push or live install.
+
+## Strided RGB resize and model tensor preprocessing
+
+Added reusable caller-owned pixel-preprocess.hpp (C++ fallback) and
+two versioned C ABI Rust kernels, starter_pixels_resize_rgb_v1 and
+starter_pixels_tensor_v1, in src/rust/pixels/src/preprocess.rs. Strided
+RGBA/BGRA -> canonical RGB24 or float32 CHW with per-channel scale/bias.
+1..1920 x 1..1080, stride <=16384, active span lengths validated,
+nonoverlap/alignment, coefficients finite magnitude <=1e6. Half-pixel
+edge-clamped Q8 coordinates rounded to nearest 1/256; bilinear byte
+rounded once then normalization. Alpha discarded, no unpremultiplication,
+YUV/HDR, antialias, NHWC, or model-specific letterboxing implied.
+No heap allocation in kernels, bounded stack coordinate table. AVX2
+eight-pixel interpolation/gathers and exact 24-byte RGB stores, identity
+fast path, direct CHW stores; scalar tails and fallback. C++ reference
+validates identical contract without Rust. Both new Rust outputs and
+existing gray output represent uninitialized destination storage via
+MaybeUninit, not a slice of initialized elements. No arbitrary pointer
+provenance guarantee; caller owns accessible initialized input span.
+No production tensor generation without a consuming model.
+
+RED missing Rust functions/Norm. Final 8/8 offline Rust release tests,
+including scalar vs AVX2 vs separate RGB/normalization, shapes and
+orders, unaligned/padded rows, invalid input/no writes, uninitialized
+destinations. C++ portable tests verify known 2x2 -> 1x1 and exact
+Rust/C++ parity for varied shapes including 1080p source, padding and
+trailing canaries. Native GPU capture test copies actual staged RGBA
+bytes, unmaps and exits graphics, then independent joined CPU worker
+converts to 9x7 CHW and verifies all three planes. Test-only bridge
+not a production inference integration. New preprocess.rs tracked
+as dependency of both rustc invocations; generator copies source.
+Final Rust-enabled focused matrices OBS32 GCC and OBS33 Clang18
+11/11 each, native installed module probes, actual worker readback,
+baseline, each capture pair and all eight features:
+ /tmp/obs-preprocess-qualified.vrJ89h/{32,33}-rust.log
+All-feature C++ controls both SDKs 6/6 each, installed probes,
+invalid rustup path ignored, no archive/symbols. Generator 10/10,
+manifest 3/3, actual CPack source privacy passed:
+ /tmp/obs-preprocess-cpp-final.1a0NGt
+Default exhaustive 256 subsets not rerun in full.
+
+Benchmark tests/benchmark_preprocess.cpp, Ryzen 7 7700, Clang18
+-march=native -ffp-contract=off, median five batches (100 calls for
+smaller sizes, 30 calls for 1080p), exact parity. First fused AVX2
+version with scalar RGB output, C++ separate/Rust fused (ms):
+224x224 .2812/.0948, 640x360 1.3583/.3820,
+1920x1080 3.4935/.8732.
+ /tmp/obs-preprocess-bench.MlQOtn/results.log
+Final shared interpolation and AVX2 RGB packing, Clang:
+out shape        C++ separate / Rust RGB+C++ norm / Rust fused
+224x224          .2851 / .1202 / .1116
+640x360          1.3731 / .4027 / .3778
+1920x1080        3.6834 / 1.8897 / 1.3686
+RGB-only resize C++ / Rust .2791/.0981, 1.3008/.3700,
+2.4961/.2608 respectively. GCC results same file:
+ /tmp/obs-preprocess-simd-bench.vNfHTx/results.log
+Latest full-size fused benchmark slower than initial implementation;
+both still faster than tested separate C++ path, timing variability
+and refactor tradeoff not independently isolated. Kernel benchmarks
+exclude OBS capture/upload and model inference. Final Rust crate
+no external deps; no Rust sanitizer instrumentation, non-AVX2 hardware,
+NEON, Windows/macOS or actual model tensor compatibility qualification.
+No live install, migration of other plugins or push.

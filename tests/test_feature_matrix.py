@@ -101,6 +101,7 @@ class FeatureMatrix(unittest.TestCase):
                 self.assertIn("Async frame processing: PASS", output)
                 self.assertIn("Async concurrent frames: PASS", output)
                 self.assertIn("Captured frame meter: PASS", output)
+                self.assertIn("Pixel preprocessing: PASS", output)
                 self.assertIn("Runtime OBS audio: PASS", output)
                 self.assertEqual("Starter dock widget: PASS" in output, "native-dock" in features)
                 run("cmake", "--install", str(build), "--prefix", str(installed))
@@ -116,6 +117,9 @@ class FeatureMatrix(unittest.TestCase):
                                         ("solid-source", "Starter solid source: PASS"),
                                         ("video-dim", "Starter video dim: PASS")):
                     self.assertEqual(marker in output, feature in features)
+                self.assertEqual("Starter GPU tensor readback: PASS" in output, "gpu-capture" in features)
+                if "gpu-capture" in features:
+                    self.assertIn("Starter GPU tensor readback: PASS (" + ("Rust" if rust else "C++"), output)
                 self.assertEqual("Starter GPU normal output: PASS" in output, "gpu-capture" in features)
                 self.assertEqual("Starter GPU async chain: PASS" in output, "gpu-capture" in features and "async-video" in features)
                 self.assertEqual("Starter GPU solid chain: PASS" in output, "gpu-capture" in features and "solid-source" in features)

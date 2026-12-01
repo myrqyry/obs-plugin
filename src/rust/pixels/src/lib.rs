@@ -1,5 +1,9 @@
 //! Allocation-free RGBA/BGRA kernels. Only the C ABI and SIMD loads are unsafe.
-use std::{mem::align_of, slice};
+use std::{
+    mem::{MaybeUninit, align_of},
+    slice,
+};
+mod preprocess;
 
 fn scalar_sums(input: &[u8]) -> [u64; 4] {
     let mut sums = [0; 4];
@@ -11,15 +15,15 @@ fn scalar_sums(input: &[u8]) -> [u64; 4] {
     sums
 }
 
-fn scalar_gray(input: &[u8], output: &mut [u8], strength: u32, bgra: bool) {
+fn scalar_gray(input: &[u8], output: &mut [MaybeUninit<u8>], strength: u32, bgra: bool) {
     let (r, b) = if bgra { (2, 0) } else { (0, 2) };
     for (p, q) in input.chunks_exact(4).zip(output.chunks_exact_mut(4)) {
         let gray =
             (77 * u32::from(p[r]) + 150 * u32::from(p[1]) + 29 * u32::from(p[b]) + 128) / 256;
         for c in 0..3 {
-            q[c] = ((u32::from(p[c]) * (100 - strength) + gray * strength + 50) / 100) as u8;
+            q[c].write(((u32::from(p[c]) * (100 - strength) + gray * strength + 50) / 100) as u8);
         }
-        q[3] = p[3];
+        q[3].write(p[3]);
     }
 }
 
@@ -70,7 +74,7 @@ mod avx2 {
     }
 
     #[target_feature(enable = "avx2")]
-    pub unsafe fn gray(input: &[u8], output: &mut [u8], strength: u32, bgra: bool) {
+    pub unsafe fn gray(input: &[u8], output: &mut [MaybeUninit<u8>], strength: u32, bgra: bool) {
         let zero = _mm256_setzero_si256();
         let mask = _mm256_set1_epi32(255);
         let alpha = _mm256_set1_epi32(0xff000000u32 as i32);
@@ -139,9 +143,11 @@ fn channel_sums(input: &[u8]) -> [u64; 4] {
     }
     scalar_sums(input)
 }
-fn desaturate(input: &[u8], output: &mut [u8], strength: u32, bgra: bool) {
+fn desaturate(input: &[u8], output: &mut [MaybeUninit<u8>], strength: u32, bgra: bool) {
     if strength == 0 {
-        output.copy_from_slice(input);
+        for (d, &s) in output.iter_mut().zip(input) {
+            d.write(s);
+        }
         return;
     }
     #[cfg(target_arch = "x86_64")]
@@ -210,7 +216,7 @@ pub unsafe extern "C" fn starter_pixels_gray_v1(
     }
     desaturate(
         unsafe { slice::from_raw_parts(input, len) },
-        unsafe { slice::from_raw_parts_mut(output, out_len) },
+        unsafe { slice::from_raw_parts_mut(output.cast::<MaybeUninit<u8>>(), out_len) },
         strength,
         bgra != 0,
     );
@@ -231,18 +237,40 @@ mod tests {
         }
         for n in [1, 7, 8, 9, 15, 16, 31, 32, 257] {
             let input = &source[1..1 + n * 4];
-            let mut expected = vec![0; input.len()];
-            let mut actual = vec![0; input.len() + 2];
+            let mut expected = vec![MaybeUninit::new(0u8); input.len()];
+            let mut actual = vec![MaybeUninit::new(0u8); input.len() + 2];
             assert_eq!(channel_sums(input), scalar_sums(input));
             for bgra in [false, true] {
                 for strength in 0..=100 {
                     scalar_gray(input, &mut expected, strength, bgra);
                     desaturate(input, &mut actual[1..1 + input.len()], strength, bgra);
-                    assert_eq!(&actual[1..1 + input.len()], &expected);
-                    assert_eq!(actual[0], 0);
-                    assert_eq!(actual[input.len() + 1], 0);
+                    for (a, b) in actual[1..1 + input.len()].iter().zip(&expected) {
+                        assert_eq!(unsafe { a.assume_init() }, unsafe { b.assume_init() });
+                    }
+                    assert_eq!(unsafe { actual[0].assume_init() }, 0);
+                    assert_eq!(unsafe { actual[input.len() + 1].assume_init() }, 0);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn ffi_initializes_uninitialized_destination() {
+        let src = [127u8; 36];
+        let mut dst = [MaybeUninit::<u8>::uninit(); 36];
+        unsafe {
+            assert_eq!(
+                starter_pixels_gray_v1(
+                    src.as_ptr(),
+                    src.len(),
+                    dst.as_mut_ptr().cast(),
+                    dst.len(),
+                    100,
+                    0
+                ),
+                1
+            );
+            assert!(dst.iter().all(|p| p.assume_init() == 127));
         }
     }
 

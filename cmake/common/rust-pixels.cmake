@@ -16,7 +16,7 @@ add_custom_command(OUTPUT "${_rust_archive}"
     --crate-type staticlib --target x86_64-unknown-linux-gnu
     -C opt-level=3 -C panic=abort -C target-cpu=x86-64 -C relocation-model=pic
     "${_rust_src}" -o "${_rust_archive}"
-  DEPENDS "${_rust_src}" "${CMAKE_CURRENT_SOURCE_DIR}/src/rust/pixels/Cargo.toml"
+  DEPENDS "${_rust_src}" "${CMAKE_CURRENT_SOURCE_DIR}/src/rust/pixels/src/preprocess.rs" "${CMAKE_CURRENT_SOURCE_DIR}/src/rust/pixels/Cargo.toml"
   VERBATIM COMMENT "Building portable Rust pixel kernels with runtime AVX2 dispatch")
 add_custom_target(starter-rust-pixels-build DEPENDS "${_rust_archive}")
 add_library(starter-rust-pixels STATIC IMPORTED GLOBAL)
@@ -38,7 +38,7 @@ function(starter_add_rust_pixel_tests)
     COMMAND "${STARTER_RUSTUP}" run 1.93.1 rustc --crate-name starter_pixels_tests --edition 2024 --test
       --target x86_64-unknown-linux-gnu -C opt-level=3 -C target-cpu=x86-64
       "${_rust_src}" -o "${_rust_test}"
-    DEPENDS "${_rust_src}" VERBATIM COMMENT "Building Rust pixel kernel regression tests")
+    DEPENDS "${_rust_src}" "${CMAKE_CURRENT_SOURCE_DIR}/src/rust/pixels/src/preprocess.rs" VERBATIM COMMENT "Building Rust pixel kernel regression tests")
   add_custom_target(starter-rust-pixels-test-build ALL DEPENDS "${_rust_test}")
   add_test(NAME rust-pixel-kernels COMMAND "${_rust_test}")
   set_tests_properties(rust-pixel-kernels PROPERTIES TIMEOUT 30)

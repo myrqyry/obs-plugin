@@ -201,6 +201,32 @@ qualification. Do not introduce a new toolchain requirement in an
 unselected plugin. Use the checked-in benchmark to measure kernel
 performance separately from GPU transfer, mailbox copies and rendering.
 
+#### Image conversion, resize and tensor preparation
+
+The shared pixel-preprocess.hpp interface provides bounded strided
+RGBA/BGRA -> canonical RGB24 and fused float32 CHW preprocessing.
+Keep the actual model contract explicit: half-pixel edge-clamped Q8
+bilinear weights, rounded RGB byte, then per-channel scale and bias.
+This is not an exact replacement for all training-framework transforms;
+check interpolation domain, antialiasing, padding/letterbox, alpha,
+RGB order, layout, normalization and expected shape. No YUV/HDR
+color management is implied. Reject invalid sizes, stride, span,
+overlap and coefficients before writing. Output may be uninitialized
+but padding is untouched; Rust represents writable output as
+MaybeUninit rather than assuming initialization. Only accessible
+initialized source spans are admitted. No allocation or retained
+pointer in processing; stack coordinate table is bounded.
+
+Both scalar C++ and Rust reference paths exist; Rust AVX2 handles
+complete eight-pixel groups with exact RGB stores and scalar tails,
+and writes the tensor directly into three planes. The test harness
+checks scalar/AVX2/C++ equivalence and actual staged OBS readback
+processed on a worker after unmap. It does not prove a deployed
+model is receiving the right tensor. Integrate at an actual consumer,
+not on the graphics lane or merely because a capture happens.
+Benchmark separate conversion/resize/normalization against the fused
+path at the intended model shape. Keep C++ fallback dependency-free.
+
 #### Rendered-video capture and CPU worker recipe
 
 The gpu-capture archetype is a side-channel native video filter,
