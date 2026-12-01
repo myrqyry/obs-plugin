@@ -39,6 +39,25 @@ mutation owner rather than assuming all OBS callbacks share a thread.
    finite/bypass/latency checks; for neural/media exercise the real selected
    model/codec/host callback, not a fixture masquerading as inference.
 
+## Image and other assets
+
+Use `src/runtime/asset-worker.hpp` for a small fixed set of latest-wins
+CPU decoding slots. Its single joined worker coalesces requests and retries
+failed decodes twice at monotonic 100/250 ms delays. Request, cancel, take,
+and GPU commit are serialized by the owner, not by a generation check alone.
+A successful candidate replaces the displayed resource only after GPU upload
+succeeds; explicit clear/type change retires the displayed resource.
+Never hold graphics or source locks while joining the worker. Decode payloads
+must own their input, have finite byte/dimension limits, and have CPU-only
+destructors. A fixed slot count bounds object count, not decoder memory.
+Use a content-keyed memory-budgeted cache for immutable reusable decoded
+pixels when measured reuse justifies it; animated decoder state is not shared.
+Limit upload admissions per frame, and distinguish admission from measured
+GPU-time guarantees. Qt QImage decoding and painting can run off the GUI
+lane; QPixmap and widget publication cannot. Test with real decoded pixels,
+failure retention, rapidly replaced settings, explicit clear, and active
+destruction.
+
 Completion: queue policy, real processing, and teardown are observed;
 latency/performance claims state device, sample rate or workload, backend
 and measured results. No blanket lock-free or cross-platform claim.

@@ -7,6 +7,9 @@
 #include "runtime/realtime-snapshot.hpp"
 #include "runtime/latest-mailbox.hpp"
 #include "runtime/worker-state.hpp"
+#include "runtime/asset-worker.hpp"
+#include <condition_variable>
+#include <mutex>
 
 #include <algorithm>
 #include <array>
@@ -556,13 +559,70 @@ static bool rust_pixels()
 }
 #endif
 
+static bool asset_worker()
+{
+    std::mutex gate;
+    std::condition_variable cv;
+    bool entered=false, release=false;
+    std::atomic<int> decoded{0}, failures{0};
+    AssetWorker<int,int,2> worker([&](const int &request)->std::optional<int>{
+        ++decoded;
+        if(request==1){
+            std::unique_lock<std::mutex> l(gate);
+            entered=true;cv.notify_all();
+            cv.wait(l,[&]{return release;});
+        }
+        if(request<0){++failures;return std::nullopt;}
+        return request*10;
+    });
+    worker.request(0,1);
+    {
+        std::unique_lock<std::mutex> l(gate);
+        if(!cv.wait_for(l,2s,[&]{return entered;})){
+            release=true;cv.notify_all();return false;
+        }
+    }
+    worker.request(0,2);
+    worker.request(0,3);
+    worker.request(1,4);
+    {std::lock_guard<std::mutex> l(gate);release=true;}
+    cv.notify_all();
+    auto await=[&](size_t slot,int expected){
+        const auto deadline=std::chrono::steady_clock::now()+3s;
+        while(std::chrono::steady_clock::now()<deadline){
+            if(auto result=worker.take(slot))return *result==expected;
+            std::this_thread::sleep_for(1ms);
+        }
+        return false;
+    };
+    CHECK(await(0,30));
+    CHECK(await(1,40));
+    CHECK(decoded==3);
+    worker.request(0,-1);
+    const auto deadline=std::chrono::steady_clock::now()+3s;
+    while(failures<3&&std::chrono::steady_clock::now()<deadline)
+        std::this_thread::sleep_for(1ms);
+    CHECK(failures==3);
+    CHECK(!worker.take(0));
+    worker.request(0,5);
+    CHECK(await(0,50));
+    worker.request(1,6);
+    worker.cancel(1);
+    CHECK(!worker.take(1));
+    worker.stop();
+    CHECK(!worker.request(0,7));
+    CHECK(!worker.take(0));
+    std::puts("Asset worker: PASS (latest wins, fair slots, bounded retries, cancellation, shutdown)");
+    return true;
+}
+
 int main()
 {
 #ifdef STARTER_RUST_PIXELS
 	if (!rust_pixels())
 		return 1;
 #endif
-	if (!ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() || !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing() || !rendered_frame_processor())
+	if (!asset_worker() || !ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() || !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing() || !rendered_frame_processor())
 		return 1;
 	std::puts("Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");
 	return 0;
