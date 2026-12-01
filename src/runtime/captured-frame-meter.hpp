@@ -23,13 +23,13 @@ struct CapturedFrameReading {
 
 // One graphics-context producer, one worker, independent diagnostic readers.
 // No graphics pointer escapes offer; no worker waits on the graphics lane.
-template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080>
-class CapturedFrameMeter {
+template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080> class CapturedFrameMeter {
 public:
 	using Clock = std::chrono::steady_clock;
 	using Reading = CapturedFrameReading;
 	static constexpr size_t capacity = size_t(MaxWidth) * MaxHeight * 4;
 	static constexpr auto freshness = std::chrono::milliseconds(1500);
+
 private:
 	struct Frame {
 		std::unique_ptr<uint8_t[]> bytes{new uint8_t[capacity]};
@@ -40,6 +40,7 @@ private:
 	GenerationToken epoch_;
 	uint64_t sequence_ = 0; // Producer owned
 	std::atomic<uint64_t> superseded_{0}, rejected_{0};
+
 public:
 	uint64_t generation() const noexcept { return epoch_.capture(); }
 	void invalidate() noexcept { epoch_.advance(); }
@@ -50,12 +51,12 @@ public:
 	uint64_t superseded() const noexcept { return superseded_.load(std::memory_order_relaxed); }
 	uint64_t rejected() const noexcept { return rejected_.load(std::memory_order_relaxed); }
 
-	bool offer(const uint8_t *bytes, size_t stride, uint32_t width, uint32_t height,
-		   uint64_t epoch, Clock::time_point captured) noexcept
+	bool offer(const uint8_t *bytes, size_t stride, uint32_t width, uint32_t height, uint64_t epoch,
+		   Clock::time_point captured) noexcept
 	{
 		const size_t row = size_t(width) * 4;
-		if (!bytes || !width || !height || width > MaxWidth || height > MaxHeight ||
-		    stride < row || !epoch_.is_current(epoch)) {
+		if (!bytes || !width || !height || width > MaxWidth || height > MaxHeight || stride < row ||
+		    !epoch_.is_current(epoch)) {
 			rejected_.fetch_add(1, std::memory_order_relaxed);
 			return false;
 		}

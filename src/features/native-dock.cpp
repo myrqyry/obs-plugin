@@ -64,8 +64,8 @@ extern "C" void starter_register_native_dock(void)
 		return;
 
 	auto *content = new StarterDockWidget(QString::fromUtf8(obs_module_text("NativeDock.CurrentScene")),
-					     QString::fromUtf8(obs_module_text("NativeDock.NoScene")),
-					     QString::fromUtf8(obs_module_text("NativeDock.Refresh")), current_scene);
+					      QString::fromUtf8(obs_module_text("NativeDock.NoScene")),
+					      QString::fromUtf8(obs_module_text("NativeDock.Refresh")), current_scene);
 	// Register during module load, before OBS restores its saved dock state.
 	// Do not call show(), setFloating(), or force a restored layout.
 	if (!obs_frontend_add_dock_by_id(dock_id, obs_module_text("NativeDock.Name"), content)) {

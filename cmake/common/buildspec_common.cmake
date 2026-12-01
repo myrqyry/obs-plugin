@@ -12,8 +12,7 @@ function(starter_verified_archive path url expected)
     string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef nonce)
     set(temp "${path}.download-${nonce}")
     message(STATUS "Downloading ${url}")
-    file(DOWNLOAD "${url}" "${temp}" STATUS download_status TLS_VERIFY ON
-      TIMEOUT 900 INACTIVITY_TIMEOUT 60)
+    file(DOWNLOAD "${url}" "${temp}" STATUS download_status TLS_VERIFY ON TIMEOUT 900 INACTIVITY_TIMEOUT 60)
     list(GET download_status 0 code)
     if(NOT code EQUAL 0)
       file(REMOVE "${temp}")
@@ -58,7 +57,15 @@ function(starter_check_dependency_tree owned dependency version)
   endif()
 endfunction()
 
-function(starter_extract_dependency archive destination marker expected dependency version)
+function(
+  starter_extract_dependency
+  archive
+  destination
+  marker
+  expected
+  dependency
+  version
+)
   if(IS_SYMLINK "${destination}" OR IS_SYMLINK "${marker}" OR IS_DIRECTORY "${marker}")
     message(FATAL_ERROR "Unexpected dependency destination or receipt link")
   endif()
@@ -68,7 +75,10 @@ function(starter_extract_dependency archive destination marker expected dependen
     endif()
     file(READ "${marker}" receipt)
     if(NOT receipt STREQUAL expected)
-      message(FATAL_ERROR "Dependency receipt differs from pin: ${destination}; preserve or move the old tree before retrying")
+      message(
+        FATAL_ERROR
+        "Dependency receipt differs from pin: ${destination}; preserve or move the old tree before retrying"
+      )
     endif()
     starter_check_dependency_tree("${destination}" "${dependency}" "${version}")
     return()

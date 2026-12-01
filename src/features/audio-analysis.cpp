@@ -85,10 +85,12 @@ void *create(obs_data_t *, obs_source_t *source)
 	try {
 		auto state = std::make_unique<AnalysisFilter>(source);
 		signal_handler_connect(obs_source_get_signal_handler(source), "enable", enabled_changed, state.get());
-		proc_handler_add(obs_source_get_proc_handler(source),
-				 "void starter_audio_analysis_v1(out bool available, out int sequence, out int frames, "
-				 "out int channels, out int age_ms, out int invalid_samples, out float rms, out float peak, "
-				 "out int superseded, out int rejected)", read_proc, state.get());
+		proc_handler_add(
+			obs_source_get_proc_handler(source),
+			"void starter_audio_analysis_v1(out bool available, out int sequence, out int frames, "
+			"out int channels, out int age_ms, out int invalid_samples, out float rms, out float peak, "
+			"out int superseded, out int rejected)",
+			read_proc, state.get());
 		return state.release();
 	} catch (...) {
 		blog(LOG_ERROR, "[%s] Could not allocate/start audio analysis worker", STARTER_MODULE_ID);
@@ -113,18 +115,18 @@ void summary(AnalysisFilter *state, char *out, size_t size)
 {
 	const auto reading = state ? state->meter.read(Meter::Clock::now()) : Meter::Reading{};
 	if (!reading.available) {
-		const char *message = state && !state->meter.enabled() ? "AudioAnalysis.Disabled"
+		const char *message = state && !state->meter.enabled()             ? "AudioAnalysis.Disabled"
 				      : reading.age_ms >= Meter::freshness.count() ? "AudioAnalysis.Stale"
-				      : reading.invalid_samples ? "AudioAnalysis.Invalid"
-							       : "AudioAnalysis.Waiting";
+				      : reading.invalid_samples                    ? "AudioAnalysis.Invalid"
+										   : "AudioAnalysis.Waiting";
 		std::snprintf(out, size, "%s", obs_module_text(message));
 		return;
 	}
 	std::snprintf(out, size, "%s: %.6f  |  %s: %.6f\n%s: %u  |  %s: %u  |  %s: %lld ms",
 		      obs_module_text("AudioAnalysis.RMS"), reading.rms, obs_module_text("AudioAnalysis.Peak"),
 		      reading.peak, obs_module_text("AudioAnalysis.Channels"), reading.channels,
-		      obs_module_text("AudioAnalysis.Frames"), reading.frames,
-		      obs_module_text("AudioAnalysis.Age"), static_cast<long long>(reading.age_ms));
+		      obs_module_text("AudioAnalysis.Frames"), reading.frames, obs_module_text("AudioAnalysis.Age"),
+		      static_cast<long long>(reading.age_ms));
 }
 bool refresh(obs_properties_t *props, obs_property_t *, void *opaque)
 {
@@ -140,7 +142,8 @@ obs_properties_t *properties(void *opaque)
 	summary(static_cast<AnalysisFilter *>(opaque), label, sizeof(label));
 	obs_properties_add_text(props, "analysis_summary", label, OBS_TEXT_INFO);
 	obs_properties_add_text(props, "analysis_info", obs_module_text("AudioAnalysis.Info"), OBS_TEXT_INFO);
-	obs_properties_add_button2(props, "analysis_refresh", obs_module_text("AudioAnalysis.Refresh"), refresh, nullptr);
+	obs_properties_add_button2(props, "analysis_refresh", obs_module_text("AudioAnalysis.Refresh"), refresh,
+				   nullptr);
 	return props;
 }
 

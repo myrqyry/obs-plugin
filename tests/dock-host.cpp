@@ -46,8 +46,11 @@ void check(QMainWindow *main)
 	auto *toggle = dock->toggleViewAction();
 	const bool expectedVisible = phase == "restore-open";
 	if (dock->isVisible() != expectedVisible || toggle->isChecked() != expectedVisible || !label || !refresh) {
-		finish(main, false, QString("initial visibility/content mismatch (%1 visible=%2 checked=%3)")
-				.arg(phase).arg(dock->isVisible()).arg(toggle->isChecked()));
+		finish(main, false,
+		       QString("initial visibility/content mismatch (%1 visible=%2 checked=%3)")
+			       .arg(phase)
+			       .arg(dock->isVisible())
+			       .arg(toggle->isChecked()));
 		return;
 	}
 	if (phase == "restore-closed") {
@@ -104,7 +107,8 @@ void check(QMainWindow *main)
 		}
 		dock->setFloating(false);
 		main->addDockWidget(Qt::RightDockWidgetArea, dock);
-		finish(main, dock->isVisible() && !dock->isFloating(), "fresh hidden dock, native toggle, real scene event, close/reopen; saving docked open layout");
+		finish(main, dock->isVisible() && !dock->isFloating(),
+		       "fresh hidden dock, native toggle, real scene event, close/reopen; saving docked open layout");
 	});
 }
 

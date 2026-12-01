@@ -23,9 +23,9 @@ public:
 
 class FramebufferSrgbScope {
 	const bool previous_;
+
 public:
-	explicit FramebufferSrgbScope(bool enabled) noexcept
-		: previous_(gs_framebuffer_srgb_enabled())
+	explicit FramebufferSrgbScope(bool enabled) noexcept : previous_(gs_framebuffer_srgb_enabled())
 	{
 		gs_enable_framebuffer_srgb(enabled);
 	}

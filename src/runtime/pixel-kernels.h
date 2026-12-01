@@ -18,8 +18,8 @@ extern "C" {
  */
 uint32_t starter_pixels_backend_v1(void); /* 1 = scalar, 2 = AVX2 */
 uint32_t starter_pixels_sums_v1(const uint8_t *input, size_t len, uint64_t *output);
-uint32_t starter_pixels_gray_v1(const uint8_t *input, size_t len, uint8_t *output,
-				size_t out_len, uint32_t strength, uint32_t bgra);
+uint32_t starter_pixels_gray_v1(const uint8_t *input, size_t len, uint8_t *output, size_t out_len, uint32_t strength,
+				uint32_t bgra);
 
 /* Strided SDR byte-domain preprocessing, not YUV/color-management.
  * Geometry: 1..1920 x 1..1080, stride <=16384; lengths cover through
@@ -37,12 +37,12 @@ typedef struct starter_pixel_norm_v1 {
 	float scale[3];
 	float bias[3];
 } starter_pixel_norm_v1;
-uint32_t starter_pixels_resize_rgb_v1(const uint8_t *input, size_t len,
-	uint32_t sw, uint32_t sh, size_t stride, uint8_t *output, size_t out_len,
-	uint32_t dw, uint32_t dh, size_t out_stride, uint32_t bgra);
-uint32_t starter_pixels_tensor_v1(const uint8_t *input, size_t len,
-	uint32_t sw, uint32_t sh, size_t stride, float *output, size_t output_elements,
-	uint32_t dw, uint32_t dh, uint32_t bgra, starter_pixel_norm_v1 norm);
+uint32_t starter_pixels_resize_rgb_v1(const uint8_t *input, size_t len, uint32_t sw, uint32_t sh, size_t stride,
+				      uint8_t *output, size_t out_len, uint32_t dw, uint32_t dh, size_t out_stride,
+				      uint32_t bgra);
+uint32_t starter_pixels_tensor_v1(const uint8_t *input, size_t len, uint32_t sw, uint32_t sh, size_t stride,
+				  float *output, size_t output_elements, uint32_t dw, uint32_t dh, uint32_t bgra,
+				  starter_pixel_norm_v1 norm);
 
 #ifdef __cplusplus
 }

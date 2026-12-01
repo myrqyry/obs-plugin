@@ -15,11 +15,32 @@ endif()
 string(JSON _starter_count LENGTH "${buildspec}" starter features)
 # The editor schema is the shared registry for generator and CMake.
 file(READ "${CMAKE_CURRENT_LIST_DIR}/../../buildspec.schema.json" _starter_schema)
-string(JSON _available LENGTH "${_starter_schema}" properties starter properties features items enum)
+string(
+  JSON
+  _available
+  LENGTH "${_starter_schema}"
+  properties
+  starter
+  properties
+  features
+  items
+  enum
+)
 math(EXPR _available_last "${_available} - 1")
 set(_known_features "")
 foreach(_index RANGE 0 ${_available_last})
-  string(JSON _known GET "${_starter_schema}" properties starter properties features items enum ${_index})
+  string(
+    JSON
+    _known
+    GET "${_starter_schema}"
+    properties
+    starter
+    properties
+    features
+    items
+    enum
+    ${_index}
+  )
   if(NOT _known MATCHES "^[a-z][a-z0-9-]*$")
     message(FATAL_ERROR "Unsafe feature identifier in schema")
   endif()

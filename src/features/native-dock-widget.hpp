@@ -12,9 +12,10 @@
 // OBS owns the outer dock, toggle action and layout persistence.
 class StarterDockWidget final : public QWidget {
 public:
-	explicit StarterDockWidget(const QString &heading, const QString &empty,
-				   const QString &refreshText, std::function<QString()> getScene)
-		: getScene_(std::move(getScene)), empty_(empty)
+	explicit StarterDockWidget(const QString &heading, const QString &empty, const QString &refreshText,
+				   std::function<QString()> getScene)
+		: getScene_(std::move(getScene)),
+		  empty_(empty)
 	{
 		setObjectName(QStringLiteral("starter-dock-content"));
 		auto *layout = new QVBoxLayout(this);
@@ -39,6 +40,7 @@ public:
 		const QString value = getScene_();
 		scene_->setText(value.isEmpty() ? empty_ : value);
 	}
+
 private:
 	std::function<QString()> getScene_;
 	QString empty_;

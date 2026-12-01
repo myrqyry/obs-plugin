@@ -49,7 +49,8 @@ static void capture(void *param, obs_source_t *source, const struct audio_data *
 			float expected = (c == 0 ? 0.125f : -0.25f) * result->expected;
 			if (!isfinite(samples[i]) || fabsf(samples[i] - expected) > 0.00001f) {
 				if (result->ok)
-					fprintf(stderr, "Channel %u sample %u: %.6f expected %.6f\n", c, i, samples[i], expected);
+					fprintf(stderr, "Channel %u sample %u: %.6f expected %.6f\n", c, i, samples[i],
+						expected);
 				result->ok = false;
 			}
 		}
@@ -65,15 +66,19 @@ static bool send_audio(obs_source_t *source, struct captured_audio *result, floa
 	}
 	struct obs_source_audio audio = {
 		.data = {(const uint8_t *)left, (const uint8_t *)right},
-		.frames = 8, .speakers = SPEAKERS_STEREO, .format = AUDIO_FORMAT_FLOAT_PLANAR,
-		.samples_per_sec = 48000, .timestamp = timestamp,
+		.frames = 8,
+		.speakers = SPEAKERS_STEREO,
+		.format = AUDIO_FORMAT_FLOAT_PLANAR,
+		.samples_per_sec = 48000,
+		.timestamp = timestamp,
 	};
 	result->ok = true;
 	result->calls = 0;
 	result->expected = gain;
 	obs_source_output_audio(source, &audio);
 	if (result->calls != 1 || !result->ok)
-		fprintf(stderr, "Audio gain %.6f: calls=%u values=%s\n", gain, result->calls, result->ok ? "ok" : "wrong");
+		fprintf(stderr, "Audio gain %.6f: calls=%u values=%s\n", gain, result->calls,
+			result->ok ? "ok" : "wrong");
 	return result->calls == 1 && result->ok;
 }
 
@@ -86,8 +91,11 @@ static bool test_audio_gain(void)
 		return false;
 	struct obs_source_info info = {
 		.id = "starter-test-audio-input",
-		.type = OBS_SOURCE_TYPE_INPUT, .output_flags = OBS_SOURCE_AUDIO,
-		.get_name = test_audio_name, .create = test_audio_create, .destroy = test_audio_destroy,
+		.type = OBS_SOURCE_TYPE_INPUT,
+		.output_flags = OBS_SOURCE_AUDIO,
+		.get_name = test_audio_name,
+		.create = test_audio_create,
+		.destroy = test_audio_destroy,
 	};
 	obs_register_source(&info);
 	obs_source_t *input = obs_source_create_private(info.id, "Test audio", NULL);
@@ -96,7 +104,9 @@ static bool test_audio_gain(void)
 	bool ok = input && filter && obs_source_get_type(filter) == OBS_SOURCE_TYPE_FILTER &&
 		  (obs_source_get_output_flags(filter) & OBS_SOURCE_AUDIO);
 	if (!ok)
-		fprintf(stderr, "Gain registration: input=%p filter=%p type=%d flags=%u\n", (void *)input, (void *)filter, filter ? (int)obs_source_get_type(filter) : -1, filter ? obs_source_get_output_flags(filter) : 0);
+		fprintf(stderr, "Gain registration: input=%p filter=%p type=%d flags=%u\n", (void *)input,
+			(void *)filter, filter ? (int)obs_source_get_type(filter) : -1,
+			filter ? obs_source_get_output_flags(filter) : 0);
 	if (ok) {
 		struct captured_audio result = {0};
 		uint64_t ts = os_gettime_ns();
@@ -146,8 +156,7 @@ static bool read_analysis(obs_source_t *filter, struct analysis_reading *result)
 		  calldata_get_int(&args, "invalid_samples", &result->invalid_samples) &&
 		  calldata_get_int(&args, "superseded", &result->superseded) &&
 		  calldata_get_int(&args, "rejected", &result->rejected) &&
-		  calldata_get_float(&args, "rms", &result->rms) &&
-		  calldata_get_float(&args, "peak", &result->peak);
+		  calldata_get_float(&args, "rms", &result->rms) && calldata_get_float(&args, "peak", &result->peak);
 	calldata_free(&args);
 	return ok;
 }
@@ -167,9 +176,12 @@ static bool test_audio_analysis(void)
 	if (!obs_get_audio_info(&existing) && !obs_reset_audio(&audio))
 		return false;
 	struct obs_source_info info = {
-		.id = "starter-test-analysis-input", .type = OBS_SOURCE_TYPE_INPUT,
-		.output_flags = OBS_SOURCE_AUDIO, .get_name = test_audio_name,
-		.create = test_audio_create, .destroy = test_audio_destroy,
+		.id = "starter-test-analysis-input",
+		.type = OBS_SOURCE_TYPE_INPUT,
+		.output_flags = OBS_SOURCE_AUDIO,
+		.get_name = test_audio_name,
+		.create = test_audio_create,
+		.destroy = test_audio_destroy,
 	};
 	obs_register_source(&info);
 	obs_source_t *input = obs_source_create_private(info.id, "Test analysis input", NULL);
@@ -225,7 +237,9 @@ static bool test_audio_analysis(void)
 	}
 	obs_source_release(filter);
 	obs_source_release(input);
-	fprintf(stderr, "Starter audio analysis: %s (real filter, unchanged stereo, RMS/peak, enable, detach, freshness)\n", ok ? "PASS" : "FAIL");
+	fprintf(stderr,
+		"Starter audio analysis: %s (real filter, unchanged stereo, RMS/peak, enable, detach, freshness)\n",
+		ok ? "PASS" : "FAIL");
 	return ok;
 }
 #endif
@@ -241,7 +255,10 @@ static void *filter_input_create(obs_data_t *settings, obs_source_t *source)
 	(void)settings;
 	return source;
 }
-static void filter_input_destroy(void *unused) { (void)unused; }
+static void filter_input_destroy(void *unused)
+{
+	(void)unused;
+}
 static void output_filter_frame_format(obs_source_t *source, uint64_t timestamp, uint8_t red, uint8_t green,
 				       uint8_t blue, uint8_t alpha, enum video_format format)
 {
@@ -262,8 +279,8 @@ static void output_filter_frame_format(obs_source_t *source, uint64_t timestamp,
 	frame.full_range = true;
 	obs_source_output_video(source, &frame);
 }
-static void output_filter_frame(obs_source_t *source, uint64_t timestamp, uint8_t red, uint8_t green,
-				uint8_t blue, uint8_t alpha, bool bgra)
+static void output_filter_frame(obs_source_t *source, uint64_t timestamp, uint8_t red, uint8_t green, uint8_t blue,
+				uint8_t alpha, bool bgra)
 {
 	output_filter_frame_format(source, timestamp, red, green, blue, alpha,
 				   bgra ? VIDEO_FORMAT_BGRA : VIDEO_FORMAT_RGBA);
@@ -273,7 +290,8 @@ static bool wait_filter_strength(obs_source_t *filter, long long target)
 	for (unsigned i = 0; i < 200; ++i) {
 		calldata_t args = {0};
 		long long value = -1;
-		bool ok = proc_handler_call(obs_source_get_proc_handler(filter), "starter_async_video_filter_v1", &args) &&
+		bool ok = proc_handler_call(obs_source_get_proc_handler(filter), "starter_async_video_filter_v1",
+					    &args) &&
 			  calldata_get_int(&args, "strength", &value) && value == target;
 		calldata_free(&args);
 		if (ok)
@@ -286,8 +304,8 @@ static bool filter_counters(obs_source_t *filter, long long *queued, long long *
 {
 	calldata_t args = {0};
 	bool ok = proc_handler_call(obs_source_get_proc_handler(filter), "starter_async_video_filter_v1", &args) &&
-		calldata_get_int(&args, "queued", queued) && calldata_get_int(&args, "processed", processed) &&
-		calldata_get_int(&args, "fallback", fallback);
+		  calldata_get_int(&args, "queued", queued) && calldata_get_int(&args, "processed", processed) &&
+		  calldata_get_int(&args, "fallback", fallback);
 	calldata_free(&args);
 	return ok;
 }
@@ -301,23 +319,25 @@ static bool wait_filter_queue(obs_source_t *filter, long long target)
 	}
 	return false;
 }
-static bool receive_filter_frame(obs_source_t *source, uint64_t timestamp, enum video_format format,
-				 uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+static bool receive_filter_frame(obs_source_t *source, uint64_t timestamp, enum video_format format, uint8_t r,
+				 uint8_t g, uint8_t b, uint8_t a)
 {
 	for (unsigned i = 0; i < 200; ++i) {
 		struct obs_source_frame *frame = obs_source_get_frame(source);
 		if (frame) {
-			bool ok = frame->timestamp == timestamp && frame->format == format &&
-				  frame->width == 16 && frame->height == 16 && frame->linesize[0] >= 64;
+			bool ok = frame->timestamp == timestamp && frame->format == format && frame->width == 16 &&
+				  frame->height == 16 && frame->linesize[0] >= 64;
 			const uint8_t expected[4] = {format != VIDEO_FORMAT_RGBA ? b : r, g,
 						     format != VIDEO_FORMAT_RGBA ? r : b, a};
 			for (unsigned y = 0; ok && y < 16; ++y)
 				for (unsigned x = 0; ok && x < 16; ++x)
 					ok = memcmp(frame->data[0] + y * frame->linesize[0] + x * 4, expected, 4) == 0;
 			if (!ok)
-				fprintf(stderr, "Filter output mismatch: timestamp %llu expected %llu format %d pixel %u %u %u %u\n",
-					(unsigned long long)frame->timestamp, (unsigned long long)timestamp, frame->format,
-					frame->data[0][0], frame->data[0][1], frame->data[0][2], frame->data[0][3]);
+				fprintf(stderr,
+					"Filter output mismatch: timestamp %llu expected %llu format %d pixel %u %u %u %u\n",
+					(unsigned long long)frame->timestamp, (unsigned long long)timestamp,
+					frame->format, frame->data[0][0], frame->data[0][1], frame->data[0][2],
+					frame->data[0][3]);
 			obs_source_release_frame(source, frame);
 			return ok;
 		}
@@ -329,15 +349,19 @@ static bool receive_filter_frame(obs_source_t *source, uint64_t timestamp, enum 
 static bool test_async_video_filter(void)
 {
 	struct obs_source_info info = {
-		.id = "starter-test-async-filter-input", .type = OBS_SOURCE_TYPE_INPUT,
-		.output_flags = OBS_SOURCE_ASYNC_VIDEO, .get_name = filter_input_name,
-		.create = filter_input_create, .destroy = filter_input_destroy,
+		.id = "starter-test-async-filter-input",
+		.type = OBS_SOURCE_TYPE_INPUT,
+		.output_flags = OBS_SOURCE_ASYNC_VIDEO,
+		.get_name = filter_input_name,
+		.create = filter_input_create,
+		.destroy = filter_input_destroy,
 	};
 	obs_register_source(&info);
 	obs_source_t *input = obs_source_create_private(info.id, "Async filter input", NULL);
 	obs_data_t *settings = obs_data_create();
 	obs_data_set_int(settings, "strength", 100);
-	obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".async-video-filter", "Async filter", settings);
+	obs_source_t *filter =
+		obs_source_create_private(STARTER_MODULE_ID ".async-video-filter", "Async filter", settings);
 	bool ok = input && filter && obs_source_get_type(filter) == OBS_SOURCE_TYPE_FILTER;
 	if (ok) {
 		obs_source_set_async_unbuffered(input, true);
@@ -400,14 +424,16 @@ static bool test_async_video_filter(void)
 	obs_source_release(filter);
 	obs_source_release(input);
 	obs_data_release(settings);
-	fprintf(stderr, "Starter async video filter: %s (real OBS frames, exact timestamp, alpha, enable, detach, shutdown)\n", ok ? "PASS" : "FAIL");
+	fprintf(stderr,
+		"Starter async video filter: %s (real OBS frames, exact timestamp, alpha, enable, detach, shutdown)\n",
+		ok ? "PASS" : "FAIL");
 	return ok;
 }
 #endif
 
 #ifdef STARTER_ASYNC_VIDEO
-static bool async_frame(obs_source_t *source, uint32_t width, uint32_t height, uint32_t rgb,
-			uint64_t *timestamp, uint32_t *stripe, struct obs_source_frame **lease)
+static bool async_frame(obs_source_t *source, uint32_t width, uint32_t height, uint32_t rgb, uint64_t *timestamp,
+			uint32_t *stripe, struct obs_source_frame **lease)
 {
 	for (unsigned i = 0; i < 150; ++i) {
 		struct obs_source_frame *frame = obs_source_get_frame(source);
@@ -420,7 +446,8 @@ static bool async_frame(obs_source_t *source, uint32_t width, uint32_t height, u
 				const uint8_t *last = first + (height - 1) * frame->linesize[0];
 				for (unsigned c = 0; c < 3; ++c) {
 					uint8_t expected = (uint8_t)(rgb >> (8 * c));
-					matched = matched && first[c] == expected && last[c] == (uint8_t)(255 - expected);
+					matched = matched && first[c] == expected &&
+						  last[c] == (uint8_t)(255 - expected);
 				}
 				matched = matched && first[3] == 255 && last[3] == 255;
 				const uint8_t *middle = first + (height / 2) * frame->linesize[0];
@@ -459,10 +486,11 @@ static bool async_status(obs_source_t *source, bool expected_running)
 	for (unsigned i = 0; i < 100; ++i) {
 		calldata_t args = {0};
 		bool running = !expected_running, idle = false;
-		bool called = proc_handler_call(obs_source_get_proc_handler(source), "starter_async_video_status_v1", &args);
+		bool called =
+			proc_handler_call(obs_source_get_proc_handler(source), "starter_async_video_status_v1", &args);
 		bool ok = called && calldata_get_bool(&args, "running", &running) &&
-			  calldata_get_bool(&args, "idle", &idle) &&
-			  running == expected_running && (expected_running || idle);
+			  calldata_get_bool(&args, "idle", &idle) && running == expected_running &&
+			  (expected_running || idle);
 		calldata_free(&args);
 		if (ok)
 			return true;
@@ -495,8 +523,8 @@ static bool test_async_video(void)
 		obs_source_update(source, settings);
 		ok = async_frame(source, 80, 48, 0x00ff00, &timestamp, NULL, NULL) && ok;
 		const uint8_t old_pixel[4] = {0x80, 0x40, 0x20, 255};
-		ok = held && held->width == 64 && held->height == 32 &&
-		     held->timestamp == held_timestamp && memcmp(held->data[0], old_pixel, 4) == 0 && ok;
+		ok = held && held->width == 64 && held->height == 32 && held->timestamp == held_timestamp &&
+		     memcmp(held->data[0], old_pixel, 4) == 0 && ok;
 		obs_source_release_frame(source, held);
 		obs_source_dec_showing(source);
 		ok = async_status(source, false) && ok;
@@ -520,7 +548,8 @@ static bool test_async_video(void)
 	}
 	obs_source_release(source);
 	obs_data_release(settings);
-	fprintf(stderr, "Starter async video: %s (real OBS frames, pixels, timestamps, retained frame through resize, visibility, enable, shutdown)\n",
+	fprintf(stderr,
+		"Starter async video: %s (real OBS frames, pixels, timestamps, retained frame through resize, visibility, enable, shutdown)\n",
 		ok ? "PASS" : "FAIL");
 	return ok;
 }
@@ -535,7 +564,8 @@ static bool test_async_pipeline(void)
 	obs_data_set_int(settings, "fps", 30);
 	obs_data_set_int(settings, "color", 0x204080);
 	obs_source_t *source = obs_source_create_private(STARTER_MODULE_ID ".async-video", "Pipeline source", settings);
-	obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".async-video-filter", "Pipeline filter", NULL);
+	obs_source_t *filter =
+		obs_source_create_private(STARTER_MODULE_ID ".async-video-filter", "Pipeline filter", NULL);
 	bool ok = source && filter;
 	if (ok) {
 		uint64_t ts = 0;
@@ -555,12 +585,13 @@ static bool test_async_pipeline(void)
 }
 #endif
 
-#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_GPU_CAPTURE) || defined(STARTER_GPU_WORKER_FILTER)
+#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_GPU_CAPTURE) || \
+	defined(STARTER_GPU_WORKER_FILTER)
 #ifdef STARTER_GPU_CAPTURE
 extern bool starter_test_readback_tensor(const uint8_t *, size_t, uint32_t, uint32_t, size_t, const uint8_t *);
 #endif
-static bool check_pixels_impl(obs_source_t *source, uint32_t width, uint32_t height,
-					const uint8_t expected[4], int tolerance, bool preprocess)
+static bool check_pixels_impl(obs_source_t *source, uint32_t width, uint32_t height, const uint8_t expected[4],
+			      int tolerance, bool preprocess)
 {
 	bool ok = false;
 #ifdef STARTER_GPU_CAPTURE
@@ -600,7 +631,8 @@ static bool check_pixels_impl(obs_source_t *source, uint32_t width, uint32_t hei
 						ok = diff >= -tolerance && diff <= tolerance;
 					}
 			if (!ok)
-				fprintf(stderr, "Unexpected pixel RGBA %u %u %u %u\n", bytes[0], bytes[1], bytes[2], bytes[3]);
+				fprintf(stderr, "Unexpected pixel RGBA %u %u %u %u\n", bytes[0], bytes[1], bytes[2],
+					bytes[3]);
 #ifdef STARTER_GPU_CAPTURE
 			if (ok && preprocess) {
 				owned = malloc(owned_size);
@@ -623,7 +655,8 @@ static bool check_pixels_impl(obs_source_t *source, uint32_t width, uint32_t hei
 #ifdef STARTER_GPU_CAPTURE
 	// The test worker sees only an owned copy, after unmap and graphics release.
 	if (preprocess)
-		ok = ok && owned && starter_test_readback_tensor(owned, owned_size, width, height, owned_stride, expected);
+		ok = ok && owned &&
+		     starter_test_readback_tensor(owned, owned_size, width, height, owned_stride, expected);
 	free(owned);
 #endif
 	return ok;
@@ -662,15 +695,24 @@ static void *capture_fixture_create(obs_data_t *settings, obs_source_t *source)
 	atomic_init(&f->state, capture_pack(16, 16, 0xff143264));
 	return f;
 }
-static void capture_fixture_destroy(void *data) { bfree(data); }
-static uint32_t capture_width(void *data) { return (atomic_load(&((struct capture_fixture *)data)->state) >> 32) & 65535; }
-static uint32_t capture_height(void *data) { return atomic_load(&((struct capture_fixture *)data)->state) >> 48; }
+static void capture_fixture_destroy(void *data)
+{
+	bfree(data);
+}
+static uint32_t capture_width(void *data)
+{
+	return (atomic_load(&((struct capture_fixture *)data)->state) >> 32) & 65535;
+}
+static uint32_t capture_height(void *data)
+{
+	return atomic_load(&((struct capture_fixture *)data)->state) >> 48;
+}
 static void capture_fixture_update(void *data, obs_data_t *settings)
 {
 	struct capture_fixture *f = data;
 	atomic_store(&f->state, capture_pack((uint32_t)obs_data_get_int(settings, "width"),
-					    (uint32_t)obs_data_get_int(settings, "height"),
-					    (uint32_t)obs_data_get_int(settings, "color")));
+					     (uint32_t)obs_data_get_int(settings, "height"),
+					     (uint32_t)obs_data_get_int(settings, "color")));
 }
 static void capture_fixture_render(void *data, gs_effect_t *unused)
 {
@@ -711,10 +753,15 @@ static void gpu_update_on_video_lane(obs_source_t *source, obs_data_t *settings)
 static void register_capture_fixture(void)
 {
 	const struct obs_source_info info = {
-		.id = "starter-test-gpu-input", .type = OBS_SOURCE_TYPE_INPUT,
+		.id = "starter-test-gpu-input",
+		.type = OBS_SOURCE_TYPE_INPUT,
 		.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW | OBS_SOURCE_SRGB,
-		.get_name = capture_fixture_name, .create = capture_fixture_create, .destroy = capture_fixture_destroy,
-		.get_width = capture_width, .get_height = capture_height, .update = capture_fixture_update,
+		.get_name = capture_fixture_name,
+		.create = capture_fixture_create,
+		.destroy = capture_fixture_destroy,
+		.get_width = capture_width,
+		.get_height = capture_height,
+		.update = capture_fixture_update,
 		.video_render = capture_fixture_render,
 	};
 	obs_register_source(&info);
@@ -730,18 +777,18 @@ static bool gpu_read(obs_source_t *filter, struct gpu_reading *r)
 {
 	calldata_t args = {0};
 	bool ok = proc_handler_call(obs_source_get_proc_handler(filter), "starter_gpu_capture_v1", &args) &&
-		calldata_get_bool(&args, "available", &r->available) &&
-		calldata_get_int(&args, "sequence", &r->sequence) &&
-		calldata_get_int(&args, "width", &r->width) && calldata_get_int(&args, "height", &r->height) &&
-		calldata_get_int(&args, "staged", &r->staged) && calldata_get_int(&args, "mapped", &r->mapped) &&
-		calldata_get_int(&args, "failures", &r->failures) && calldata_get_int(&args, "rate", &r->rate) &&
-		calldata_get_float(&args, "red", &r->red) && calldata_get_float(&args, "green", &r->green) &&
-		calldata_get_float(&args, "blue", &r->blue) && calldata_get_float(&args, "alpha", &r->alpha);
+		  calldata_get_bool(&args, "available", &r->available) &&
+		  calldata_get_int(&args, "sequence", &r->sequence) && calldata_get_int(&args, "width", &r->width) &&
+		  calldata_get_int(&args, "height", &r->height) && calldata_get_int(&args, "staged", &r->staged) &&
+		  calldata_get_int(&args, "mapped", &r->mapped) && calldata_get_int(&args, "failures", &r->failures) &&
+		  calldata_get_int(&args, "rate", &r->rate) && calldata_get_float(&args, "red", &r->red) &&
+		  calldata_get_float(&args, "green", &r->green) && calldata_get_float(&args, "blue", &r->blue) &&
+		  calldata_get_float(&args, "alpha", &r->alpha);
 	calldata_free(&args);
 	return ok;
 }
-static bool gpu_sample(obs_source_t *input, obs_source_t *filter, uint32_t w, uint32_t h,
-		       const uint8_t color[4], long long after, struct gpu_reading *r)
+static bool gpu_sample(obs_source_t *input, obs_source_t *filter, uint32_t w, uint32_t h, const uint8_t color[4],
+		       long long after, struct gpu_reading *r)
 {
 	for (unsigned i = 0; i < 100; ++i) {
 		if (!check_pixels_with_tolerance(input, w, h, color, 1))
@@ -751,7 +798,8 @@ static bool gpu_sample(obs_source_t *input, obs_source_t *filter, uint32_t w, ui
 				  fabs(r->blue - color[2]) <= 1 && fabs(r->alpha - color[3]) <= 1 &&
 				  r->staged >= r->mapped && r->failures == 0;
 			if (!ok)
-				fprintf(stderr, "GPU meter wrong channels: %.2f %.2f %.2f %.2f\n", r->red, r->green, r->blue, r->alpha);
+				fprintf(stderr, "GPU meter wrong channels: %.2f %.2f %.2f %.2f\n", r->red, r->green,
+					r->blue, r->alpha);
 			return ok;
 		}
 		os_sleep_ms(20);
@@ -831,7 +879,8 @@ static bool test_gpu_capture(void)
 	}
 	obs_source_release(filter);
 	obs_source_release(input);
-	fprintf(stderr, "Starter GPU capture: %s (real staged readback, unchanged rendered pixels, resize, disable, detach)\n",
+	fprintf(stderr,
+		"Starter GPU capture: %s (real staged readback, unchanged rendered pixels, resize, disable, detach)\n",
 		ok ? "PASS" : "FAIL");
 	return ok;
 }
@@ -857,8 +906,11 @@ static bool gpu_output_sample(obs_source_t *input, obs_source_t *filter, uint32_
 	atomic_init(&probe.matched, false);
 	memcpy(probe.expected, first_pixel, 3);
 	const struct video_scale_info conversion = {
-		.format = VIDEO_FORMAT_BGRA, .width = 64, .height = 64,
-		.range = VIDEO_RANGE_FULL, .colorspace = VIDEO_CS_709,
+		.format = VIDEO_FORMAT_BGRA,
+		.width = 64,
+		.height = 64,
+		.range = VIDEO_RANGE_FULL,
+		.colorspace = VIDEO_CS_709,
 	};
 	obs_set_output_source(0, input);
 	obs_add_raw_video_callback(&conversion, capture_gpu_output, &probe);
@@ -985,154 +1037,161 @@ struct worker_reading {
 };
 static bool worker_read(obs_source_t *filter, struct worker_reading *r)
 {
-	calldata_t args={0};
-	bool ok=proc_handler_call(obs_source_get_proc_handler(filter),"starter_gpu_worker_v1",&args) &&
-		calldata_get_bool(&args,"available",&r->available) &&
-		calldata_get_int(&args,"sequence",&r->sequence) &&
-		calldata_get_int(&args,"uploads",&r->uploads) &&
-		calldata_get_int(&args,"allocations",&r->allocations) &&
-		calldata_get_int(&args,"draws",&r->draws) &&
-		calldata_get_int(&args,"failures",&r->failures) &&
-		calldata_get_int(&args,"staged",&r->staged) &&
-		calldata_get_int(&args,"mapped",&r->mapped) &&
-		calldata_get_int(&args,"rate",&r->rate) &&
-		calldata_get_int(&args,"model_state",&r->model_state) &&
-		calldata_get_int(&args,"model_runs",&r->model_runs) &&
-		calldata_get_int(&args,"model_errors",&r->model_errors) &&
-		calldata_get_bool(&args,"model_bound",&r->model_bound);
+	calldata_t args = {0};
+	bool ok =
+		proc_handler_call(obs_source_get_proc_handler(filter), "starter_gpu_worker_v1", &args) &&
+		calldata_get_bool(&args, "available", &r->available) &&
+		calldata_get_int(&args, "sequence", &r->sequence) && calldata_get_int(&args, "uploads", &r->uploads) &&
+		calldata_get_int(&args, "allocations", &r->allocations) &&
+		calldata_get_int(&args, "draws", &r->draws) && calldata_get_int(&args, "failures", &r->failures) &&
+		calldata_get_int(&args, "staged", &r->staged) && calldata_get_int(&args, "mapped", &r->mapped) &&
+		calldata_get_int(&args, "rate", &r->rate) && calldata_get_int(&args, "model_state", &r->model_state) &&
+		calldata_get_int(&args, "model_runs", &r->model_runs) &&
+		calldata_get_int(&args, "model_errors", &r->model_errors) &&
+		calldata_get_bool(&args, "model_bound", &r->model_bound);
 	calldata_free(&args);
 	return ok;
 }
-static bool wait_worker_pixels(obs_source_t *input,obs_source_t *filter,uint32_t w,uint32_t h,
-			       const uint8_t expected[4],long long after,struct worker_reading *r)
+static bool wait_worker_pixels(obs_source_t *input, obs_source_t *filter, uint32_t w, uint32_t h,
+			       const uint8_t expected[4], long long after, struct worker_reading *r)
 {
-	for (unsigned i=0;i<100;++i) {
-		bool pixel=check_pixels_with_tolerance(input,w,h,expected,1);
-		if (worker_read(filter,r) && r->available && r->sequence>after && pixel)
-			return r->failures==0 && r->uploads>0 && r->draws>0;
+	for (unsigned i = 0; i < 100; ++i) {
+		bool pixel = check_pixels_with_tolerance(input, w, h, expected, 1);
+		if (worker_read(filter, r) && r->available && r->sequence > after && pixel)
+			return r->failures == 0 && r->uploads > 0 && r->draws > 0;
 		os_sleep_ms(20);
 	}
-	fprintf(stderr,"GPU worker never presented expected result\n");
+	fprintf(stderr, "GPU worker never presented expected result\n");
 	return false;
 }
 static bool test_gpu_worker_filter(void)
 {
-	obs_source_t *input=obs_source_create_private("starter-test-gpu-input","Worker input",NULL);
-	obs_source_t *filter=obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter","Worker filter",NULL);
-	obs_data_t *settings=obs_data_create(), *control=obs_data_create();
-	struct worker_reading r={0};
-	const uint8_t raw[4]={100,50,20,255}, gray[4]={62,62,62,255};
-	const uint8_t transparent[4]={128,0,0,128}, gray_alpha[4]={39,39,39,128};
-	bool ok=input && filter;
+	obs_source_t *input = obs_source_create_private("starter-test-gpu-input", "Worker input", NULL);
+	obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter", "Worker filter", NULL);
+	obs_data_t *settings = obs_data_create(), *control = obs_data_create();
+	struct worker_reading r = {0};
+	const uint8_t raw[4] = {100, 50, 20, 255}, gray[4] = {62, 62, 62, 255};
+	const uint8_t transparent[4] = {128, 0, 0, 128}, gray_alpha[4] = {39, 39, 39, 128};
+	bool ok = input && filter;
 	if (ok) {
-		obs_source_filter_add(input,filter);
-		ok=worker_read(filter,&r) && !r.available && ok;
-		ok=check_pixels_with_tolerance(input,16,16,raw,1) && ok;
-		ok=worker_read(filter,&r) && !r.available && r.staged==1 && r.uploads==0 && ok;
-		ok=wait_worker_pixels(input,filter,16,16,gray,0,&r) && ok;
-		const long long first=r.sequence, allocations=r.allocations;
-		ok=wait_worker_pixels(input,filter,16,16,gray,first,&r) && ok;
-		ok=r.uploads>=2 && r.allocations==allocations && allocations==1 && ok;
+		obs_source_filter_add(input, filter);
+		ok = worker_read(filter, &r) && !r.available && ok;
+		ok = check_pixels_with_tolerance(input, 16, 16, raw, 1) && ok;
+		ok = worker_read(filter, &r) && !r.available && r.staged == 1 && r.uploads == 0 && ok;
+		ok = wait_worker_pixels(input, filter, 16, 16, gray, 0, &r) && ok;
+		const long long first = r.sequence, allocations = r.allocations;
+		ok = wait_worker_pixels(input, filter, 16, 16, gray, first, &r) && ok;
+		ok = r.uploads >= 2 && r.allocations == allocations && allocations == 1 && ok;
 		// With no render calls, the uploaded result expires. Next draw is live.
 		os_sleep_ms(400);
-		ok=worker_read(filter,&r) && !r.available && ok;
-		ok=check_pixels_with_tolerance(input,16,16,raw,1) && ok;
-		ok=wait_worker_pixels(input,filter,16,16,gray,first,&r) && ok;
-		obs_source_set_enabled(filter,false);
-		ok=worker_read(filter,&r) && !r.available && ok;
-		ok=check_pixels_with_tolerance(input,16,16,raw,1) && ok;
-		obs_source_set_enabled(filter,true);
-		ok=check_pixels_with_tolerance(input,16,16,raw,1) && ok;
-		ok=wait_worker_pixels(input,filter,16,16,gray,first,&r) && ok;
+		ok = worker_read(filter, &r) && !r.available && ok;
+		ok = check_pixels_with_tolerance(input, 16, 16, raw, 1) && ok;
+		ok = wait_worker_pixels(input, filter, 16, 16, gray, first, &r) && ok;
+		obs_source_set_enabled(filter, false);
+		ok = worker_read(filter, &r) && !r.available && ok;
+		ok = check_pixels_with_tolerance(input, 16, 16, raw, 1) && ok;
+		obs_source_set_enabled(filter, true);
+		ok = check_pixels_with_tolerance(input, 16, 16, raw, 1) && ok;
+		ok = wait_worker_pixels(input, filter, 16, 16, gray, first, &r) && ok;
 		// Resize while the old texture is still fresh and attached.
-		obs_data_set_int(settings,"width",24);
-		obs_data_set_int(settings,"height",12);
-		obs_data_set_int(settings,"color",0x800000ff);
-		gpu_update_on_video_lane(input,settings);
-		for (unsigned i=0;i<100 && obs_source_get_width(input)!=24;++i)
+		obs_data_set_int(settings, "width", 24);
+		obs_data_set_int(settings, "height", 12);
+		obs_data_set_int(settings, "color", 0x800000ff);
+		gpu_update_on_video_lane(input, settings);
+		for (unsigned i = 0; i < 100 && obs_source_get_width(input) != 24; ++i)
 			os_sleep_ms(10);
-		ok=check_pixels_with_tolerance(input,24,12,transparent,1) && ok;
-		ok=wait_worker_pixels(input,filter,24,12,gray_alpha,first,&r) && ok;
-		const long long resized_seq=r.sequence;
-		obs_source_filter_remove(input,filter);
-		ok=worker_read(filter,&r) && !r.available && ok;
-		obs_source_filter_add(input,filter);
-		ok=check_pixels_with_tolerance(input,24,12,transparent,1) && ok;
-		ok=wait_worker_pixels(input,filter,24,12,gray_alpha,resized_seq,&r) && ok;
-		obs_data_set_int(control,"rate",0);
-		gpu_update_on_video_lane(filter,control);
-		for (unsigned i=0;i<100;++i) {
-			if (worker_read(filter,&r) && r.rate==0) break;
-			os_sleep_ms(10);
-		}
-		ok=r.rate==0 && !r.available && check_pixels_with_tolerance(input,24,12,transparent,1) && ok;
-		obs_data_set_int(control,"rate",10);
-		gpu_update_on_video_lane(filter,control);
-		for (unsigned i=0;i<100;++i) {
-			if (worker_read(filter,&r) && r.rate==10) break;
+		ok = check_pixels_with_tolerance(input, 24, 12, transparent, 1) && ok;
+		ok = wait_worker_pixels(input, filter, 24, 12, gray_alpha, first, &r) && ok;
+		const long long resized_seq = r.sequence;
+		obs_source_filter_remove(input, filter);
+		ok = worker_read(filter, &r) && !r.available && ok;
+		obs_source_filter_add(input, filter);
+		ok = check_pixels_with_tolerance(input, 24, 12, transparent, 1) && ok;
+		ok = wait_worker_pixels(input, filter, 24, 12, gray_alpha, resized_seq, &r) && ok;
+		obs_data_set_int(control, "rate", 0);
+		gpu_update_on_video_lane(filter, control);
+		for (unsigned i = 0; i < 100; ++i) {
+			if (worker_read(filter, &r) && r.rate == 0)
+				break;
 			os_sleep_ms(10);
 		}
-		ok=wait_worker_pixels(input,filter,24,12,gray_alpha,resized_seq,&r) && ok;
-		const long long staged=r.staged;
-		obs_data_set_int(settings,"width",1921);
-		obs_data_set_int(settings,"height",1);
-		obs_data_set_int(settings,"color",0xff143264);
-		gpu_update_on_video_lane(input,settings);
-		for (unsigned i=0;i<100 && obs_source_get_width(input)!=1921;++i)
+		ok = r.rate == 0 && !r.available && check_pixels_with_tolerance(input, 24, 12, transparent, 1) && ok;
+		obs_data_set_int(control, "rate", 10);
+		gpu_update_on_video_lane(filter, control);
+		for (unsigned i = 0; i < 100; ++i) {
+			if (worker_read(filter, &r) && r.rate == 10)
+				break;
 			os_sleep_ms(10);
-		ok=check_pixels_with_tolerance(input,1921,1,raw,1) && ok;
-		ok=worker_read(filter,&r) && !r.available && r.staged==staged && ok;
-		obs_source_filter_remove(input,filter);
+		}
+		ok = wait_worker_pixels(input, filter, 24, 12, gray_alpha, resized_seq, &r) && ok;
+		const long long staged = r.staged;
+		obs_data_set_int(settings, "width", 1921);
+		obs_data_set_int(settings, "height", 1);
+		obs_data_set_int(settings, "color", 0xff143264);
+		gpu_update_on_video_lane(input, settings);
+		for (unsigned i = 0; i < 100 && obs_source_get_width(input) != 1921; ++i)
+			os_sleep_ms(10);
+		ok = check_pixels_with_tolerance(input, 1921, 1, raw, 1) && ok;
+		ok = worker_read(filter, &r) && !r.available && r.staged == staged && ok;
+		obs_source_filter_remove(input, filter);
 	}
 	obs_data_release(control);
 	obs_data_release(settings);
 	obs_source_release(filter);
 	obs_source_release(input);
-	fprintf(stderr,"Starter GPU worker filter: %s (readback, owned worker, reusable upload, rendered pixels, fallback)\n",ok?"PASS":"FAIL");
+	fprintf(stderr,
+		"Starter GPU worker filter: %s (readback, owned worker, reusable upload, rendered pixels, fallback)\n",
+		ok ? "PASS" : "FAIL");
 	return ok;
 }
 #ifdef STARTER_TEST_ONNX_EDGE
-extern bool starter_test_onnx_expected(uint8_t *,uint32_t,uint32_t);
+extern bool starter_test_onnx_expected(uint8_t *, uint32_t, uint32_t);
 struct model_output_probe {
 	atomic_bool matched;
-	uint8_t expected[16*16*4];
+	uint8_t expected[16 * 16 * 4];
 };
-static void capture_model_output(void *opaque,struct video_data *frame)
+static void capture_model_output(void *opaque, struct video_data *frame)
 {
-	struct model_output_probe *p=opaque;
-	if (!frame->data[0] || frame->linesize[0]<64*4) return;
-	for (unsigned y=0;y<16;++y)
-		for (unsigned x=0;x<16;++x)
-			for (unsigned c=0;c<3;++c)
-				if (abs((int)frame->data[0][y*frame->linesize[0]+x*4+2-c]-
-					(int)p->expected[(y*16+x)*4+c])>2)
+	struct model_output_probe *p = opaque;
+	if (!frame->data[0] || frame->linesize[0] < 64 * 4)
+		return;
+	for (unsigned y = 0; y < 16; ++y)
+		for (unsigned x = 0; x < 16; ++x)
+			for (unsigned c = 0; c < 3; ++c)
+				if (abs((int)frame->data[0][y * frame->linesize[0] + x * 4 + 2 - c] -
+					(int)p->expected[(y * 16 + x) * 4 + c]) > 2)
 					return;
-	atomic_store_explicit(&p->matched,true,memory_order_release);
+	atomic_store_explicit(&p->matched, true, memory_order_release);
 }
-static bool wait_model_output(obs_source_t *input,obs_source_t *filter,struct model_output_probe *probe,
-			      bool cuda,long long previous,struct worker_reading *r)
+static bool wait_model_output(obs_source_t *input, obs_source_t *filter, struct model_output_probe *probe, bool cuda,
+			      long long previous, struct worker_reading *r)
 {
-	atomic_store_explicit(&probe->matched,false,memory_order_release);
-	obs_set_output_source(0,input);
-	const struct video_scale_info conversion={
-		.format=VIDEO_FORMAT_BGRA,.width=64,.height=64,
-		.range=VIDEO_RANGE_FULL,.colorspace=VIDEO_CS_709,
+	atomic_store_explicit(&probe->matched, false, memory_order_release);
+	obs_set_output_source(0, input);
+	const struct video_scale_info conversion = {
+		.format = VIDEO_FORMAT_BGRA,
+		.width = 64,
+		.height = 64,
+		.range = VIDEO_RANGE_FULL,
+		.colorspace = VIDEO_CS_709,
 	};
-	obs_add_raw_video_callback(&conversion,capture_model_output,probe);
-	bool ok=false;
-	for (unsigned i=0;i<500;++i) {
-		if (worker_read(filter,r) && r->model_state==(cuda?3:2) && r->model_runs>previous &&
-		    r->available && atomic_load_explicit(&probe->matched,memory_order_acquire)) {
-			ok=true; break;
+	obs_add_raw_video_callback(&conversion, capture_model_output, probe);
+	bool ok = false;
+	for (unsigned i = 0; i < 500; ++i) {
+		if (worker_read(filter, r) && r->model_state == (cuda ? 3 : 2) && r->model_runs > previous &&
+		    r->available && atomic_load_explicit(&probe->matched, memory_order_acquire)) {
+			ok = true;
+			break;
 		}
 		// A reload request may not have reached the deferred video update yet.
-		if (r->model_state==4 && previous==0) break;
+		if (r->model_state == 4 && previous == 0)
+			break;
 		os_sleep_ms(20);
 	}
-	obs_remove_raw_video_callback(capture_model_output,probe);
-	obs_set_output_source(0,NULL);
-	fprintf(stderr,"ONNX program pixels matched=%d state=%lld runs=%lld uploads=%lld\n",
-		atomic_load(&probe->matched),r->model_state,r->model_runs,r->uploads);
+	obs_remove_raw_video_callback(capture_model_output, probe);
+	obs_set_output_source(0, NULL);
+	fprintf(stderr, "ONNX program pixels matched=%d state=%lld runs=%lld uploads=%lld\n",
+		atomic_load(&probe->matched), r->model_state, r->model_runs, r->uploads);
 	return ok;
 }
 #ifdef STARTER_CUDA_GL_EDGE
@@ -1140,154 +1199,196 @@ struct direct_reading {
 	bool available, busy;
 	long long state, submitted, completed, presented, retired, failures, sequence, width, height;
 };
-static bool direct_read(obs_source_t *filter,struct direct_reading *r)
+static bool direct_read(obs_source_t *filter, struct direct_reading *r)
 {
-	calldata_t a={0};
-	bool ok=proc_handler_call(obs_source_get_proc_handler(filter),"starter_cuda_gl_edge_v1",&a) &&
-		calldata_get_bool(&a,"available",&r->available) && calldata_get_bool(&a,"busy",&r->busy);
+	calldata_t a = {0};
+	bool ok = proc_handler_call(obs_source_get_proc_handler(filter), "starter_cuda_gl_edge_v1", &a) &&
+		  calldata_get_bool(&a, "available", &r->available) && calldata_get_bool(&a, "busy", &r->busy);
 #define READ_FIELD(x) ok=calldata_get_int(&a,#x,&r->x)&&ok
-	READ_FIELD(state);READ_FIELD(submitted);READ_FIELD(completed);READ_FIELD(presented);
-	READ_FIELD(retired);READ_FIELD(failures);READ_FIELD(sequence);READ_FIELD(width);READ_FIELD(height);
+	READ_FIELD(state);
+	READ_FIELD(submitted);
+	READ_FIELD(completed);
+	READ_FIELD(presented);
+	READ_FIELD(retired);
+	READ_FIELD(failures);
+	READ_FIELD(sequence);
+	READ_FIELD(width);
+	READ_FIELD(height);
 #undef READ_FIELD
 	calldata_free(&a);
 	return ok;
 }
-static bool direct_wait(obs_source_t *input,obs_source_t *filter,struct model_output_probe *probe,long long after)
+static bool direct_wait(obs_source_t *input, obs_source_t *filter, struct model_output_probe *probe, long long after)
 {
-	atomic_store(&probe->matched,false);
-	obs_set_output_source(0,input);
-	const struct video_scale_info conversion={.format=VIDEO_FORMAT_BGRA,.width=64,.height=64,.range=VIDEO_RANGE_FULL,.colorspace=VIDEO_CS_709};
-	obs_add_raw_video_callback(&conversion,capture_model_output,probe);
-	struct direct_reading r={0};
-	bool ok=false;
-	for(unsigned i=0;i<500;++i){
-		if(direct_read(filter,&r) && r.available && r.sequence>after && atomic_load(&probe->matched)){
-			ok=true;break;
+	atomic_store(&probe->matched, false);
+	obs_set_output_source(0, input);
+	const struct video_scale_info conversion = {.format = VIDEO_FORMAT_BGRA,
+						    .width = 64,
+						    .height = 64,
+						    .range = VIDEO_RANGE_FULL,
+						    .colorspace = VIDEO_CS_709};
+	obs_add_raw_video_callback(&conversion, capture_model_output, probe);
+	struct direct_reading r = {0};
+	bool ok = false;
+	for (unsigned i = 0; i < 500; ++i) {
+		if (direct_read(filter, &r) && r.available && r.sequence > after && atomic_load(&probe->matched)) {
+			ok = true;
+			break;
 		}
-		if(r.state==5)break;
+		if (r.state == 5)
+			break;
 		os_sleep_ms(20);
 	}
-	obs_remove_raw_video_callback(capture_model_output,probe);
-	obs_set_output_source(0,NULL);
-	fprintf(stderr,"Direct program matched=%d state=%lld submitted=%lld completed=%lld presented=%lld retired=%lld failures=%lld\n",
-		atomic_load(&probe->matched),r.state,r.submitted,r.completed,r.presented,r.retired,r.failures);
+	obs_remove_raw_video_callback(capture_model_output, probe);
+	obs_set_output_source(0, NULL);
+	fprintf(stderr,
+		"Direct program matched=%d state=%lld submitted=%lld completed=%lld presented=%lld retired=%lld failures=%lld\n",
+		atomic_load(&probe->matched), r.state, r.submitted, r.completed, r.presented, r.retired, r.failures);
 	return ok;
 }
 static bool test_direct_model(void)
 {
-	const char *model=getenv("STARTER_TEST_ONNX_MODEL");
+	const char *model = getenv("STARTER_TEST_ONNX_MODEL");
 	struct model_output_probe probe;
-	atomic_init(&probe.matched,false);
-	if(!model || !starter_test_onnx_expected(probe.expected,16,16))return false;
-	obs_source_t *input=obs_source_create_private("starter-test-gpu-input","Direct input",NULL);
-	obs_data_t *settings=obs_data_create(),*geometry=obs_data_create();
-	obs_data_set_string(settings,"model",model);
-	obs_data_set_int(settings,"rate",10);
-	obs_source_t *filter=obs_source_create_private(STARTER_MODULE_ID ".cuda-gl-edge","Direct model",settings);
-	bool ok=input && filter;
-	struct direct_reading r={0};
-	const uint8_t raw[4]={100,50,20,255};
-	if(ok){
-		obs_source_filter_add(input,filter);
-		ok=direct_wait(input,filter,&probe,0)&&ok;
-		ok=direct_read(filter,&r)&&r.presented>0&&r.failures==0&&ok;
-		long long first=r.sequence;
-		obs_source_set_enabled(filter,false);
-		ok=direct_read(filter,&r)&&!r.available&&check_pixels_with_tolerance(input,16,16,raw,1)&&ok;
-		obs_source_set_enabled(filter,true);
-		ok=direct_wait(input,filter,&probe,first)&&ok;
+	atomic_init(&probe.matched, false);
+	if (!model || !starter_test_onnx_expected(probe.expected, 16, 16))
+		return false;
+	obs_source_t *input = obs_source_create_private("starter-test-gpu-input", "Direct input", NULL);
+	obs_data_t *settings = obs_data_create(), *geometry = obs_data_create();
+	obs_data_set_string(settings, "model", model);
+	obs_data_set_int(settings, "rate", 10);
+	obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".cuda-gl-edge", "Direct model", settings);
+	bool ok = input && filter;
+	struct direct_reading r = {0};
+	const uint8_t raw[4] = {100, 50, 20, 255};
+	if (ok) {
+		obs_source_filter_add(input, filter);
+		ok = direct_wait(input, filter, &probe, 0) && ok;
+		ok = direct_read(filter, &r) && r.presented > 0 && r.failures == 0 && ok;
+		long long first = r.sequence;
+		obs_source_set_enabled(filter, false);
+		ok = direct_read(filter, &r) && !r.available && check_pixels_with_tolerance(input, 16, 16, raw, 1) &&
+		     ok;
+		obs_source_set_enabled(filter, true);
+		ok = direct_wait(input, filter, &probe, first) && ok;
 		// Render until a job is leased, then retire it via detach.
-		bool busy=false;
-		for(unsigned i=0;i<100;++i){
-			(void)check_pixels_with_tolerance(input,16,16,raw,1);
-			if(direct_read(filter,&r)&&r.busy){busy=true;break;}
+		bool busy = false;
+		for (unsigned i = 0; i < 100; ++i) {
+			(void)check_pixels_with_tolerance(input, 16, 16, raw, 1);
+			if (direct_read(filter, &r) && r.busy) {
+				busy = true;
+				break;
+			}
 			os_sleep_ms(10);
 		}
-		ok=busy&&ok;
-		const long long retired=r.retired;
-		obs_source_filter_remove(input,filter);
-		ok=direct_read(filter,&r)&&!r.available&&ok;
-		obs_source_filter_add(input,filter);
-		ok=direct_wait(input,filter,&probe,first)&&ok;
-		ok=direct_read(filter,&r)&&r.retired>retired&&ok;
+		ok = busy && ok;
+		const long long retired = r.retired;
+		obs_source_filter_remove(input, filter);
+		ok = direct_read(filter, &r) && !r.available && ok;
+		obs_source_filter_add(input, filter);
+		ok = direct_wait(input, filter, &probe, first) && ok;
+		ok = direct_read(filter, &r) && r.retired > retired && ok;
 		// Retire a fresh result on geometry change; validate next dimensions.
-		obs_data_set_int(geometry,"width",24);obs_data_set_int(geometry,"height",12);
-		obs_data_set_int(geometry,"color",0xff143264);
-		gpu_update_on_video_lane(input,geometry);
-		for(unsigned i=0;i<100&&obs_source_get_width(input)!=24;++i)os_sleep_ms(10);
-		(void)check_pixels_with_tolerance(input,24,12,raw,1);
-		bool resized=false;
-		for(unsigned i=0;i<150;++i){
-			(void)check_pixels_with_tolerance(input,24,12,raw,1);
-			if(direct_read(filter,&r)&&r.available&&r.width==24&&r.height==12){resized=true;break;}
+		obs_data_set_int(geometry, "width", 24);
+		obs_data_set_int(geometry, "height", 12);
+		obs_data_set_int(geometry, "color", 0xff143264);
+		gpu_update_on_video_lane(input, geometry);
+		for (unsigned i = 0; i < 100 && obs_source_get_width(input) != 24; ++i)
+			os_sleep_ms(10);
+		(void)check_pixels_with_tolerance(input, 24, 12, raw, 1);
+		bool resized = false;
+		for (unsigned i = 0; i < 150; ++i) {
+			(void)check_pixels_with_tolerance(input, 24, 12, raw, 1);
+			if (direct_read(filter, &r) && r.available && r.width == 24 && r.height == 12) {
+				resized = true;
+				break;
+			}
 			os_sleep_ms(10);
 		}
-		ok=resized&&ok;
-		obs_data_set_string(settings,"model","/nonexistent/starter-edge.onnx");
-		gpu_update_on_video_lane(filter,settings);
-		for(unsigned i=0;i<200;++i){if(direct_read(filter,&r)&&r.state==4)break;os_sleep_ms(20);}
-		ok=r.state==4&&!r.available&&check_pixels_with_tolerance(input,24,12,raw,1)&&ok;
-		obs_data_set_int(geometry,"width",16);obs_data_set_int(geometry,"height",16);
-		gpu_update_on_video_lane(input,geometry);
-		obs_data_set_string(settings,"model",model);
-		gpu_update_on_video_lane(filter,settings);
-		for(unsigned i=0;i<100&&obs_source_get_width(input)!=16;++i)os_sleep_ms(10);
-		ok=direct_wait(input,filter,&probe,0)&&ok;
-		obs_source_filter_remove(input,filter);
+		ok = resized && ok;
+		obs_data_set_string(settings, "model", "/nonexistent/starter-edge.onnx");
+		gpu_update_on_video_lane(filter, settings);
+		for (unsigned i = 0; i < 200; ++i) {
+			if (direct_read(filter, &r) && r.state == 4)
+				break;
+			os_sleep_ms(20);
+		}
+		ok = r.state == 4 && !r.available && check_pixels_with_tolerance(input, 24, 12, raw, 1) && ok;
+		obs_data_set_int(geometry, "width", 16);
+		obs_data_set_int(geometry, "height", 16);
+		gpu_update_on_video_lane(input, geometry);
+		obs_data_set_string(settings, "model", model);
+		gpu_update_on_video_lane(filter, settings);
+		for (unsigned i = 0; i < 100 && obs_source_get_width(input) != 16; ++i)
+			os_sleep_ms(10);
+		ok = direct_wait(input, filter, &probe, 0) && ok;
+		obs_source_filter_remove(input, filter);
 	}
-	obs_source_release(filter);obs_source_release(input);obs_data_release(settings);obs_data_release(geometry);
-	fprintf(stderr,"Starter direct CUDA GL filter: %s (program pixels, retirement, resize, invalid model, reload)\n",ok?"PASS":"FAIL");
+	obs_source_release(filter);
+	obs_source_release(input);
+	obs_data_release(settings);
+	obs_data_release(geometry);
+	fprintf(stderr,
+		"Starter direct CUDA GL filter: %s (program pixels, retirement, resize, invalid model, reload)\n",
+		ok ? "PASS" : "FAIL");
 	return ok;
 }
 #endif
 static bool test_worker_model(void)
 {
-	const char *model=getenv("STARTER_TEST_ONNX_MODEL");
-	const char *provider=getenv("STARTER_TEST_ONNX_PROVIDER");
-	if (!model || !provider) return false;
-	const bool cuda=!strcmp(provider,"cuda");
-	const bool bound=cuda && getenv("STARTER_TEST_CUDA_BINDING");
+	const char *model = getenv("STARTER_TEST_ONNX_MODEL");
+	const char *provider = getenv("STARTER_TEST_ONNX_PROVIDER");
+	if (!model || !provider)
+		return false;
+	const bool cuda = !strcmp(provider, "cuda");
+	const bool bound = cuda && getenv("STARTER_TEST_CUDA_BINDING");
 	struct model_output_probe probe;
-	atomic_init(&probe.matched,false);
-	if (!starter_test_onnx_expected(probe.expected,16,16)) return false;
-	bool distinct=false;
-	for (size_t i=0;i<sizeof(probe.expected);i+=4)
-		if (abs((int)probe.expected[i]-62)>3) distinct=true;
-	obs_source_t *input=obs_source_create_private("starter-test-gpu-input","Model input",NULL);
-	obs_data_t *settings=obs_data_create();
-	obs_data_set_string(settings,"model",model);
-	obs_data_set_bool(settings,"cuda",cuda);
-	obs_data_set_bool(settings,"binding",bound);
-	obs_data_set_int(settings,"rate",10);
-	obs_source_t *filter=obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter","Model worker",settings);
-	bool ok=distinct && input && filter;
-	struct worker_reading r={0};
+	atomic_init(&probe.matched, false);
+	if (!starter_test_onnx_expected(probe.expected, 16, 16))
+		return false;
+	bool distinct = false;
+	for (size_t i = 0; i < sizeof(probe.expected); i += 4)
+		if (abs((int)probe.expected[i] - 62) > 3)
+			distinct = true;
+	obs_source_t *input = obs_source_create_private("starter-test-gpu-input", "Model input", NULL);
+	obs_data_t *settings = obs_data_create();
+	obs_data_set_string(settings, "model", model);
+	obs_data_set_bool(settings, "cuda", cuda);
+	obs_data_set_bool(settings, "binding", bound);
+	obs_data_set_int(settings, "rate", 10);
+	obs_source_t *filter =
+		obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter", "Model worker", settings);
+	bool ok = distinct && input && filter;
+	struct worker_reading r = {0};
 	if (ok) {
-		obs_source_filter_add(input,filter);
-		ok=wait_model_output(input,filter,&probe,cuda,0,&r) && r.model_bound==bound && ok;
-		obs_data_set_string(settings,"model","/nonexistent/starter-edge.onnx");
-		gpu_update_on_video_lane(filter,settings);
-		for (unsigned i=0;i<200;++i) {
-			if (worker_read(filter,&r) && r.model_state==4) break;
+		obs_source_filter_add(input, filter);
+		ok = wait_model_output(input, filter, &probe, cuda, 0, &r) && r.model_bound == bound && ok;
+		obs_data_set_string(settings, "model", "/nonexistent/starter-edge.onnx");
+		gpu_update_on_video_lane(filter, settings);
+		for (unsigned i = 0; i < 200; ++i) {
+			if (worker_read(filter, &r) && r.model_state == 4)
+				break;
 			os_sleep_ms(20);
 		}
-		const uint8_t raw[4]={100,50,20,255};
-		ok=r.model_state==4 && r.model_errors>0 && !r.available &&
-		   check_pixels_with_tolerance(input,16,16,raw,1) && ok;
-		const long long previous=r.model_runs;
-		obs_data_set_string(settings,"model",model);
-		gpu_update_on_video_lane(filter,settings);
-		ok=wait_model_output(input,filter,&probe,cuda,previous,&r) && r.model_bound==bound && ok;
-		obs_data_set_string(settings,"model","");
-		gpu_update_on_video_lane(filter,settings);
-		const uint8_t gray[4]={62,62,62,255};
-		ok=wait_worker_pixels(input,filter,16,16,gray,0,&r) && r.model_state==0 && ok;
-		obs_source_filter_remove(input,filter);
+		const uint8_t raw[4] = {100, 50, 20, 255};
+		ok = r.model_state == 4 && r.model_errors > 0 && !r.available &&
+		     check_pixels_with_tolerance(input, 16, 16, raw, 1) && ok;
+		const long long previous = r.model_runs;
+		obs_data_set_string(settings, "model", model);
+		gpu_update_on_video_lane(filter, settings);
+		ok = wait_model_output(input, filter, &probe, cuda, previous, &r) && r.model_bound == bound && ok;
+		obs_data_set_string(settings, "model", "");
+		gpu_update_on_video_lane(filter, settings);
+		const uint8_t gray[4] = {62, 62, 62, 255};
+		ok = wait_worker_pixels(input, filter, 16, 16, gray, 0, &r) && r.model_state == 0 && ok;
+		obs_source_filter_remove(input, filter);
 	}
 	obs_source_release(filter);
 	obs_source_release(input);
 	obs_data_release(settings);
-	fprintf(stderr,"Starter ONNX model output: %s (%s, exact model pixel reference, invalid-model live bypass, actual reload, demo recovery)\n",ok?"PASS":"FAIL",provider);
+	fprintf(stderr,
+		"Starter ONNX model output: %s (%s, exact model pixel reference, invalid-model live bypass, actual reload, demo recovery)\n",
+		ok ? "PASS" : "FAIL", provider);
 	return ok;
 }
 #endif
@@ -1295,71 +1396,76 @@ struct worker_output_probe {
 	atomic_bool matched;
 	uint8_t expected;
 };
-static void capture_worker_output(void *opaque,struct video_data *frame)
+static void capture_worker_output(void *opaque, struct video_data *frame)
 {
-	struct worker_output_probe *probe=opaque;
-	if (!frame->data[0] || frame->linesize[0]<64*4)
+	struct worker_output_probe *probe = opaque;
+	if (!frame->data[0] || frame->linesize[0] < 64 * 4)
 		return;
 	// First row of both the solid fixture and animated source is uniform.
-	for (unsigned x=2;x<14;++x)
-		for (unsigned c=0;c<3;++c)
-			if (abs((int)frame->data[0][x*4+c]-probe->expected)>1)
+	for (unsigned x = 2; x < 14; ++x)
+		for (unsigned c = 0; c < 3; ++c)
+			if (abs((int)frame->data[0][x * 4 + c] - probe->expected) > 1)
 				return;
-	atomic_store_explicit(&probe->matched,true,memory_order_release);
+	atomic_store_explicit(&probe->matched, true, memory_order_release);
 }
-static bool worker_normal_output(obs_source_t *input,uint8_t gray)
+static bool worker_normal_output(obs_source_t *input, uint8_t gray)
 {
-	obs_source_t *filter=obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter","Program worker",NULL);
-	bool ok=input && filter;
+	obs_source_t *filter =
+		obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter", "Program worker", NULL);
+	bool ok = input && filter;
 	if (ok) {
 		struct worker_output_probe probe;
-		atomic_init(&probe.matched,false);
-		probe.expected=gray;
-		obs_source_filter_add(input,filter);
-		obs_set_output_source(0,input);
-		const struct video_scale_info conversion={
-			.format=VIDEO_FORMAT_BGRA,.width=64,.height=64,
-			.range=VIDEO_RANGE_FULL,.colorspace=VIDEO_CS_709,
+		atomic_init(&probe.matched, false);
+		probe.expected = gray;
+		obs_source_filter_add(input, filter);
+		obs_set_output_source(0, input);
+		const struct video_scale_info conversion = {
+			.format = VIDEO_FORMAT_BGRA,
+			.width = 64,
+			.height = 64,
+			.range = VIDEO_RANGE_FULL,
+			.colorspace = VIDEO_CS_709,
 		};
-		obs_add_raw_video_callback(&conversion,capture_worker_output,&probe);
-		struct worker_reading r={0};
-		ok=false;
-		for (unsigned i=0;i<120;++i) {
-			if (worker_read(filter,&r) && r.available && r.uploads>0 &&
-			    atomic_load_explicit(&probe.matched,memory_order_acquire)) {
-				ok=true;
+		obs_add_raw_video_callback(&conversion, capture_worker_output, &probe);
+		struct worker_reading r = {0};
+		ok = false;
+		for (unsigned i = 0; i < 120; ++i) {
+			if (worker_read(filter, &r) && r.available && r.uploads > 0 &&
+			    atomic_load_explicit(&probe.matched, memory_order_acquire)) {
+				ok = true;
 				break;
 			}
 			os_sleep_ms(20);
 		}
-		obs_remove_raw_video_callback(capture_worker_output,&probe);
-		obs_set_output_source(0,NULL);
-		obs_source_filter_remove(input,filter);
+		obs_remove_raw_video_callback(capture_worker_output, &probe);
+		obs_set_output_source(0, NULL);
+		obs_source_filter_remove(input, filter);
 	}
 	obs_source_release(filter);
 	return ok;
 }
 static bool test_worker_normal_output(void)
 {
-	obs_source_t *input=obs_source_create_private("starter-test-gpu-input","Worker program input",NULL);
-	bool ok=worker_normal_output(input,62);
+	obs_source_t *input = obs_source_create_private("starter-test-gpu-input", "Worker program input", NULL);
+	bool ok = worker_normal_output(input, 62);
 	obs_source_release(input);
-	fprintf(stderr,"Starter GPU worker output: %s (OBS program output)\n",ok?"PASS":"FAIL");
+	fprintf(stderr, "Starter GPU worker output: %s (OBS program output)\n", ok ? "PASS" : "FAIL");
 	return ok;
 }
 #ifdef STARTER_ASYNC_VIDEO
 static bool test_worker_async_chain(void)
 {
-	obs_data_t *settings=obs_data_create();
-	obs_data_set_int(settings,"width",64);
-	obs_data_set_int(settings,"height",32);
-	obs_data_set_int(settings,"fps",30);
-	obs_data_set_int(settings,"color",0x204080);
-	obs_source_t *input=obs_source_create_private(STARTER_MODULE_ID ".async-video","Worker async input",settings);
-	bool ok=worker_normal_output(input,80);
+	obs_data_t *settings = obs_data_create();
+	obs_data_set_int(settings, "width", 64);
+	obs_data_set_int(settings, "height", 32);
+	obs_data_set_int(settings, "fps", 30);
+	obs_data_set_int(settings, "color", 0x204080);
+	obs_source_t *input =
+		obs_source_create_private(STARTER_MODULE_ID ".async-video", "Worker async input", settings);
+	bool ok = worker_normal_output(input, 80);
 	obs_source_release(input);
 	obs_data_release(settings);
-	fprintf(stderr,"Starter GPU worker async chain: %s\n",ok?"PASS":"FAIL");
+	fprintf(stderr, "Starter GPU worker async chain: %s\n", ok ? "PASS" : "FAIL");
 	return ok;
 }
 #endif
@@ -1384,7 +1490,8 @@ static void capture_rendered_filter(void *opaque, struct video_data *frame)
 static bool test_async_filter_render(void)
 {
 	obs_source_t *input = obs_source_create_private("starter-test-async-filter-input", "Render filter input", NULL);
-	obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".async-video-filter", "Render filter", NULL);
+	obs_source_t *filter =
+		obs_source_create_private(STARTER_MODULE_ID ".async-video-filter", "Render filter", NULL);
 	bool ok = input && filter;
 	if (ok) {
 		atomic_bool matched;
@@ -1395,8 +1502,11 @@ static bool test_async_filter_render(void)
 		// on the test thread and contending with the async video tick.
 		obs_set_output_source(0, input);
 		struct video_scale_info conversion = {
-			.format = VIDEO_FORMAT_RGBA, .width = 64, .height = 64,
-			.range = VIDEO_RANGE_FULL, .colorspace = VIDEO_CS_709,
+			.format = VIDEO_FORMAT_RGBA,
+			.width = 64,
+			.height = 64,
+			.range = VIDEO_RANGE_FULL,
+			.colorspace = VIDEO_CS_709,
 		};
 		obs_add_raw_video_callback(&conversion, capture_rendered_filter, &matched);
 		for (unsigned i = 0; i < 40 && !atomic_load_explicit(&matched, memory_order_acquire); ++i) {
@@ -1410,7 +1520,8 @@ static bool test_async_filter_render(void)
 	}
 	obs_source_release(filter);
 	obs_source_release(input);
-	fprintf(stderr, "Starter async filter render: %s (normal OBS output and RGBA readback)\n", ok ? "PASS" : "FAIL");
+	fprintf(stderr, "Starter async filter render: %s (normal OBS output and RGBA readback)\n",
+		ok ? "PASS" : "FAIL");
 	return ok;
 }
 #endif
@@ -1444,7 +1555,8 @@ static bool test_solid_source(void)
 	ok = source && obs_source_get_width(source) == 640 && obs_source_get_height(source) == 360 && ok;
 	obs_source_release(source);
 	obs_data_release(settings);
-	fprintf(stderr, "Starter solid source: %s (real libobs OpenGL draw, red/green RGBA readback after update, dimensions/clamp/defaults)\n",
+	fprintf(stderr,
+		"Starter solid source: %s (real libobs OpenGL draw, red/green RGBA readback after update, dimensions/clamp/defaults)\n",
 		ok ? "PASS" : "FAIL");
 	return ok;
 }
@@ -1503,10 +1615,15 @@ static bool update_dim(obs_source_t *filter, obs_data_t *settings, double value)
 static bool test_video_dim(bool missing_effect)
 {
 	const struct obs_source_info info = {
-		.id = "starter-test-red-input", .type = OBS_SOURCE_TYPE_INPUT,
+		.id = "starter-test-red-input",
+		.type = OBS_SOURCE_TYPE_INPUT,
 		.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW | OBS_SOURCE_SRGB,
-		.get_name = fixture_name, .create = fixture_create, .destroy = fixture_destroy,
-		.get_width = fixture_size, .get_height = fixture_size, .video_render = fixture_render,
+		.get_name = fixture_name,
+		.create = fixture_create,
+		.destroy = fixture_destroy,
+		.get_width = fixture_size,
+		.get_height = fixture_size,
+		.video_render = fixture_render,
 	};
 	obs_register_source(&info);
 	obs_source_t *source = obs_source_create_private(info.id, "Test dim input", NULL);
@@ -1536,7 +1653,8 @@ static bool test_video_dim(bool missing_effect)
 	obs_source_release(filter);
 	obs_source_release(source);
 	fprintf(stderr, "Starter video dim: %s (%s)\n", ok ? "PASS" : "FAIL",
-		missing_effect ? "missing effect passthrough" : "real attached filter, settings, linear midpoint/black/red pixels, bypass and detach");
+		missing_effect ? "missing effect passthrough"
+			       : "real attached filter, settings, linear midpoint/black/red pixels, bypass and detach");
 	return ok;
 }
 #endif
@@ -1550,20 +1668,28 @@ int test_starter_features(bool missing_effect)
 	char *expected = realpath(STARTER_TEST_LIBOBS_DATA, NULL);
 	bool matched = actual && expected && strcmp(actual, expected) == 0;
 	if (!matched)
-		fprintf(stderr, "Wrong SDK graphics asset: %s (expected %s)\n",
-			actual ? actual : "(missing)", STARTER_TEST_LIBOBS_DATA);
+		fprintf(stderr, "Wrong SDK graphics asset: %s (expected %s)\n", actual ? actual : "(missing)",
+			STARTER_TEST_LIBOBS_DATA);
 	free(actual);
 	free(expected);
 	bfree(asset);
 	if (!matched)
 		return 6;
 #endif
-#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_ASYNC_VIDEO) || defined(STARTER_ASYNC_VIDEO_FILTER) || defined(STARTER_GPU_CAPTURE) || defined(STARTER_GPU_WORKER_FILTER)
+#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_ASYNC_VIDEO) || \
+	defined(STARTER_ASYNC_VIDEO_FILTER) || defined(STARTER_GPU_CAPTURE) || defined(STARTER_GPU_WORKER_FILTER)
 	struct obs_video_info video = {
 		.graphics_module = "libobs-opengl.so",
-		.fps_num = 30, .fps_den = 1, .base_width = 64, .base_height = 64,
-		.output_width = 64, .output_height = 64, .output_format = VIDEO_FORMAT_BGRA,
-		.colorspace = VIDEO_CS_709, .range = VIDEO_RANGE_FULL, .scale_type = OBS_SCALE_DISABLE,
+		.fps_num = 30,
+		.fps_den = 1,
+		.base_width = 64,
+		.base_height = 64,
+		.output_width = 64,
+		.output_height = 64,
+		.output_format = VIDEO_FORMAT_BGRA,
+		.colorspace = VIDEO_CS_709,
+		.range = VIDEO_RANGE_FULL,
+		.scale_type = OBS_SCALE_DISABLE,
 	};
 	if (obs_reset_video(&video) != OBS_VIDEO_SUCCESS)
 		return 6;
@@ -1593,7 +1719,8 @@ int test_starter_features(bool missing_effect)
 #ifdef STARTER_TEST_ONNX_EDGE
 	ok = test_worker_model() && ok;
 #ifdef STARTER_CUDA_GL_EDGE
-	if(getenv("STARTER_TEST_DIRECT_GL")) ok=test_direct_model() && ok;
+	if (getenv("STARTER_TEST_DIRECT_GL"))
+		ok = test_direct_model() && ok;
 #endif
 #endif
 	ok = test_worker_normal_output() && ok;

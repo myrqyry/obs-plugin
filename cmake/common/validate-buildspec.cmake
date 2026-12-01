@@ -23,7 +23,11 @@ function(starter_json_string out)
   if(NOT _found EQUAL -1)
     message(FATAL_ERROR "buildspec: control character at ${ARGN}")
   endif()
-  foreach(_code IN ITEMS 34 59 92 36 96)
+  foreach(
+    _code
+    IN
+    ITEMS 34 59 92 36 96
+  )
     string(ASCII ${_code} _unsafe)
     string(FIND "${_value}" "${_unsafe}" _found)
     if(NOT _found EQUAL -1)
@@ -54,11 +58,21 @@ function(starter_validate_buildspec)
   starter_json_string(_module name)
   string(LENGTH "${_module}" _length)
   string(TOLOWER "${_module}" _lower)
-  if(_length GREATER 80 OR NOT _module MATCHES "^[A-Za-z0-9][A-Za-z0-9_-]*$"
-     OR _lower MATCHES "^(con|prn|aux|nul|com[0-9]|lpt[0-9]|all|all_build|zero_check|run_tests|clean|help|install|test|package|package_source|edit_cache|rebuild_cache|plugin-support|template-logging-test|template-module-test|template-dock-test|template-dock-host-probe|template-runtime-test|template-runtime-obs-test|template-onnx-test|starter-rust-pixels|starter-rust-pixels-build|starter-rust-pixels-test-build)$")
+  if(
+    _length GREATER 80
+    OR NOT _module MATCHES "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+    OR
+      _lower
+        MATCHES
+        "^(con|prn|aux|nul|com[0-9]|lpt[0-9]|all|all_build|zero_check|run_tests|clean|help|install|test|package|package_source|edit_cache|rebuild_cache|plugin-support|template-logging-test|template-module-test|template-dock-test|template-dock-host-probe|template-runtime-test|template-runtime-obs-test|template-onnx-test|starter-rust-pixels|starter-rust-pixels-build|starter-rust-pixels-test-build)$"
+  )
     message(FATAL_ERROR "buildspec: invalid or reserved module name")
   endif()
-  foreach(_field IN ITEMS displayName description author email website version)
+  foreach(
+    _field
+    IN
+    ITEMS displayName description author email website version
+  )
     starter_json_string(_${_field} ${_field})
   endforeach()
   if(NOT _email MATCHES "^[^@ ]+@[^@ ]+\\.[^@ ]+$")
@@ -78,8 +92,7 @@ function(starter_validate_buildspec)
     endif()
   endforeach()
   starter_json_string(_bundle platformConfig macos bundleId)
-  if(NOT _bundle MATCHES "^[A-Za-z0-9]+[A-Za-z0-9-]*(\\.[A-Za-z0-9]+[A-Za-z0-9-]*)+$"
-     OR _bundle MATCHES "-(\\.|$)")
+  if(NOT _bundle MATCHES "^[A-Za-z0-9]+[A-Za-z0-9-]*(\\.[A-Za-z0-9]+[A-Za-z0-9-]*)+$" OR _bundle MATCHES "-(\\.|$)")
     message(FATAL_ERROR "buildspec: invalid reverse-DNS bundle identifier")
   endif()
   foreach(_dep IN ITEMS obs-studio prebuilt qt6)
@@ -107,7 +120,16 @@ function(starter_validate_buildspec)
           message(FATAL_ERROR "buildspec: invalid dependency revision for ${_dep}/${_platform}")
         endif()
       endif()
-      string(JSON _debug_type ERROR_VARIABLE _missing TYPE "${buildspec}" dependencies ${_dep} debugSymbols ${_platform})
+      string(
+        JSON
+        _debug_type
+        ERROR_VARIABLE _missing
+        TYPE "${buildspec}"
+        dependencies
+        ${_dep}
+        debugSymbols
+        ${_platform}
+      )
       if(NOT _missing)
         starter_hash(dependencies ${_dep} debugSymbols ${_platform})
       endif()

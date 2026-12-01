@@ -24,8 +24,8 @@ void update(void *data, obs_data_t *settings)
 	const auto w = std::clamp<long long>(obs_data_get_int(settings, "width"), 1, 4096);
 	const auto h = std::clamp<long long>(obs_data_get_int(settings, "height"), 1, 4096);
 	const uint32_t color = static_cast<uint32_t>(obs_data_get_int(settings, "color")) | 0xff000000U;
-	static_cast<Solid *>(data)->state.store((static_cast<uint64_t>(h) << 48) |
-						      (static_cast<uint64_t>(w) << 32) | color);
+	static_cast<Solid *>(data)->state.store((static_cast<uint64_t>(h) << 48) | (static_cast<uint64_t>(w) << 32) |
+						color);
 }
 void *create(obs_data_t *settings, obs_source_t *)
 {

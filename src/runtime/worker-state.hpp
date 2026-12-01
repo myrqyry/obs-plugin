@@ -52,7 +52,11 @@ public:
 		if (attempts_ && ++healthy_ >= stable_work_)
 			reset_stopped();
 	}
-	void reset_stopped() noexcept { attempts_ = 0; healthy_ = 0; }
+	void reset_stopped() noexcept
+	{
+		attempts_ = 0;
+		healthy_ = 0;
+	}
 };
 
 // Worker-owned observation state. Publish a copy under the caller's ownership

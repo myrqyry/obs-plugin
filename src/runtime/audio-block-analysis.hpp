@@ -64,8 +64,7 @@ public:
 
 	// Only the serialized audio producer calls offer. All copied samples are
 	// owned by the mailbox. No allocation, wait, logging or worker wake here.
-	bool offer(const float *const *planes, uint32_t channels, uint32_t frames,
-		   Clock::time_point captured) noexcept
+	bool offer(const float *const *planes, uint32_t channels, uint32_t frames, Clock::time_point captured) noexcept
 	{
 		const auto generation = epoch_.capture();
 		if (!enabled())

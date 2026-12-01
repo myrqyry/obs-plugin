@@ -12,14 +12,17 @@ namespace starter::runtime {
 // One callback lane (submit/reset), one independent worker (process_one).
 // Preserve exact frame identity using a one-frame owned raw fallback.
 // No host pointers cross callbacks; no allocation after construction.
-template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080>
-class AsyncFrameProcessor {
+template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080> class AsyncFrameProcessor {
 public:
 	using Clock = std::chrono::steady_clock;
 	enum class Kind { Bypass, Deferred, Raw, Processed };
-	struct Result { Kind kind; uint64_t timestamp; };
+	struct Result {
+		Kind kind;
+		uint64_t timestamp;
+	};
 	static constexpr size_t capacity = size_t(MaxWidth) * MaxHeight * 4;
 	static constexpr auto freshness = std::chrono::milliseconds(250);
+
 private:
 	struct Ticket {
 		uint64_t sequence{}, epoch{}, timestamp{};
@@ -38,16 +41,17 @@ private:
 	static size_t row_bytes(uint32_t width) noexcept { return size_t(width) * 4; }
 	static bool compatible(const Ticket &a, const Ticket &b) noexcept
 	{
-		return a.epoch == b.epoch && a.width == b.width && a.height == b.height &&
-		       a.bgra == b.bgra && a.strength == b.strength &&
-		       b.timestamp > a.timestamp && b.timestamp - a.timestamp <= 1000000000ULL &&
-		       b.captured >= a.captured && b.captured - a.captured < freshness;
+		return a.epoch == b.epoch && a.width == b.width && a.height == b.height && a.bgra == b.bgra &&
+		       a.strength == b.strength && b.timestamp > a.timestamp &&
+		       b.timestamp - a.timestamp <= 1000000000ULL && b.captured >= a.captured &&
+		       b.captured - a.captured < freshness;
 	}
+
 public:
 	void reset() noexcept { pending_ = false; }
 
-	Result submit(uint8_t *bytes, size_t stride, uint32_t width, uint32_t height, bool bgra,
-		      uint32_t strength, uint64_t epoch, uint64_t timestamp, Clock::time_point now) noexcept
+	Result submit(uint8_t *bytes, size_t stride, uint32_t width, uint32_t height, bool bgra, uint32_t strength,
+		      uint64_t epoch, uint64_t timestamp, Clock::time_point now) noexcept
 	{
 		if (!bytes || !width || !height || width > MaxWidth || height > MaxHeight ||
 		    stride < row_bytes(width) || !strength || strength > 100) {
@@ -82,8 +86,8 @@ public:
 		});
 		if (!processed)
 			for (uint32_t y = 0; y < height; ++y)
-				std::swap_ranges(previous_.bytes.get() + y * row,
-						 previous_.bytes.get() + (y + 1) * row, bytes + y * stride);
+				std::swap_ranges(previous_.bytes.get() + y * row, previous_.bytes.get() + (y + 1) * row,
+						 bytes + y * stride);
 		previous_.ticket = current;
 		return {processed ? Kind::Processed : Kind::Raw, old.timestamp};
 	}
@@ -94,7 +98,8 @@ public:
 			output_.publish([&](Frame &out) noexcept {
 				out.ticket = in.ticket;
 				const auto &t = in.ticket;
-				pixels::gray(in.bytes.get(), out.bytes.get(), size_t(t.width) * t.height, t.strength, t.bgra);
+				pixels::gray(in.bytes.get(), out.bytes.get(), size_t(t.width) * t.height, t.strength,
+					     t.bgra);
 			});
 		});
 	}

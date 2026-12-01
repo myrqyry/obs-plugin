@@ -24,8 +24,7 @@ public:
 	LatestMailbox() = default;
 
 	// For frames or buffers, allocate each slot independently at construction.
-	template<class Factory>
-	explicit LatestMailbox(Factory factory) : slots_{factory(), factory(), factory()} {}
+	template<class Factory> explicit LatestMailbox(Factory factory) : slots_{factory(), factory(), factory()} {}
 
 	// Producer only. Return true if an unread value was superseded, NOT failure.
 	template<class Fill> bool publish(Fill &&fill) noexcept

@@ -217,9 +217,10 @@ void *create(obs_data_t *settings, obs_source_t *source)
 	try {
 		auto state = std::make_unique<Video>(source, config(settings));
 		signal_handler_connect(obs_source_get_signal_handler(source), "enable", enabled_changed, state.get());
-		proc_handler_add(obs_source_get_proc_handler(source),
-				 "void starter_async_video_status_v1(out bool running, out bool idle, out bool failed, out int submissions, out int age_ms)",
-				 status, state.get());
+		proc_handler_add(
+			obs_source_get_proc_handler(source),
+			"void starter_async_video_status_v1(out bool running, out bool idle, out bool failed, out int submissions, out int age_ms)",
+			status, state.get());
 		return state.release();
 	} catch (...) {
 		blog(LOG_ERROR, "[%s] Could not start asynchronous video worker", STARTER_MODULE_ID);
@@ -236,9 +237,18 @@ void update(void *data, obs_data_t *settings)
 {
 	static_cast<Video *>(data)->set_config(config(settings));
 }
-void show(void *data) { static_cast<Video *>(data)->set_visibility(true); }
-void hide(void *data) { static_cast<Video *>(data)->set_visibility(false); }
-const char *name(void *) { return obs_module_text("AsyncVideo.Name"); }
+void show(void *data)
+{
+	static_cast<Video *>(data)->set_visibility(true);
+}
+void hide(void *data)
+{
+	static_cast<Video *>(data)->set_visibility(false);
+}
+const char *name(void *)
+{
+	return obs_module_text("AsyncVideo.Name");
+}
 void defaults(obs_data_t *settings)
 {
 	obs_data_set_default_int(settings, "width", 640);

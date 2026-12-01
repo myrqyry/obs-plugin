@@ -67,8 +67,8 @@ struct Filter {
 	{
 		const auto &s = signature;
 		return signature_valid && f.format == s.format && f.width == s.width && f.height == s.height &&
-		       f.full_range == s.full_range && f.flip == s.flip && f.trc == s.trc &&
-		       f.flags == s.flags && f.max_luminance == s.max_luminance &&
+		       f.full_range == s.full_range && f.flip == s.flip && f.trc == s.trc && f.flags == s.flags &&
+		       f.max_luminance == s.max_luminance &&
 		       !std::memcmp(f.color_matrix, s.color_matrix, sizeof(f.color_matrix)) &&
 		       !std::memcmp(f.color_range_min, s.color_range_min, sizeof(f.color_range_min)) &&
 		       !std::memcmp(f.color_range_max, s.color_range_max, sizeof(f.color_range_max));
@@ -115,16 +115,18 @@ void status(void *opaque, calldata_t *args)
 	calldata_set_int(args, "processed", counter(f.processed.load(std::memory_order_relaxed)));
 	calldata_set_int(args, "fallback", counter(f.fallback.load(std::memory_order_relaxed)));
 	calldata_set_int(args, "bypassed", counter(f.bypassed.load(std::memory_order_relaxed)));
-	calldata_set_int(args, "strength", static_cast<long long>(f.control.load(std::memory_order_acquire) & strength_mask));
+	calldata_set_int(args, "strength",
+			 static_cast<long long>(f.control.load(std::memory_order_acquire) & strength_mask));
 }
 void *create(obs_data_t *settings, obs_source_t *source)
 {
 	try {
 		auto state = std::make_unique<Filter>(source, strength(settings));
 		signal_handler_connect(obs_source_get_signal_handler(source), "enable", invalidate_signal, state.get());
-		proc_handler_add(obs_source_get_proc_handler(source),
-				 "void starter_async_video_filter_v1(out int queued, out int processed, out int fallback, out int bypassed, out int strength)",
-				 status, state.get());
+		proc_handler_add(
+			obs_source_get_proc_handler(source),
+			"void starter_async_video_filter_v1(out int queued, out int processed, out int fallback, out int bypassed, out int strength)",
+			status, state.get());
 		return state.release();
 	} catch (...) {
 		blog(LOG_ERROR, "[%s] Could not allocate/start async video filter", STARTER_MODULE_ID);
@@ -149,8 +151,8 @@ obs_source_frame *filter(void *opaque, obs_source_frame *frame)
 	auto *parent = obs_filter_get_parent(f.source);
 	const auto control = f.control.load(std::memory_order_acquire);
 	if (!parent || obs_source_get_deinterlace_mode(parent) != OBS_DEINTERLACE_MODE_DISABLE ||
-	    (frame->format != VIDEO_FORMAT_RGBA && frame->format != VIDEO_FORMAT_BGRA) ||
-	    !frame->full_range || (frame->trc != VIDEO_TRC_DEFAULT && frame->trc != VIDEO_TRC_SRGB)) {
+	    (frame->format != VIDEO_FORMAT_RGBA && frame->format != VIDEO_FORMAT_BGRA) || !frame->full_range ||
+	    (frame->trc != VIDEO_TRC_DEFAULT && frame->trc != VIDEO_TRC_SRGB)) {
 		f.reset();
 		f.bypassed.fetch_add(1, std::memory_order_relaxed);
 		return frame;
@@ -159,8 +161,9 @@ obs_source_frame *filter(void *opaque, obs_source_frame *frame)
 		f.pipe.reset();
 	f.remember(*frame);
 	const auto result = f.pipe.submit(frame->data[0], frame->linesize[0], frame->width, frame->height,
-					 frame->format == VIDEO_FORMAT_BGRA, static_cast<uint32_t>(control & strength_mask),
-					 control, frame->timestamp, Pipe::Clock::now());
+					  frame->format == VIDEO_FORMAT_BGRA,
+					  static_cast<uint32_t>(control & strength_mask), control, frame->timestamp,
+					  Pipe::Clock::now());
 	switch (result.kind) {
 	case Pipe::Kind::Bypass:
 		f.bypassed.fetch_add(1, std::memory_order_relaxed);
@@ -185,8 +188,14 @@ obs_source_frame *filter(void *opaque, obs_source_frame *frame)
 	frame->timestamp = result.timestamp;
 	return frame;
 }
-const char *name(void *) { return obs_module_text("AsyncVideoFilter.Name"); }
-void defaults(obs_data_t *settings) { obs_data_set_default_int(settings, "strength", 100); }
+const char *name(void *)
+{
+	return obs_module_text("AsyncVideoFilter.Name");
+}
+void defaults(obs_data_t *settings)
+{
+	obs_data_set_default_int(settings, "strength", 100);
+}
 obs_properties_t *properties(void *)
 {
 	auto *props = obs_properties_create();

@@ -94,5 +94,4 @@ if(NOT TARGET OBS::libobs)
       endif()
     endif()
   endif()
-
 endif()

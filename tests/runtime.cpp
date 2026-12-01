@@ -214,11 +214,13 @@ static bool mailbox()
 	done = true;
 	reader.join();
 	CHECK(ok && last == total + 3 && received + overwritten == total);
-	std::printf("mailbox: %llu consumed, %llu superseded\n",
-		    static_cast<unsigned long long>(received), static_cast<unsigned long long>(overwritten));
+	std::printf("mailbox: %llu consumed, %llu superseded\n", static_cast<unsigned long long>(received),
+		    static_cast<unsigned long long>(overwritten));
 
 	// Allocate large payload slots once, then mutate in-place.
-	struct Payload { std::vector<unsigned char> bytes; };
+	struct Payload {
+		std::vector<unsigned char> bytes;
+	};
 	LatestMailbox<Payload> buffers([] { return Payload{std::vector<unsigned char>(1024, 0)}; });
 	CHECK(!buffers.publish([](Payload &p) noexcept { p.bytes[17] = 42; }));
 	bool value = false;
@@ -369,8 +371,14 @@ static bool async_frame_concurrent()
 	constexpr uint64_t count = 10000;
 	unsigned processed = 0, raw = 0;
 	for (uint64_t i = 1; i <= count && ok; ++i) {
-		uint8_t pixel[8] = {static_cast<uint8_t>(i), static_cast<uint8_t>(i >> 2),
-				    static_cast<uint8_t>(i >> 4), static_cast<uint8_t>(i >> 1), 77, 77, 77, 77};
+		uint8_t pixel[8] = {static_cast<uint8_t>(i),
+				    static_cast<uint8_t>(i >> 2),
+				    static_cast<uint8_t>(i >> 4),
+				    static_cast<uint8_t>(i >> 1),
+				    77,
+				    77,
+				    77,
+				    77};
 		uint8_t original[4];
 		std::memcpy(original, pixel, 4);
 		const uint64_t epoch = i / 97;
@@ -398,8 +406,8 @@ static bool async_frame_concurrent()
 	stop.store(true, std::memory_order_release);
 	worker.join();
 	CHECK(ok && processed + raw > 9000);
-	std::printf("Async concurrent frames: PASS (%u processed, %u fallback, %u worker completions)\n",
-		    processed, raw, completed.load());
+	std::printf("Async concurrent frames: PASS (%u processed, %u fallback, %u worker completions)\n", processed,
+		    raw, completed.load());
 	return true;
 }
 
@@ -410,7 +418,7 @@ static bool captured_frame_meter()
 	const auto t = Meter::Clock::time_point{};
 	const auto epoch = meter->generation();
 	uint8_t pixels[24] = {100, 50, 20, 255, 50, 100, 200, 128, 99, 99, 99, 99,
-			      0, 10, 20, 255, 10, 20, 30, 0, 88, 88, 88, 88};
+			      0,   10, 20, 255, 10, 20,  30,  0,   88, 88, 88, 88};
 	CHECK(!meter->read(t).available);
 	CHECK(!meter->offer(pixels, 7, 2, 2, epoch, t));
 	CHECK(!meter->offer(pixels, 12, 9, 2, epoch, t));
@@ -436,58 +444,58 @@ static bool captured_frame_meter()
 
 static bool rendered_frame_processor()
 {
-	using Pipe=RenderedFrameProcessor<8,8>;
+	using Pipe = RenderedFrameProcessor<8, 8>;
 	Pipe pipe;
-	const auto t=Pipe::Clock::time_point{};
-	const auto epoch=pipe.generation();
-	uint8_t a[12]={100,50,20,128, 0,100,200,255, 99,99,99,99};
-	uint8_t b[12]={20,40,60,255, 255,0,0,128, 88,88,88,88};
-	CHECK(!pipe.offer(a,7,2,1,epoch,t));
-	CHECK(!pipe.offer(a,12,9,1,epoch,t));
-	CHECK(pipe.offer(a,12,2,1,epoch,t));
-	CHECK(pipe.offer(b,12,2,1,epoch,t+10ms));
-	CHECK(pipe.superseded()==1);
-	std::memset(b,0,sizeof(b));
+	const auto t = Pipe::Clock::time_point{};
+	const auto epoch = pipe.generation();
+	uint8_t a[12] = {100, 50, 20, 128, 0, 100, 200, 255, 99, 99, 99, 99};
+	uint8_t b[12] = {20, 40, 60, 255, 255, 0, 0, 128, 88, 88, 88, 88};
+	CHECK(!pipe.offer(a, 7, 2, 1, epoch, t));
+	CHECK(!pipe.offer(a, 12, 9, 1, epoch, t));
+	CHECK(pipe.offer(a, 12, 2, 1, epoch, t));
+	CHECK(pipe.offer(b, 12, 2, 1, epoch, t + 10ms));
+	CHECK(pipe.superseded() == 1);
+	std::memset(b, 0, sizeof(b));
 	CHECK(pipe.process_one());
-	bool valid=false;
-	CHECK(pipe.consume(2,1,t+20ms,[&](const auto &info,const uint8_t *p) noexcept {
-		valid=info.sequence==2 && info.captured==t+10ms && p[0]==36 && p[1]==36 && p[2]==36 &&
-		      p[3]==255 && p[4]==77 && p[5]==77 && p[6]==77 && p[7]==128;
+	bool valid = false;
+	CHECK(pipe.consume(2, 1, t + 20ms, [&](const auto &info, const uint8_t *p) noexcept {
+		valid = info.sequence == 2 && info.captured == t + 10ms && p[0] == 36 && p[1] == 36 && p[2] == 36 &&
+			p[3] == 255 && p[4] == 77 && p[5] == 77 && p[6] == 77 && p[7] == 128;
 	}));
 	CHECK(valid);
-	CHECK(!pipe.consume(2,1,t+20ms,[](const auto &,const uint8_t *) noexcept {}));
-	CHECK(pipe.offer(a,12,2,1,epoch,t+30ms));
+	CHECK(!pipe.consume(2, 1, t + 20ms, [](const auto &, const uint8_t *) noexcept {}));
+	CHECK(pipe.offer(a, 12, 2, 1, epoch, t + 30ms));
 	CHECK(pipe.process_one());
-	CHECK(!pipe.consume(2,1,t+400ms,[](const auto &,const uint8_t *) noexcept {}));
-	CHECK(pipe.offer(a,12,2,1,epoch,t+410ms));
+	CHECK(!pipe.consume(2, 1, t + 400ms, [](const auto &, const uint8_t *) noexcept {}));
+	CHECK(pipe.offer(a, 12, 2, 1, epoch, t + 410ms));
 	CHECK(pipe.process_one());
 	pipe.invalidate();
-	CHECK(!pipe.consume(2,1,t+420ms,[](const auto &,const uint8_t *) noexcept {}));
-	CHECK(!pipe.offer(a,12,2,1,epoch,t+430ms));
-	CHECK(pipe.offer(a,12,2,1,pipe.generation(),t+430ms));
+	CHECK(!pipe.consume(2, 1, t + 420ms, [](const auto &, const uint8_t *) noexcept {}));
+	CHECK(!pipe.offer(a, 12, 2, 1, epoch, t + 430ms));
+	CHECK(pipe.offer(a, 12, 2, 1, pipe.generation(), t + 430ms));
 	CHECK(pipe.process_one());
-	CHECK(!pipe.consume(1,2,t+440ms,[](const auto &,const uint8_t *) noexcept {}));
-	CHECK(pipe.offer(a,12,2,1,pipe.generation(),t+450ms));
+	CHECK(!pipe.consume(1, 2, t + 440ms, [](const auto &, const uint8_t *) noexcept {}));
+	CHECK(pipe.offer(a, 12, 2, 1, pipe.generation(), t + 450ms));
 	CHECK(pipe.process_one());
-	CHECK(pipe.consume(2,1,t+460ms,[](const auto &,const uint8_t *) noexcept {}));
+	CHECK(pipe.consume(2, 1, t + 460ms, [](const auto &, const uint8_t *) noexcept {}));
 	// An unread output can be replaced. The graphics consumer must check
 	// the returned tag again after a control transition during upload.
-	CHECK(pipe.offer(a,12,2,1,pipe.generation(),t+470ms));
+	CHECK(pipe.offer(a, 12, 2, 1, pipe.generation(), t + 470ms));
 	CHECK(pipe.process_one());
-	CHECK(pipe.offer(a,12,2,1,pipe.generation(),t+480ms));
-	CHECK(pipe.process_one() && pipe.replaced()==1);
-	bool retired=false;
-	CHECK(pipe.consume(2,1,t+490ms,[&](const auto &info,const uint8_t *) noexcept {
+	CHECK(pipe.offer(a, 12, 2, 1, pipe.generation(), t + 480ms));
+	CHECK(pipe.process_one() && pipe.replaced() == 1);
+	bool retired = false;
+	CHECK(pipe.consume(2, 1, t + 490ms, [&](const auto &info, const uint8_t *) noexcept {
 		pipe.invalidate();
-		retired=!pipe.fresh(info,2,1,t+490ms);
+		retired = !pipe.fresh(info, 2, 1, t + 490ms);
 	}));
 	CHECK(retired);
-	CHECK(pipe.offer(a,12,2,1,pipe.generation(),t+500ms));
-	CHECK(pipe.process_one([](const auto &,const uint8_t *,uint8_t *out) noexcept {
-		out[0]=42; // partial failure must never publish pixels
+	CHECK(pipe.offer(a, 12, 2, 1, pipe.generation(), t + 500ms));
+	CHECK(pipe.process_one([](const auto &, const uint8_t *, uint8_t *out) noexcept {
+		out[0] = 42; // partial failure must never publish pixels
 		return false;
 	}));
-	CHECK(!pipe.consume(2,1,t+510ms,[](const auto &,const uint8_t *) noexcept {}));
+	CHECK(!pipe.consume(2, 1, t + 510ms, [](const auto &, const uint8_t *) noexcept {}));
 	std::puts("Rendered frame processor: PASS (owned pixels, supersession, stale/epoch/geometry rejection)");
 	return true;
 }
@@ -495,34 +503,39 @@ static bool rendered_frame_processor()
 static bool pixel_preprocessing()
 {
 	using namespace pixels;
-	const uint8_t grid[] = {255,0,0,7, 0,255,0,8, 99,99,99,99, 0,0,255,9, 255,255,255,10};
-	uint8_t rgb[8] = {99,99,99,99,99,99,99,99};
-	CHECK(resize_rgb({grid,sizeof(grid),2,2,12,false},{rgb,8,1,1,8}));
-	CHECK(rgb[0]==128 && rgb[1]==128 && rgb[2]==128 && rgb[3]==99 && rgb[7]==99);
-	const Norm norm{{1.0f/255,0.017f,-0.005f},{-1,0.2f,1}};
-	for (auto shape : {std::array<uint32_t,4>{1,1,19,13},{19,13,19,13},{31,17,9,8},
-			   {17,19,35,21},{1920,1080,224,224},{1920,1080,640,360}}) {
-		const auto sw=shape[0],sh=shape[1],dw=shape[2],dh=shape[3];
-		const size_t stride=sw*4+5, count=size_t(dw)*dh*3, out_stride=dw*3+7;
-		std::vector<uint8_t> input((sh-1)*stride+sw*4+1), a((dh-1)*out_stride+dw*3+1,99), b(a);
-		std::vector<float> ref(count+1,77), result(ref);
-		uint32_t seed=17;
-		for (auto &byte:input) {
-			seed=seed*1664525u+1013904223u;
-			byte=static_cast<uint8_t>(seed>>24);
+	const uint8_t grid[] = {255, 0, 0, 7, 0, 255, 0, 8, 99, 99, 99, 99, 0, 0, 255, 9, 255, 255, 255, 10};
+	uint8_t rgb[8] = {99, 99, 99, 99, 99, 99, 99, 99};
+	CHECK(resize_rgb({grid, sizeof(grid), 2, 2, 12, false}, {rgb, 8, 1, 1, 8}));
+	CHECK(rgb[0] == 128 && rgb[1] == 128 && rgb[2] == 128 && rgb[3] == 99 && rgb[7] == 99);
+	const Norm norm{{1.0f / 255, 0.017f, -0.005f}, {-1, 0.2f, 1}};
+	for (auto shape : {std::array<uint32_t, 4>{1, 1, 19, 13},
+			   {19, 13, 19, 13},
+			   {31, 17, 9, 8},
+			   {17, 19, 35, 21},
+			   {1920, 1080, 224, 224},
+			   {1920, 1080, 640, 360}}) {
+		const auto sw = shape[0], sh = shape[1], dw = shape[2], dh = shape[3];
+		const size_t stride = sw * 4 + 5, count = size_t(dw) * dh * 3, out_stride = dw * 3 + 7;
+		std::vector<uint8_t> input((sh - 1) * stride + sw * 4 + 1), a((dh - 1) * out_stride + dw * 3 + 1, 99),
+			b(a);
+		std::vector<float> ref(count + 1, 77), result(ref);
+		uint32_t seed = 17;
+		for (auto &byte : input) {
+			seed = seed * 1664525u + 1013904223u;
+			byte = static_cast<uint8_t>(seed >> 24);
 		}
-		for (bool bgra:{false,true}) {
-			const ImageView src{input.data()+1,input.size()-1,sw,sh,stride,bgra};
-			CHECK(reference_resize_rgb(src,{a.data(),a.size(),dw,dh,out_stride}));
-			CHECK(resize_rgb(src,{b.data(),b.size(),dw,dh,out_stride}));
-			CHECK(a==b && a.back()==99);
-			CHECK(reference_tensor(src,{ref.data(),ref.size(),dw,dh},norm));
-			CHECK(tensor(src,{result.data(),result.size(),dw,dh},norm));
-			CHECK(ref==result && result.back()==77);
-			CHECK(!tensor(src,{result.data(),count-1,dw,dh},norm));
-			CHECK(ref==result);
-			CHECK(!resize_rgb(src,{b.data(),b.size(),dw,dh,1}));
-			CHECK(a==b);
+		for (bool bgra : {false, true}) {
+			const ImageView src{input.data() + 1, input.size() - 1, sw, sh, stride, bgra};
+			CHECK(reference_resize_rgb(src, {a.data(), a.size(), dw, dh, out_stride}));
+			CHECK(resize_rgb(src, {b.data(), b.size(), dw, dh, out_stride}));
+			CHECK(a == b && a.back() == 99);
+			CHECK(reference_tensor(src, {ref.data(), ref.size(), dw, dh}, norm));
+			CHECK(tensor(src, {result.data(), result.size(), dw, dh}, norm));
+			CHECK(ref == result && result.back() == 77);
+			CHECK(!tensor(src, {result.data(), count - 1, dw, dh}, norm));
+			CHECK(ref == result);
+			CHECK(!resize_rgb(src, {b.data(), b.size(), dw, dh, 1}));
+			CHECK(a == b);
 		}
 	}
 	std::puts("Pixel preprocessing: PASS (strided RGB, half-pixel Q8, CHW normalization, bounds)");
@@ -550,8 +563,10 @@ static bool rust_pixels()
 		for (bool bgra : {false, true})
 			for (uint32_t strength : {0u, 1u, 17u, 63u, 99u, 100u}) {
 				pixels::reference_gray(src, expected.data() + 1, count, strength, bgra);
-				CHECK(starter_pixels_gray_v1(src, count * 4, actual.data() + 1, count * 4, strength, bgra) == 1);
-				CHECK(std::equal(expected.data() + 1, expected.data() + 1 + count * 4, actual.data() + 1));
+				CHECK(starter_pixels_gray_v1(src, count * 4, actual.data() + 1, count * 4, strength,
+							     bgra) == 1);
+				CHECK(std::equal(expected.data() + 1, expected.data() + 1 + count * 4,
+						 actual.data() + 1));
 			}
 	}
 	std::printf("Rust pixel ABI: PASS (%s, exact C++ parity)\n", backend == 2 ? "AVX2" : "scalar");
@@ -561,59 +576,69 @@ static bool rust_pixels()
 
 static bool asset_worker()
 {
-    std::mutex gate;
-    std::condition_variable cv;
-    bool entered=false, release=false;
-    std::atomic<int> decoded{0}, failures{0};
-    AssetWorker<int,int,2> worker([&](const int &request)->std::optional<int>{
-        ++decoded;
-        if(request==1){
-            std::unique_lock<std::mutex> l(gate);
-            entered=true;cv.notify_all();
-            cv.wait(l,[&]{return release;});
-        }
-        if(request<0){++failures;return std::nullopt;}
-        return request*10;
-    });
-    worker.request(0,1);
-    {
-        std::unique_lock<std::mutex> l(gate);
-        if(!cv.wait_for(l,2s,[&]{return entered;})){
-            release=true;cv.notify_all();return false;
-        }
-    }
-    worker.request(0,2);
-    worker.request(0,3);
-    worker.request(1,4);
-    {std::lock_guard<std::mutex> l(gate);release=true;}
-    cv.notify_all();
-    auto await=[&](size_t slot,int expected){
-        const auto deadline=std::chrono::steady_clock::now()+3s;
-        while(std::chrono::steady_clock::now()<deadline){
-            if(auto result=worker.take(slot))return *result==expected;
-            std::this_thread::sleep_for(1ms);
-        }
-        return false;
-    };
-    CHECK(await(0,30));
-    CHECK(await(1,40));
-    CHECK(decoded==3);
-    worker.request(0,-1);
-    const auto deadline=std::chrono::steady_clock::now()+3s;
-    while(failures<3&&std::chrono::steady_clock::now()<deadline)
-        std::this_thread::sleep_for(1ms);
-    CHECK(failures==3);
-    CHECK(!worker.take(0));
-    worker.request(0,5);
-    CHECK(await(0,50));
-    worker.request(1,6);
-    worker.cancel(1);
-    CHECK(!worker.take(1));
-    worker.stop();
-    CHECK(!worker.request(0,7));
-    CHECK(!worker.take(0));
-    std::puts("Asset worker: PASS (latest wins, fair slots, bounded retries, cancellation, shutdown)");
-    return true;
+	std::mutex gate;
+	std::condition_variable cv;
+	bool entered = false, release = false;
+	std::atomic<int> decoded{0}, failures{0};
+	AssetWorker<int, int, 2> worker([&](const int &request) -> std::optional<int> {
+		++decoded;
+		if (request == 1) {
+			std::unique_lock<std::mutex> l(gate);
+			entered = true;
+			cv.notify_all();
+			cv.wait(l, [&] { return release; });
+		}
+		if (request < 0) {
+			++failures;
+			return std::nullopt;
+		}
+		return request * 10;
+	});
+	worker.request(0, 1);
+	{
+		std::unique_lock<std::mutex> l(gate);
+		if (!cv.wait_for(l, 2s, [&] { return entered; })) {
+			release = true;
+			cv.notify_all();
+			return false;
+		}
+	}
+	worker.request(0, 2);
+	worker.request(0, 3);
+	worker.request(1, 4);
+	{
+		std::lock_guard<std::mutex> l(gate);
+		release = true;
+	}
+	cv.notify_all();
+	auto await = [&](size_t slot, int expected) {
+		const auto deadline = std::chrono::steady_clock::now() + 3s;
+		while (std::chrono::steady_clock::now() < deadline) {
+			if (auto result = worker.take(slot))
+				return *result == expected;
+			std::this_thread::sleep_for(1ms);
+		}
+		return false;
+	};
+	CHECK(await(0, 30));
+	CHECK(await(1, 40));
+	CHECK(decoded == 3);
+	worker.request(0, -1);
+	const auto deadline = std::chrono::steady_clock::now() + 3s;
+	while (failures < 3 && std::chrono::steady_clock::now() < deadline)
+		std::this_thread::sleep_for(1ms);
+	CHECK(failures == 3);
+	CHECK(!worker.take(0));
+	worker.request(0, 5);
+	CHECK(await(0, 50));
+	worker.request(1, 6);
+	worker.cancel(1);
+	CHECK(!worker.take(1));
+	worker.stop();
+	CHECK(!worker.request(0, 7));
+	CHECK(!worker.take(0));
+	std::puts("Asset worker: PASS (latest wins, fair slots, bounded retries, cancellation, shutdown)");
+	return true;
 }
 
 int main()
@@ -622,8 +647,11 @@ int main()
 	if (!rust_pixels())
 		return 1;
 #endif
-	if (!asset_worker() || !ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() || !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing() || !rendered_frame_processor())
+	if (!asset_worker() || !ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() ||
+	    !async_frame_processing() || !async_frame_concurrent() || !captured_frame_meter() ||
+	    !pixel_preprocessing() || !rendered_frame_processor())
 		return 1;
-	std::puts("Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");
+	std::puts(
+		"Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");
 	return 0;
 }

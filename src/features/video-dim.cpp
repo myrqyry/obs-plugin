@@ -23,7 +23,7 @@ void update(void *data, obs_data_t *settings)
 	if (!std::isfinite(value))
 		value = 1.0;
 	static_cast<Dim *>(data)->multiplier.store(static_cast<float>(std::clamp(value, 0.0, 1.0)),
-						 std::memory_order_relaxed);
+						   std::memory_order_relaxed);
 }
 void destroy(void *data)
 {
@@ -90,7 +90,7 @@ void render(void *data, gs_effect_t *)
 		return;
 	}
 	if (!obs_source_process_filter_begin_with_color_space(state->context, gs_get_format_from_space(space), space,
-							     OBS_ALLOW_DIRECT_RENDERING))
+							      OBS_ALLOW_DIRECT_RENDERING))
 		return;
 	gs_effect_set_float(state->multiplier_param, multiplier);
 	const starter::runtime::BlendScope blend;

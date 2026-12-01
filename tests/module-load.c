@@ -5,16 +5,17 @@
 static bool direct_registered(void)
 {
 	const char *id;
-	for (size_t i=0;obs_enum_filter_types(i,&id);++i)
-		if (!strcmp(id,STARTER_MODULE_ID ".cuda-gl-edge")) return true;
+	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
+		if (!strcmp(id, STARTER_MODULE_ID ".cuda-gl-edge"))
+			return true;
 	return false;
 }
 #ifndef STARTER_GPU_WORKER_FILTER
 static bool gpu_worker_registered(void)
 {
 	const char *id;
-	for (size_t i=0; obs_enum_filter_types(i,&id); ++i)
-		if (!strcmp(id,STARTER_MODULE_ID ".gpu-worker-filter"))
+	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
+		if (!strcmp(id, STARTER_MODULE_ID ".gpu-worker-filter"))
 			return true;
 	return false;
 }
@@ -133,16 +134,17 @@ int main(int argc, char **argv)
 		return 5;
 	}
 #ifdef STARTER_CUDA_GL_EDGE
-	if(!direct_registered()) {
+	if (!direct_registered()) {
 #else
-	if(direct_registered()) {
+	if (direct_registered()) {
 #endif
-		fprintf(stderr,"Unexpected direct CUDA GL filter registration\n");
-		obs_shutdown();return 6;
+		fprintf(stderr, "Unexpected direct CUDA GL filter registration\n");
+		obs_shutdown();
+		return 6;
 	}
 #ifndef STARTER_GPU_WORKER_FILTER
 	if (gpu_worker_registered()) {
-		fprintf(stderr,"Unselected GPU worker filter registered\n");
+		fprintf(stderr, "Unselected GPU worker filter registered\n");
 		obs_shutdown();
 		return 6;
 	}

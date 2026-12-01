@@ -126,11 +126,12 @@ void *create(obs_data_t *settings, obs_source_t *source)
 	try {
 		auto state = std::make_unique<Capture>(source, get_rate(settings));
 		signal_handler_connect(obs_source_get_signal_handler(source), "enable", invalidate_signal, state.get());
-		proc_handler_add(obs_source_get_proc_handler(source),
-				 "void starter_gpu_capture_v1(out bool available, out int sequence, out int width, "
-				 "out int height, out int age_ms, out float red, out float green, out float blue, "
-				 "out float alpha, out int staged, out int mapped, out int failures, out int superseded, out int rate)",
-				 status, state.get());
+		proc_handler_add(
+			obs_source_get_proc_handler(source),
+			"void starter_gpu_capture_v1(out bool available, out int sequence, out int width, "
+			"out int height, out int age_ms, out float red, out float green, out float blue, "
+			"out float alpha, out int staged, out int mapped, out int failures, out int superseded, out int rate)",
+			status, state.get());
 		return state.release();
 	} catch (...) {
 		blog(LOG_ERROR, "[%s] Could not allocate/start GPU capture worker", STARTER_MODULE_ID);
@@ -150,8 +151,14 @@ void update(void *opaque, obs_data_t *settings)
 	if (state.rate.exchange(rate, std::memory_order_acq_rel) != rate)
 		state.meter.invalidate();
 }
-const char *name(void *) { return obs_module_text("GpuCapture.Name"); }
-void defaults(obs_data_t *settings) { obs_data_set_default_int(settings, "rate", 5); }
+const char *name(void *)
+{
+	return obs_module_text("GpuCapture.Name");
+}
+void defaults(obs_data_t *settings)
+{
+	obs_data_set_default_int(settings, "rate", 5);
+}
 obs_properties_t *properties(void *)
 {
 	auto *props = obs_properties_create();
@@ -185,9 +192,9 @@ void render(void *opaque, gs_effect_t *)
 		state.supported = false;
 	}
 	auto *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
-	if (!rate || !width || !height || width > max_width || height > max_height ||
-	    space != GS_CS_SRGB || gs_get_color_space() != GS_CS_SRGB || !effect ||
-	    !gs_effect_get_param_by_name(effect, "image") || !gs_effect_get_technique(effect, "Draw")) {
+	if (!rate || !width || !height || width > max_width || height > max_height || space != GS_CS_SRGB ||
+	    gs_get_color_space() != GS_CS_SRGB || !effect || !gs_effect_get_param_by_name(effect, "image") ||
+	    !gs_effect_get_technique(effect, "Draw")) {
 		if (state.supported) {
 			if (auto next = state.meter.invalidate_if_current(state.epoch))
 				state.epoch = *next;
@@ -218,13 +225,12 @@ void render(void *opaque, gs_effect_t *)
 	// on the driver; OBS exposes no portable readiness/fence query here.
 	if (state.pending && now - state.captured >= 16ms) {
 		state.pending = false;
-		if (state.pending_epoch == state.meter.generation() &&
-		    now - state.captured < Meter::freshness) {
+		if (state.pending_epoch == state.meter.generation() && now - state.captured < Meter::freshness) {
 			uint8_t *bytes = nullptr;
 			uint32_t stride = 0;
 			const bool mapped = gs_stagesurface_map(state.surface, &bytes, &stride);
 			const bool copied = mapped && state.meter.offer(bytes, stride, width, height,
-									 state.pending_epoch, state.captured);
+									state.pending_epoch, state.captured);
 			if (mapped)
 				gs_stagesurface_unmap(state.surface);
 			if (copied)
@@ -249,7 +255,7 @@ void render(void *opaque, gs_effect_t *)
 		obs_source_skip_video_filter(state.source);
 		return;
 	}
-	auto *texture = starter::runtime::capture_sdr_rgba(state.source,state.target,width,height);
+	auto *texture = starter::runtime::capture_sdr_rgba(state.source, state.target, width, height);
 	if (!texture) {
 		state.fault(now);
 		obs_source_skip_video_filter(state.source);

@@ -57,7 +57,8 @@ int main()
 		std::printf("%zu pixels sums: C++ %.4f ms, Rust %.4f ms\n", count, cpp_time, rust_time);
 		for (uint32_t strength : {63u, 100u}) {
 			cpp_gray(src.data(), cpp.data(), count, strength);
-			if (!starter_pixels_gray_v1(src.data(), src.size(), rust.data(), rust.size(), strength, 0) || cpp != rust)
+			if (!starter_pixels_gray_v1(src.data(), src.size(), rust.data(), rust.size(), strength, 0) ||
+			    cpp != rust)
 				return 2;
 			const auto c = measure([&](unsigned i) {
 				asm volatile("" ::: "memory");

@@ -10,7 +10,11 @@ option(STARTER_ENABLE_CUDA_GL_EDGE "Build optional direct CUDA/OpenGL edge filte
 option(STARTER_ENABLE_ONNX_EDGE "Enable local ONNX edge model mode in gpu-worker-filter" OFF)
 option(STARTER_ENABLE_RUST_PIXELS "Use optional Rust pixel kernels (native Linux x86_64)" OFF)
 option(ENABLE_TESTS "Build the starter regression tests" OFF)
-option(STARTER_ENABLE_PORTABLE_TESTS "Build only the SDK-independent runtime primitive test when ENABLE_TESTS is off" OFF)
+option(
+  STARTER_ENABLE_PORTABLE_TESTS
+  "Build only the SDK-independent runtime primitive test when ENABLE_TESTS is off"
+  OFF
+)
 option(STARTER_ENABLE_HOST_PROBE "Build the non-distributed OBS frontend test module" OFF)
 if("native-dock" IN_LIST STARTER_FEATURES)
   set(ENABLE_FRONTEND_API ON)
@@ -71,14 +75,24 @@ foreach(_feature IN LISTS STARTER_FEATURES)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE "STARTER_${_define}")
 endforeach()
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE STARTER_MODULE_ID="${_name}")
-if("audio-analysis" IN_LIST STARTER_FEATURES OR "async-video" IN_LIST STARTER_FEATURES OR "async-video-filter" IN_LIST STARTER_FEATURES OR "gpu-capture" IN_LIST STARTER_FEATURES OR "gpu-worker-filter" IN_LIST STARTER_FEATURES)
+if(
+  "audio-analysis" IN_LIST STARTER_FEATURES
+  OR "async-video" IN_LIST STARTER_FEATURES
+  OR "async-video-filter" IN_LIST STARTER_FEATURES
+  OR "gpu-capture" IN_LIST STARTER_FEATURES
+  OR "gpu-worker-filter" IN_LIST STARTER_FEATURES
+)
   find_package(Threads REQUIRED)
   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Threads::Threads)
 endif()
 
 if(STARTER_ENABLE_RUST_PIXELS)
   include(rust-pixels)
-  if("gpu-capture" IN_LIST STARTER_FEATURES OR "async-video-filter" IN_LIST STARTER_FEATURES OR "gpu-worker-filter" IN_LIST STARTER_FEATURES)
+  if(
+    "gpu-capture" IN_LIST STARTER_FEATURES
+    OR "async-video-filter" IN_LIST STARTER_FEATURES
+    OR "gpu-worker-filter" IN_LIST STARTER_FEATURES
+  )
     starter_link_rust_pixels(${CMAKE_PROJECT_NAME})
   endif()
 endif()
@@ -106,17 +120,25 @@ if(STARTER_ENABLE_CUDA_GL_EDGE)
     message(FATAL_ERROR "Invalid STARTER_CUDA_GL_ARCH")
   endif()
   set(_cuda_obj "${CMAKE_CURRENT_BINARY_DIR}/starter-cuda-gl-edge.o")
-  file(GLOB _cuda_headers CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/*.hpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/*.cuh" "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/*.h")
-  add_custom_command(OUTPUT "${_cuda_obj}"
-    COMMAND "${CUDAToolkit_NVCC_EXECUTABLE}" -std=c++17 -O3 --fmad=false -arch=${STARTER_CUDA_GL_ARCH}
-      -Xcompiler=-fPIC,-fvisibility=hidden
-      "$<$<BOOL:${STARTER_ENABLE_RUST_PIXELS}>:-DSTARTER_RUST_PIXELS>"
-      "-DSTARTER_MODULE_ID=\"${_name}\""
-      "-I${STARTER_ONNX_INCLUDE_DIR}"
+  file(
+    GLOB _cuda_headers
+    CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/*.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/*.cuh"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/*.h"
+  )
+  add_custom_command(
+    OUTPUT "${_cuda_obj}"
+    COMMAND
+      "${CUDAToolkit_NVCC_EXECUTABLE}" -std=c++17 -O3 --fmad=false -arch=${STARTER_CUDA_GL_ARCH}
+      -Xcompiler=-fPIC,-fvisibility=hidden "$<$<BOOL:${STARTER_ENABLE_RUST_PIXELS}>:-DSTARTER_RUST_PIXELS>"
+      "-DSTARTER_MODULE_ID=\"${_name}\"" "-I${STARTER_ONNX_INCLUDE_DIR}"
       "$<$<BOOL:$<TARGET_PROPERTY:OBS::libobs,INTERFACE_INCLUDE_DIRECTORIES>>:-I$<JOIN:$<TARGET_PROPERTY:OBS::libobs,INTERFACE_INCLUDE_DIRECTORIES>,;-I>>"
       -c "${CMAKE_CURRENT_SOURCE_DIR}/src/features/cuda-gl-edge.cu" -o "${_cuda_obj}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/features/cuda-gl-edge.cu" ${_cuda_headers}
-    VERBATIM COMMAND_EXPAND_LISTS)
+    VERBATIM
+    COMMAND_EXPAND_LISTS
+  )
   set_source_files_properties("${_cuda_obj}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
   target_sources(${CMAKE_PROJECT_NAME} PRIVATE "${_cuda_obj}")
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE STARTER_CUDA_GL_EDGE)
@@ -149,11 +171,22 @@ if(ENABLE_TESTS)
     if(NOT STARTER_TEST_ONNX_PROVIDER MATCHES "^(cpu|cuda)$")
       message(FATAL_ERROR "Invalid STARTER_TEST_ONNX_PROVIDER")
     endif()
-    if((STARTER_TEST_ONNX_RUNTIME AND NOT STARTER_TEST_ONNX_MODEL) OR
-       (STARTER_TEST_ONNX_MODEL AND NOT STARTER_TEST_ONNX_RUNTIME))
+    if(
+      (STARTER_TEST_ONNX_RUNTIME AND NOT STARTER_TEST_ONNX_MODEL)
+      OR (STARTER_TEST_ONNX_MODEL AND NOT STARTER_TEST_ONNX_RUNTIME)
+    )
       message(FATAL_ERROR "Specify both actual-model test paths or neither")
     endif()
-    if(STARTER_TEST_DIRECT_GL AND (NOT STARTER_ENABLE_CUDA_GL_EDGE OR NOT STARTER_TEST_ONNX_PROVIDER STREQUAL "cuda" OR NOT STARTER_TEST_ONNX_RUNTIME OR NOT STARTER_TEST_ONNX_MODEL))
+    if(
+      STARTER_TEST_DIRECT_GL
+      AND
+        (
+          NOT STARTER_ENABLE_CUDA_GL_EDGE
+          OR NOT STARTER_TEST_ONNX_PROVIDER STREQUAL "cuda"
+          OR NOT STARTER_TEST_ONNX_RUNTIME
+          OR NOT STARTER_TEST_ONNX_MODEL
+        )
+    )
       message(FATAL_ERROR "Direct GL test requires enabled filter, CUDA and both actual-model test paths")
     endif()
     add_executable(template-onnx-test tests/onnx-model.cpp)
@@ -164,7 +197,11 @@ if(ENABLE_TESTS)
       starter_link_rust_pixels(template-onnx-test)
     endif()
     if(STARTER_TEST_ONNX_RUNTIME AND STARTER_TEST_ONNX_MODEL)
-      add_test(NAME onnx-actual-model COMMAND template-onnx-test "${STARTER_TEST_ONNX_RUNTIME}" "${STARTER_TEST_ONNX_MODEL}" "${STARTER_TEST_ONNX_PROVIDER}")
+      add_test(
+        NAME onnx-actual-model
+        COMMAND
+          template-onnx-test "${STARTER_TEST_ONNX_RUNTIME}" "${STARTER_TEST_ONNX_MODEL}" "${STARTER_TEST_ONNX_PROVIDER}"
+      )
       set_tests_properties(onnx-actual-model PROPERTIES TIMEOUT 60)
       if(STARTER_TEST_CUDA_BINDING)
         if(NOT STARTER_TEST_ONNX_PROVIDER STREQUAL "cuda")
@@ -211,8 +248,10 @@ if(ENABLE_TESTS)
     if(STARTER_ENABLE_CUDA_GL_EDGE)
       target_compile_definitions(template-module-test PRIVATE STARTER_CUDA_GL_EDGE)
     endif()
-    add_test(NAME module-load COMMAND template-module-test
-      "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>" "${CMAKE_CURRENT_SOURCE_DIR}/data")
+    add_test(
+      NAME module-load
+      COMMAND template-module-test "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>" "${CMAKE_CURRENT_SOURCE_DIR}/data"
+    )
     if(STARTER_ENABLE_ONNX_EDGE AND STARTER_TEST_ONNX_RUNTIME AND STARTER_TEST_ONNX_MODEL)
       target_compile_definitions(template-module-test PRIVATE STARTER_TEST_ONNX_EDGE)
       target_sources(template-module-test PRIVATE tests/onnx-readback.cpp)
@@ -222,7 +261,12 @@ if(ENABLE_TESTS)
       if(STARTER_ENABLE_RUST_PIXELS AND NOT "gpu-capture" IN_LIST STARTER_FEATURES)
         starter_link_rust_pixels(template-module-test)
       endif()
-      set_tests_properties(module-load PROPERTIES ENVIRONMENT "STARTER_ONNX_RUNTIME=${STARTER_TEST_ONNX_RUNTIME};STARTER_TEST_ONNX_MODEL=${STARTER_TEST_ONNX_MODEL};STARTER_TEST_ONNX_PROVIDER=${STARTER_TEST_ONNX_PROVIDER}")
+      set_tests_properties(
+        module-load
+        PROPERTIES
+          ENVIRONMENT
+            "STARTER_ONNX_RUNTIME=${STARTER_TEST_ONNX_RUNTIME};STARTER_TEST_ONNX_MODEL=${STARTER_TEST_ONNX_MODEL};STARTER_TEST_ONNX_PROVIDER=${STARTER_TEST_ONNX_PROVIDER}"
+      )
     endif()
     if(STARTER_ENABLE_ONNX_EDGE AND STARTER_TEST_ONNX_RUNTIME AND STARTER_TEST_ONNX_MODEL AND STARTER_TEST_CUDA_BINDING)
       set_property(TEST module-load APPEND PROPERTY ENVIRONMENT "STARTER_TEST_CUDA_BINDING=1")
@@ -238,8 +282,10 @@ if(ENABLE_TESTS)
         message(FATAL_ERROR "Selected test SDK does not contain libobs graphics assets")
       endif()
       set_tests_properties(module-load PROPERTIES WORKING_DIRECTORY "${STARTER_TEST_SDK_PREFIX}")
-      target_compile_definitions(template-module-test PRIVATE
-        STARTER_TEST_LIBOBS_DATA="${STARTER_TEST_SDK_PREFIX}/share/obs/libobs/default.effect")
+      target_compile_definitions(
+        template-module-test
+        PRIVATE STARTER_TEST_LIBOBS_DATA="${STARTER_TEST_SDK_PREFIX}/share/obs/libobs/default.effect"
+      )
     endif()
   endif()
   if("native-dock" IN_LIST STARTER_FEATURES)

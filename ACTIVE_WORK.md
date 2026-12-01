@@ -969,3 +969,22 @@ No sustained FPS, hard RT deadline, Windows/macOS, multi-device,
 arbitrary models, A/V sync, full 512-combination or new sanitizer claim.
 README now leads with maintained starter and direct-filter instructions;
 engineering guide updated to actual scheduler contract. No live install.
+
+## Hosted push qualification and formatting follow-up
+
+GitHub Actions run 46576696110: Windows, macOS and Ubuntu default
+legacy build/package/upload jobs passed; only clang-format and gersemi
+failed. This is hosted build/package evidence, not native Windows/macOS
+runtime qualification or a shared-engine matrix pass. Reproduced both
+formatting failures locally with the exact CI versions (clang-format
+19.1.1, gersemi 0.21.0). Applied formatting to affected C/C++ and
+CMake files, including the already committed asset-worker additions.
+Both original CI wrappers now pass for the full changed-file set
+since 953e8d5. Generator 10/10, manifest 3/3, CPack privacy 1/1,
+OBS32 generated all-feature default 6/6 and physical CUDA+Rust direct
+8/8 passed, including the asset-worker regression. Evidence:
+ /tmp/obs-format-ci.YbreZh/{clang-red,gersemi-red,default-test,direct-test}.log
+For future pushes, run the actual formatter wrappers with CI's
+versions against changed files before committing. Do not substitute
+clang-format 18 or disable the checks. Hosted rerun still needs
+verification.

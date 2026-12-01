@@ -120,8 +120,8 @@ public:
 		changed_.notify_one();
 		return changed_.wait_for(lock, 5s, [&] { return finished_; });
 	}
-	bool check(uint64_t offered, uint64_t dropped, uint64_t accepted,
-		   uint64_t stale, uint64_t last, uint64_t successes)
+	bool check(uint64_t offered, uint64_t dropped, uint64_t accepted, uint64_t stale, uint64_t last,
+		   uint64_t successes)
 	{
 		Observation observation;
 		Result result;
@@ -129,16 +129,21 @@ public:
 		const bool got = result_.consume([&](const Result &value) noexcept { result = value; });
 		const float expected = static_cast<float>(last) / 16.0f;
 		return read && got && generation_.is_current(result.generation) && result.sequence == last &&
-		       result.first_left == expected && result.first_right == -expected &&
-		       offered_ == offered && dropped_ == dropped && bad_ == 0 &&
-		       observation.accepted == accepted && observation.stale == stale &&
-		       observation.last == last && observation.errors == 0 && observation.successful == successes &&
-		       !result_.consume([](const Result &) noexcept {});
+		       result.first_left == expected && result.first_right == -expected && offered_ == offered &&
+		       dropped_ == dropped && bad_ == 0 && observation.accepted == accepted &&
+		       observation.stale == stale && observation.last == last && observation.errors == 0 &&
+		       observation.successful == successes && !result_.consume([](const Result &) noexcept {});
 	}
 };
 
-const char *name(void *) { return "Starter handoff fixture"; }
-void *create(obs_data_t *, obs_source_t *source) { return source; }
+const char *name(void *)
+{
+	return "Starter handoff fixture";
+}
+void *create(obs_data_t *, obs_source_t *source)
+{
+	return source;
+}
 void destroy(void *) {}
 
 void send(obs_source_t *source, uint64_t sequence, uint64_t start)

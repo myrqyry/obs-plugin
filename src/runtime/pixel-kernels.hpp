@@ -20,8 +20,7 @@ inline void reference_gray(const uint8_t *input, uint8_t *output, size_t count, 
 	for (size_t i = 0; i < count * 4; i += 4) {
 		const auto *p = input + i;
 		auto *q = output + i;
-		const unsigned gray = (77u * p[bgra ? 2 : 0] + 150u * p[1] +
-				       29u * p[bgra ? 0 : 2] + 128u) / 256u;
+		const unsigned gray = (77u * p[bgra ? 2 : 0] + 150u * p[1] + 29u * p[bgra ? 0 : 2] + 128u) / 256u;
 		for (unsigned c = 0; c < 3; ++c)
 			q[c] = static_cast<uint8_t>((p[c] * (100u - strength) + gray * strength + 50u) / 100u);
 		q[3] = p[3];
