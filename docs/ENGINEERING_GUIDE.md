@@ -377,6 +377,22 @@ presentation or atomic combined counters. Test both frame identity
 and real rendered output; verify forced misses and concurrent
 generation changes independently of host scheduling.
 
+#### Coalesced worker wakeups
+
+Use WorkerWake for one waiting video/control worker when the producer
+can safely enter the OS. Publish the mailbox payload or revision before
+notifying. An atomic pending flag coalesces duplicate publications into
+one persistent libobs semaphore token; the consumer clears that flag
+after acquiring the token, then reads current work. This closes the
+sleep-boundary lost-wakeup race of a condition variable signaled without
+a synchronized predicate. It is not a frame-counting queue. The worker
+can consume a newer payload than the token originally signaled. No
+application mutex is acquired by notify, but the semaphore post can
+enter the OS; do not use it on a hard real-time audio callback. Stop
+and join before destroying the semaphore. Keep generation and resource
+ownership independent of wakeup state. Measure latency rather than
+assuming a fixed wake-to-execution time.
+
 #### Concrete asynchronous audio-analysis recipe
 
 The optional audio-analysis archetype is a real production consumer of
@@ -386,9 +402,10 @@ obsolete analysis, but a recorder or streaming STT pipeline cannot
 silently substitute this for an ordered sample queue. The filter returns
 the original OBS buffer immediately after copying bounded owned planes.
 The worker measures finite-sample aggregate RMS/peak; readers reject
-disabled/retired/stale snapshots. Its 5 ms polling cadence avoids worker
-notification from the callback; measure actual scheduling cost before
-adopting it for large instance counts. With a strong reference to the
+disabled/retired/stale snapshots. Its 5 ms active cadence backs off to
+50 ms when disabled or idle; control-lane enable/shutdown can wake it.
+The audio callback performs no OS notification or worker mutex operation.
+Measure wake overhead and first-block latency for the actual workload. With a strong reference to the
 specific filter, call its starter_audio_analysis_v1 proc from a
 non-real-time consumer. The outputs are available (bool), sequence,
 frames, channels, age_ms, invalid_samples, superseded, rejected (int),

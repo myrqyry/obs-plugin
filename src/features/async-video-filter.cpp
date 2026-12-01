@@ -2,9 +2,8 @@
 #include "../runtime/async-frame-processor.hpp"
 
 #include <atomic>
-#include <condition_variable>
+#include "../runtime/worker-wake.hpp"
 #include <limits>
-#include <mutex>
 #include <thread>
 
 namespace {
@@ -19,9 +18,7 @@ struct Filter {
 	// Packed revision/strength; one coherent control read per callback.
 	std::atomic<uint64_t> control;
 	std::atomic<uint64_t> queued{0}, processed{0}, fallback{0}, bypassed{0};
-	std::mutex mutex;
-	std::condition_variable changed;
-	bool stopping = false;
+	starter::runtime::WorkerWake wake;
 	std::thread worker;
 	// Only the callback lane reads/writes format metadata.
 	obs_source_frame signature{};
@@ -30,22 +27,13 @@ struct Filter {
 	Filter(obs_source_t *s, uint32_t strength) : source(s), control(control_step | strength)
 	{
 		worker = std::thread([this] {
-			std::unique_lock<std::mutex> lock(mutex);
-			while (!stopping) {
-				lock.unlock();
+			while (wake.wait())
 				pipe.process_one();
-				lock.lock();
-				changed.wait_for(lock, 2ms, [this] { return stopping; });
-			}
 		});
 	}
 	~Filter()
 	{
-		{
-			std::lock_guard<std::mutex> lock(mutex);
-			stopping = true;
-		}
-		changed.notify_one();
+		wake.stop();
 		worker.join();
 	}
 	void invalidate() noexcept { control.fetch_add(control_step, std::memory_order_acq_rel); }
@@ -164,6 +152,8 @@ obs_source_frame *filter(void *opaque, obs_source_frame *frame)
 					  frame->format == VIDEO_FORMAT_BGRA,
 					  static_cast<uint32_t>(control & strength_mask), control, frame->timestamp,
 					  Pipe::Clock::now());
+	if (result.kind != Pipe::Kind::Bypass)
+		f.wake.notify();
 	switch (result.kind) {
 	case Pipe::Kind::Bypass:
 		f.bypassed.fetch_add(1, std::memory_order_relaxed);

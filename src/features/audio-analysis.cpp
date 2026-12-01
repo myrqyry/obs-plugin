@@ -18,7 +18,7 @@ struct AnalysisFilter {
 	Meter meter;
 	std::mutex mutex;
 	std::condition_variable changed;
-	bool stopping = false;
+	bool stopping = false, control_changed = false;
 	std::thread worker;
 
 	explicit AnalysisFilter(obs_source_t *context) : source(context)
@@ -27,11 +27,18 @@ struct AnalysisFilter {
 		// subsequent host enable signals retire the current generation.
 		worker = std::thread([this] {
 			std::unique_lock<std::mutex> lock(mutex);
+			unsigned idle = 0;
 			while (!stopping) {
+				control_changed = false;
 				lock.unlock();
-				meter.process_one();
+				const bool processed = meter.process_one();
 				lock.lock();
-				changed.wait_for(lock, 5ms, [this] { return stopping; });
+				idle = processed || control_changed ? 0 : std::min(idle + 1, 20u);
+				// No OS wake or mutex acquisition from filter_audio.
+				// Active streams keep the original 5 ms cadence;
+				// after ~100 ms without a block, poll at 50 ms.
+				const auto delay = meter.enabled() && idle < 20 ? 5ms : 50ms;
+				changed.wait_for(lock, delay, [this] { return stopping || control_changed; });
 			}
 		});
 	}
@@ -73,7 +80,13 @@ void read_proc(void *opaque, calldata_t *args)
 
 void enabled_changed(void *opaque, calldata_t *args)
 {
-	static_cast<AnalysisFilter *>(opaque)->meter.set_enabled(calldata_bool(args, "enabled"));
+	auto &state = *static_cast<AnalysisFilter *>(opaque);
+	state.meter.set_enabled(calldata_bool(args, "enabled"));
+	{
+		std::lock_guard<std::mutex> lock(state.mutex);
+		state.control_changed = true;
+	}
+	state.changed.notify_one();
 }
 void removed(void *opaque, obs_source_t *)
 {

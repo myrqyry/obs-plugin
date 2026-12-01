@@ -6,6 +6,7 @@
 #include "runtime/realtime-snapshot.hpp"
 #include "runtime/latest-mailbox.hpp"
 #include "runtime/worker-state.hpp"
+#include "runtime/worker-wake.hpp"
 #include <array>
 #include <chrono>
 #include <condition_variable>
@@ -165,6 +166,39 @@ void send(obs_source_t *source, uint64_t sequence, uint64_t start)
 	right.fill(99.0f);
 }
 
+bool exercise_wake()
+{
+	WorkerWake wake;
+	// No worker yet: these publications must produce exactly one token.
+	if (!wake.notify() || wake.notify())
+		return false;
+	std::atomic<unsigned> offered{0}, received{0}, wakes{0};
+	std::thread worker([&] {
+		while (wake.wait()) {
+			const auto latest = offered.load(std::memory_order_acquire);
+			wakes.fetch_add(1);
+			received.store(latest, std::memory_order_release);
+		}
+	});
+	auto deadline = std::chrono::steady_clock::now() + 2s;
+	while (wakes.load() == 0 && std::chrono::steady_clock::now() < deadline)
+		std::this_thread::sleep_for(1ms);
+	std::this_thread::sleep_for(50ms);
+	const bool idle = wakes.load() == 1;
+	for (unsigned i = 1; i <= 20000; ++i) {
+		offered.store(i, std::memory_order_release);
+		wake.notify();
+	}
+	deadline = std::chrono::steady_clock::now() + 2s;
+	while (received.load() != 20000 && std::chrono::steady_clock::now() < deadline)
+		std::this_thread::sleep_for(1ms);
+	const bool ok = idle && received.load() == 20000;
+	wake.stop();
+	worker.join();
+	std::fprintf(stderr, "Worker wake: %s (coalescing, burst, idle, stop)\n", ok ? "PASS" : "FAIL");
+	return ok;
+}
+
 bool exercise()
 {
 	obs_audio_info audio{};
@@ -210,7 +244,7 @@ int main()
 {
 	if (!obs_startup("en-US", nullptr, nullptr))
 		return 1;
-	const bool ok = exercise();
+	const bool ok = exercise_wake() && exercise();
 	obs_shutdown();
 	std::fprintf(stderr, "Runtime OBS audio: %s (callback copy, overflow, stale epoch, latest result, shutdown)\n",
 		     ok ? "PASS" : "FAIL");

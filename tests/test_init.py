@@ -43,9 +43,16 @@ class InitPluginTests(unittest.TestCase):
                              (ROOT / "docs/ENGINEERING_GUIDE.md").read_bytes())
             self.assertFalse((dest / "docs/PATTERN_SOURCES.md").exists())
             self.assertTrue((dest / "src/features/cuda-gl-edge.cu").is_file())
-            for name in ("cuda-driver.hpp", "cuda-gl-edge.cuh", "onnx-edge.hpp", "rendered-rgba.hpp", "rendered-frame-processor.hpp", "pixel-preprocess.hpp", "pixel-kernels.h", "pixel-kernels.hpp", "captured-frame-meter.hpp", "async-frame-processor.hpp", "audio-block-analysis.hpp", "spsc-ring.hpp", "realtime-snapshot.hpp", "latest-mailbox.hpp",
-                         "worker-state.hpp", "graphics-scope.hpp"):
-                header = Path("src/runtime") / name
+            # Every tracked runtime helper is inherited byte-for-byte,
+            # including new helpers without a second manual inventory.
+            runtime = subprocess.check_output(
+                ["git", "ls-files", "-z", "--", "src/runtime/"], cwd=ROOT
+            ).split(b"\0")
+            expected_runtime = {Path(name.decode("utf-8")) for name in runtime if name}
+            self.assertTrue(expected_runtime)
+            actual_runtime = {p.relative_to(dest) for p in (dest / "src/runtime").rglob("*") if p.is_file()}
+            self.assertEqual(actual_runtime, expected_runtime)
+            for header in expected_runtime:
                 self.assertEqual((dest / header).read_bytes(), (ROOT / header).read_bytes())
             for name in ("Cargo.toml", "Cargo.lock", "src/lib.rs", "src/preprocess.rs"):
                 rust = Path("src/rust/pixels") / name

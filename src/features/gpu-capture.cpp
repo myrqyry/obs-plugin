@@ -4,9 +4,8 @@
 #include "../runtime/rendered-rgba.hpp"
 
 #include <algorithm>
-#include <condition_variable>
+#include "../runtime/worker-wake.hpp"
 #include <limits>
-#include <mutex>
 #include <thread>
 
 namespace {
@@ -21,9 +20,7 @@ struct Capture {
 	Meter meter;
 	std::atomic<uint32_t> rate{5};
 	std::atomic<uint64_t> staged{0}, mapped{0}, failures{0};
-	std::mutex mutex;
-	std::condition_variable changed;
-	bool stopping = false;
+	starter::runtime::WorkerWake wake;
 	std::thread worker;
 
 	// Graphics-context lane only. Never transfer a mapped GPU address or
@@ -38,22 +35,13 @@ struct Capture {
 	Capture(obs_source_t *s, uint32_t fps) : source(s), rate(fps)
 	{
 		worker = std::thread([this] {
-			std::unique_lock<std::mutex> lock(mutex);
-			while (!stopping) {
-				lock.unlock();
+			while (wake.wait())
 				meter.process_one();
-				lock.lock();
-				changed.wait_for(lock, 5ms, [this] { return stopping; });
-			}
 		});
 	}
 	~Capture()
 	{
-		{
-			std::lock_guard<std::mutex> lock(mutex);
-			stopping = true;
-		}
-		changed.notify_one();
+		wake.stop();
 		worker.join();
 		const starter::runtime::GraphicsScope graphics;
 		if (surface)
@@ -233,9 +221,10 @@ void render(void *opaque, gs_effect_t *)
 									state.pending_epoch, state.captured);
 			if (mapped)
 				gs_stagesurface_unmap(state.surface);
-			if (copied)
+			if (copied) {
 				state.mapped.fetch_add(1, std::memory_order_relaxed);
-			else {
+				state.wake.notify();
+			} else {
 				state.fault(now);
 				obs_source_skip_video_filter(state.source);
 				return;

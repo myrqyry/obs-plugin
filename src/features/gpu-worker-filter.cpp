@@ -9,7 +9,7 @@
 #include <cstdlib>
 #endif
 #include <algorithm>
-#include <condition_variable>
+#include "../runtime/worker-wake.hpp"
 #include <limits>
 #include <mutex>
 #include <thread>
@@ -29,7 +29,7 @@ struct WorkerFilter {
 	std::atomic<uint32_t> rate{5};
 	std::atomic<uint64_t> staged{0}, mapped{0}, failures{0};
 	std::mutex mutex;
-	std::condition_variable changed;
+	starter::runtime::WorkerWake wake;
 	bool stopping = false;
 	std::thread worker;
 
@@ -158,8 +158,9 @@ struct WorkerFilter {
 				lock.unlock();
 				pipe.process_one();
 #endif
+				if (!wake.wait())
+					break;
 				lock.lock();
-				changed.wait_for(lock, 5ms, [this] { return stopping; });
 			}
 		});
 	}
@@ -169,7 +170,7 @@ struct WorkerFilter {
 			std::lock_guard<std::mutex> lock(mutex);
 			stopping = true;
 		}
-		changed.notify_one();
+		wake.stop();
 		worker.join();
 		const starter::runtime::GraphicsScope graphics;
 		if (surface)
@@ -302,6 +303,7 @@ void update(void *opaque, obs_data_t *settings)
 			state.revision.fetch_add(1, std::memory_order_acq_rel);
 			state.pipe.invalidate();
 			state.model_state.store(path[0] ? 1 : 0, std::memory_order_release);
+			state.wake.notify();
 		}
 	}
 #endif
@@ -411,9 +413,10 @@ void render(void *opaque, gs_effect_t *)
 								       state.pending_epoch, state.captured);
 			if (mapped)
 				gs_stagesurface_unmap(state.surface);
-			if (copied)
+			if (copied) {
 				state.mapped.fetch_add(1, std::memory_order_relaxed);
-			else if (state.pending_epoch == state.pipe.generation()) {
+				state.wake.notify();
+			} else if (state.pending_epoch == state.pipe.generation()) {
 				state.fault(now);
 				state.visible.publish({});
 				obs_source_skip_video_filter(state.source);

@@ -1083,3 +1083,36 @@ Full all-nine feature Linux builds OBS32 GCC and OBS33 Clang
  /tmp/obs-headless-full.wyLz2k/{32,33}-test.log
 No Windows/macOS runtime evidence until actual hosted tests complete;
 graphics and desktop frontend qualification remain distinct.
+
+## Worker notification and adaptive audio polling (audit #16, partial #20)
+
+Four video/control workers (async-video-filter, gpu-capture,
+gpu-worker-filter, direct CUDA GL) now use WorkerWake, a C++17
+libobs semaphore wrapper with one coalesced pending token and
+stop-before-join. Publish before notify, acquire token then clear
+pending before consuming. No periodic idle polling, no application
+mutex on producer notify; OS semaphore post is not hard-RT-safe.
+Model revision changes wake workers; direct CUDA rate read once.
+Audio callback remains allocation/lock/notification-free: worker
+polls 5ms active, backs off to 50ms disabled or after ~100ms idle;
+enable/control and stop interrupt wait. First block after idle can
+wait longer; no measured microsecond latency guarantee. Async-video
+source retains its deadline pacing. No claim of resolving all CUDA
+state races or device-global synchronization.
+
+RED missing worker-wake.hpp; real SDK wake test coalesces before
+wait, observes one idle wake over 50ms, delivers latest of 20,000
+concurrent publications, and joins on stop. Full all-nine OBS32 GCC
+and OBS33 Clang default 6/6 each. Physical NVIDIA CUDA+Rust+direct
+all-nine builds OBS32 and OBS33 8/8 each; normal program pixels,
+invalid-model bypass/reload, mapped lease retirement, resize and
+installed probes all pass. Evidence
+/tmp/obs-worker-wake.ga15pq/{32,33}-wake-test.log
+/tmp/obs-worker-wake.ga15pq/{32,33}-cuda-{test,installed}.log
+Generator runtime inheritance assertions derive from actual tracked
+file set (audit #67), 10/10 generator, 3/3 manifest, 7/7 native
+adapter, exact pinned formatting pass. README and inherited skill
+updated. Native shared CI run 46588400287 stopped in fixture path
+comparison before SDK build on all three non-Linux hosts; canonical
+path correction f404b0d pushed; rerun 46589009116 dispatched. No
+new hosted runtime claim or performance measurement; no live install.

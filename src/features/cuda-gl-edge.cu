@@ -5,7 +5,7 @@
 #include "../runtime/worker-state.hpp"
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
+#include "../runtime/worker-wake.hpp"
 #include <cstdlib>
 #include <mutex>
 #include <thread>
@@ -90,7 +90,7 @@ struct Filter {
 	std::atomic<uint32_t> rate{5};
 	std::atomic<uint64_t> revision{0}, submitted{0}, completed{0}, presented{0}, retired{0}, failures{0};
 	std::mutex mutex;
-	std::condition_variable changed;
+	WorkerWake wake;
 	std::array<char, 4096> path{};
 	bool stopping = false;
 	std::thread worker;
@@ -193,7 +193,10 @@ struct Filter {
 				job.store(failed ? Failed : (ok ? Complete : Rejected), std::memory_order_release);
 				// Rejected work cannot authorize presentation.
 			}
-			changed.wait_for(lock, 2ms, [this] { return stopping; });
+			lock.unlock();
+			if (!wake.wait())
+				break;
+			lock.lock();
 		}
 	}
 	bool fresh(const Tag &tag, uint32_t w, uint32_t h, Clock::time_point now) const noexcept
@@ -263,7 +266,7 @@ struct Filter {
 			std::lock_guard<std::mutex> lock(mutex);
 			stopping = true;
 		}
-		changed.notify_one();
+		wake.stop();
 		worker.join();
 		GraphicsScope scope;
 		textures.clear();
@@ -333,9 +336,11 @@ void update(void *opaque, obs_data_t *settings)
 			s.revision.fetch_add(1, std::memory_order_release);
 			if (!s.poisoned.load(std::memory_order_acquire))
 				s.state.store(path[0] ? 1 : 0);
+			s.wake.notify();
 		}
 	}
-	if (s.rate.exchange(Filter::get_rate(settings)) != Filter::get_rate(settings))
+	const auto rate = Filter::get_rate(settings);
+	if (s.rate.exchange(rate) != rate)
 		s.generation.advance();
 }
 void defaults(obs_data_t *settings)
@@ -483,6 +488,7 @@ void render(void *opaque, gs_effect_t *)
 		s.next = now + std::chrono::milliseconds(1000 / rate);
 		s.submitted.fetch_add(1);
 		s.job.store(Queued, std::memory_order_release);
+		s.wake.notify();
 	} catch (const std::exception &e) {
 		blog(LOG_WARNING, "[%s] CUDA GL capture: %s", STARTER_MODULE_ID, e.what());
 		s.failures.fetch_add(1);

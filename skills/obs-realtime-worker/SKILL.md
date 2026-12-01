@@ -33,6 +33,13 @@ mutation owner rather than assuming all OBS callbacks share a thread.
    Distinguish no-progress startup from a previously advancing clock stall;
    only count continuous fresh observations while advancement is expected.
    A wake without an updated cancel predicate is not a stop mechanism.
+   For video/control use the libobs-backed WorkerWake when OS signaling
+   is acceptable. Publish before notify; one coalesced token survives
+   the sleep boundary. Do not implement an unlocked condition-variable
+   predicate with an assumed reliable notification. Keep hard real-time
+   audio callbacks free of OS signaling and worker mutexes; adapt idle
+   polling if latency requirements allow. Stop/join before destroying
+   the semaphore or payload storage.
 5. Force a blocked consumer, overflow, reset, stale result, failure/retry
    and shutdown in focused tests. Run runtime-primitives and
    runtime-obs-audio CTests as appropriate, then the real consumer path. For DSP use measurable signals and

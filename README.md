@@ -468,7 +468,7 @@ Three preallocated CPU slots reserve at most 23.73 MiB of RGBA pixel
 capacity per instance, plus a render texture and staging surface
 (7.91 MiB nominal pixel payload each at maximum dimensions; actual
 backend allocation/stride may differ). Old unread CPU frames may be
-superseded. The worker polls at 5 ms and publishes a small coherent
+superseded. Accepted captures wake the semaphore-driven worker, which publishes a small coherent
 RGBA channel-mean snapshot. Values are arithmetic averages of the
 captured RGBA bytes (0–255, including the captured premultiplied-alpha
 representation); they are not linear-light luminance or a colorimetry
@@ -517,7 +517,7 @@ The graphics lane renders the immediate upstream target into a reusable
 RGBA texrender at the selected sampling cadence, stages it, and maps
 one pending capture on a later render invocation at least 16 ms later.
 It copies active rows into independently owned CPU slots before
-unmapping. The CPU worker polls at 5 ms and publishes processed bytes
+unmapping. Accepted captures wake the CPU worker, which publishes processed bytes
 to a second latest-value mailbox. No OBS or graphics call occurs on
 that worker. The graphics lane accepts a compatible fresh result,
 copies active rows into a reusable dynamic RGBA texture using
@@ -794,8 +794,9 @@ successor is not drained. A flush invisible to the filter with otherwise
 continuous timestamps can still deliver one prior owned frame; do not
 claim atomic seek or renderer cuts. Do not use this simple policy
 unchanged for long-latency inference, synchronized multistream pipelines,
-GPU resources or interlaced input. The polling interval is 2 ms; neither
-processing rate nor end-to-end A/V synchronization has been benchmarked.
+GPU resources or interlaced input. Frame admission signals the waiting
+worker; neither scheduling latency nor end-to-end A/V synchronization has
+been benchmarked.
 
 The instance proc `starter_async_video_filter_v1` returns integer
 `queued`, `processed`, `fallback`, `bypassed` and `strength`.
@@ -830,12 +831,15 @@ a continuous recording, or a meter synchronized to video.
 The OBS audio callback copies a complete planar block into three
 preallocated, ownership-separated mailbox slots (up to eight channels,
 4096 frames per block, 384 KiB maximum raw float payload per instance).
-An independent worker polls every 5 ms, measures the newest pending block,
+An independent worker polls every 5 ms during active audio (50 ms
+when disabled or after roughly 100 ms without work), measures the newest pending block,
 and publishes a small coherent snapshot. Superseded blocks are discarded
 only for analysis. Malformed, empty or oversized blocks are rejected
 without affecting audio; no resize, allocation, worker lock, logging,
 or notification is performed in the filter's steady-state callback.
-The polling interval is not a measured scheduling/latency guarantee.
+Enable changes and shutdown wake it through the control lane; the first
+block after idle may wait for the longer interval. This is not a measured
+scheduling/latency guarantee.
 The worker joins before the filter state is destroyed.
 
 Other native plugins can call the instance's procedure while retaining
@@ -928,6 +932,8 @@ framework. Choose the ownership policy that matches the actual caller.
 | `spsc-ring.hpp` | Fixed power-of-two usable capacity; one producer/consumer, drop new, partial or exact write, consumer-only discard, reset while stopped |
 | `realtime-snapshot.hpp` | Three pinned slots, one serialized publisher and concurrent readers; bounded attempts may skip publication or read |
 | `latest-mailbox.hpp` | Three independently owned slots, one producer/consumer; supersede unread work, never overwrite an in-flight lease; optional preallocated payload factory |
+| `worker-wake.hpp` | libobs-backed coalesced semaphore wake for video/control workers; no callback mutex, may enter the OS, stop/join before destruction |
+| `asset-worker.hpp` | Bounded latest-wins CPU asset decoding slots with generation retirement and joined shutdown |
 | `worker-state.hpp` | Generation token, worker-owned monotonic progress, bounded 250/500/1000 ms retry admissions |
 | `graphics-scope.hpp` | Scoped explicit context entry, blend-state restoration and framebuffer sRGB restoration; guards do not acquire context implicitly in render |
 
