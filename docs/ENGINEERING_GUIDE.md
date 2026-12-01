@@ -349,6 +349,31 @@ inputs and outputs explicitly; release binding before tensors/allocator
 and session. For CPU-mediated callers, count the remaining host transfers;
 I/O binding alone is not zero-copy.
 
+For bound CUDA sessions, create a nonblocking stream in the retained
+primary context before session construction. Pass its pointer through
+ORT V2 user_compute_stream, check the configured pointer, and keep
+the stream alive until all provider objects are released. Use pinned
+host buffers for explicit stream-ordered tensor copies; allocate
+these lazily only for host-mediated processing. Preserve normal
+ORT Run provider synchronization for graph partitions and transfers.
+Do not assume that an external producer is synchronized by a
+session's own stream. Do not replace a global barrier with a private
+stream without first establishing all producer/consumer dependencies.
+NVIDIA's map/unmap ordering guarantees apply to the supplied stream,
+so the graphics resource set owns an interop stream independent of
+model reloads; the worker completes the map handoff before touching
+the arrays and completes its compute stream before graphics unmaps.
+If completion cannot be established, quarantine rather than free
+or reuse resources with an uncertain lease.
+
+Qualify warmed stream isolation by keeping another nonblocking stream
+pending during real inference, with a bounded escape for the test.
+A private stream handle or removal of an API call alone does not
+prove independent execution. The physical probe exercises both
+host-mediated and mapped inference and compares actual output.
+Do not generalize this to all graphs, provider versions, concurrent
+encoders, graphics interop calls or GPU scheduling overhead.
+
 The CUDA/OpenGL helper uses the actual OBS texture object only with the
 graphics context held and validates the matching CUDA device and mapped
 RGBA8 array extent. Graphics owns registration and map/unmap; compute

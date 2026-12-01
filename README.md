@@ -710,21 +710,28 @@ from the original CUDA Run path; requiring binding without CUDA is an
 error. It uses the local CUDA driver ABI dynamically, not a hard
 libcuda/libcudart dependency or CUDA toolkit requirement for the plugin
 build. ORT's CUDA allocator supplies the tensors; their memory location
-and device ordinal are checked. The worker uploads the normalized input,
-runs the bound session, synchronizes output, and downloads the edge
-tensor into reusable host storage. No silent alternate provider or
+and device ordinal are checked. The bound session owns a nonblocking device-0 primary-context CUDA
+stream, supplied through the ORT API 17 V2 `user_compute_stream` option.
+The option is checked before session creation; ordinary provider Run
+synchronization is retained. The host-mediated path lazily allocates
+pinned input/output tensor storage and reuses it, queues copies on that
+stream, runs the bound session, and synchronizes before consuming the
+downloaded edge tensor. For the 160x96 model this is 245,760 bytes of
+pinned host tensor storage; direct mapped consumers allocate none. No silent alternate provider or
 unbound fallback on failure. The existing CPU pixel handoff and OBS
 texture upload are still used in the production filter. The additional
 `model_bound` diagnostic indicates an initialized bound session, not
 confirmed inference or presentation.
 
 `OnnxEdge::device_input()`, `device_output()`, `model_width()`,
-`model_height()`, and `run_device()` allow a trusted device-side consumer
+`model_height()`, `compute_stream()`, and `run_device()` allow a trusted device-side consumer
 to prepare/read the session's tensors directly. These are borrowed
 addresses, not shared ownership. One worker owns the session; the caller
-must use device 0's primary CUDA context, synchronize its producer
-before inference, not access data during a run, and retire leases before
-destroying the session. CUDA readiness does not guarantee all graph
+must use device 0's primary CUDA context and either enqueue preparation
+on the borrowed compute stream or explicitly synchronize an external
+producer before inference. Do not access data during a run; retire
+leases before destroying the session. The stream outlives all its ORT
+objects. It must not be destroyed or shared with unrelated callers. CUDA readiness does not guarantee all graph
 partitions run on CUDA.
 
 The separately compiled `src/runtime/cuda-gl-edge.cuh`
@@ -734,15 +741,30 @@ conversion into a mapped output RGBA8 texture. It validates backend,
 matching CUDA device, texture geometry/format, nonaliased resources and
 mapped array extent. Alpha is preserved. No frame or tensor bytes pass
 through host memory in this bridge for the qualified graph; a four-byte
-finite-output status is copied to host. GPU copies, driver synchronization
+finite-output status is copied asynchronously to a persistent pinned host
+flag and checked after compute-stream completion. GPU copies, driver synchronization
 and mapping overhead are not ruled out.
 
 Graphics lane owns registration/map/unmap and the underlying textures.
 A persistent CUDA worker uses mapped arrays without acquiring the
-OBS graphics context. Completion must be established before unmap; do
+OBS graphics context. Each graphics resource set owns a separate
+nonblocking interop stream for map/unmap. The worker synchronizes
+that stream before touching the mapped arrays, executes preparation,
+bound inference and finishing on the session's compute stream,
+and synchronizes that stream before publishing completion. The
+graphics lane then unmaps using the original interop stream.
+There are no explicit device/context-wide synchronization calls
+in the starter's inference paths. Provider internals, allocation,
+driver interop and teardown may still synchronize or stall.
+Completion must be established before unmap; do
 not draw, overwrite, resize or destroy mapped resources. On failure,
 discard partial output and retire the job; fatal device/unmap failures
-require quarantine rather than reuse. The direct filter below uses
+require quarantine rather than reuse. If stream completion cannot
+be established, the production direct filter stops its worker,
+quarantines the mapped resources, surfaces, session, flag and streams,
+and bypasses until process restart. This intentionally retains one
+uncertain resource set per poisoned instance. Actual fatal device
+failure has not been injected. The direct filter below uses
 this helper in a bounded non-waiting scheduler. No portable D3D/Metal
 or cross-device path is implemented.
 
@@ -762,7 +784,11 @@ NVCC=/path/to/nvcc CUDA_GL_ARCH=sm_75 tests/verify-cuda-gl.sh \
 The probe renders real OBS textures, maps them, runs a persistent
 worker outside the graphics context, unmaps, renders the result, and
 compares actual readback with the host-mediated reference over changing
-frames and multiple source geometries. The benchmark compares serialized
+frames and multiple source geometries. Its isolation check holds a
+separate nonblocking stream pending while warmed host-mediated and
+mapped inference complete, using a bounded callback gate. A temporary
+negative control reintroducing a device-wide barrier is rejected.
+The benchmark compares serialized
 stage/map/copy + C++ preprocessing/CUDA Run/postprocess + dynamic
 upload submission against direct map/worker inference/unmap, excluding
 capture and verification draw/readback. This is not live-filter FPS or
@@ -814,7 +840,7 @@ unsupported output bypasses live video. Destruction joins the
 worker before destroying graphics resources. CUDA map/unmap,
 allocation, registration, synchronization and shutdown can still
 block; no hard latency/cancellation or fence-free guarantee.
-Fatal map/unmap/unregister errors quarantine the bounded resource set
+Fatal map/unmap/unregister or uncertain stream completion errors quarantine the bounded resource set
 rather than reusing potentially mapped textures; restart OBS after a
 poisoned driver state. This is a narrowly qualified local model
 example, not universal neural inference or an A/V sync filter.

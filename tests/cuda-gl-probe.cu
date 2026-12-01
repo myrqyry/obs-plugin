@@ -3,6 +3,7 @@
 #include "runtime/cuda-gl-edge.cuh"
 #include "runtime/rendered-rgba.hpp"
 #include <thread>
+#include <atomic>
 #include <condition_variable>
 #include <mutex>
 #include <memory>
@@ -114,6 +115,8 @@ public:
 				OnnxEdge bound(runtime, model, true, nullptr, true);
 				checked(cudaSetDevice(0));
 				DeviceFlag flag;
+				if (!bound.compute_stream())
+					throw std::runtime_error("Private compute stream absent");
 				std::unique_lock<std::mutex> lock(mutex);
 				ready = true;
 				changed.notify_all();
@@ -127,6 +130,9 @@ public:
 					std::exception_ptr failure;
 					try {
 						process(bound, *mapping, flag, width, height);
+						if (bound.host_transfer_bytes())
+							throw std::runtime_error(
+								"Direct inference allocated host tensor buffers");
 					} catch (...) {
 						failure = std::current_exception();
 					}
@@ -177,6 +183,63 @@ public:
 			std::rethrow_exception(error);
 	}
 };
+// Test a warmed inference while a separate nonblocking stream has
+// deliberately unfinished work. The callback never calls CUDA. A
+// bounded watchdog releases it even if a regression waits globally.
+template<class Run> static void check_stream_isolation(const char *label, Run run)
+{
+	struct Gate {
+		std::atomic<bool> entered{false}, release{false}, timed_out{false};
+	} gate;
+	InteropStream unrelated;
+	checked(cudaLaunchHostFunc(
+		unrelated.p,
+		[](void *opaque) {
+			auto &g = *static_cast<Gate *>(opaque);
+			g.entered.store(true, std::memory_order_release);
+			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+			while (!g.release.load(std::memory_order_acquire)) {
+				if (std::chrono::steady_clock::now() >= deadline) {
+					g.timed_out.store(true, std::memory_order_release);
+					break;
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+		},
+		&gate));
+	try {
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+		while (!gate.entered.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		if (!gate.entered.load(std::memory_order_acquire))
+			throw std::runtime_error("Unrelated stream gate did not start");
+		run();
+		const auto status = cudaStreamQuery(unrelated.p);
+		if (status != cudaErrorNotReady || gate.timed_out.load(std::memory_order_acquire))
+			throw std::runtime_error("Inference did not finish independently of unrelated stream");
+	} catch (...) {
+		gate.release.store(true, std::memory_order_release);
+		cudaStreamSynchronize(unrelated.p);
+		throw;
+	}
+	gate.release.store(true, std::memory_order_release);
+	checked(cudaStreamSynchronize(unrelated.p));
+	std::printf("CUDA stream isolation: PASS (%s completed while unrelated stream was pending)\n", label);
+}
+
+static void check_bound_host(const char *runtime, const char *path)
+{
+	OnnxEdge bound(runtime, path, true, nullptr, true);
+	const auto w = bound.model_width(), h = bound.model_height();
+	std::vector<uint8_t> input(size_t(w) * h * 4, 127), first(input.size()), second(input.size());
+	if (!bound.process(input.data(), first.data(), w, h))
+		throw std::runtime_error("Bound host warmup failed");
+	check_stream_isolation("bound host tensor transfers and inference", [&] {
+		if (!bound.process(input.data(), second.data(), w, h) || first != second)
+			throw std::runtime_error("Bound host result changed");
+	});
+}
+
 static void exercise(Worker &worker, OnnxEdge &reference, unsigned w, unsigned h)
 {
 	std::vector<uint8_t> pattern(size_t(w) * h * 4), expected(pattern.size()), captured(pattern.size()),
@@ -197,9 +260,14 @@ static void exercise(Worker &worker, OnnxEdge &reference, unsigned w, unsigned h
 	render_pattern(input.p, seed.p, w, h);
 	auto *source = gs_texrender_get_texture(input.p);
 	Registered in(source), out(output.p);
+	InteropStream interop;
+	unsigned flags = 0;
+	checked(cudaStreamGetFlags(interop.p, &flags));
+	if (flags != cudaStreamNonBlocking)
+		throw std::runtime_error("Interop stream is blocking");
 	bool rejected = false;
 	try {
-		Mapping invalid(in, in);
+		Mapping invalid(in, in, interop);
 	} catch (const std::runtime_error &) {
 		rejected = true;
 	}
@@ -240,10 +308,14 @@ static void exercise(Worker &worker, OnnxEdge &reference, unsigned w, unsigned h
 			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
 		begin = std::chrono::steady_clock::now();
 		{
-			Mapping map(in, out);
+			Mapping map(in, out, interop);
 			graphics.leave();
 			try {
-				worker.run(map, w, h);
+				if (frame == 1 && w == 127)
+					check_stream_isolation("actual mapped inference",
+							       [&] { worker.run(map, w, h); });
+				else
+					worker.run(map, w, h);
 			} catch (...) {
 				graphics.enter();
 				throw;
@@ -253,7 +325,7 @@ static void exercise(Worker &worker, OnnxEdge &reference, unsigned w, unsigned h
 		}
 		auto direct_ms =
 			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-		if (frame > 0) {
+		if (frame > 0 && !(frame == 1 && w == 127)) {
 			direct_times.push_back(direct_ms);
 			baseline_times.push_back(baseline_ms);
 		}
@@ -273,8 +345,9 @@ static void exercise(Worker &worker, OnnxEdge &reference, unsigned w, unsigned h
 	std::sort(direct_times.begin(), direct_times.end());
 	std::sort(baseline_times.begin(), baseline_times.end());
 	std::printf(
-		"CUDA GL texture round trip: PASS (%ux%u, warm median baseline %.3f ms, direct %.3f ms; 6 samples, excludes capture and validation draw/readback)\n",
-		w, h, (baseline_times[2] + baseline_times[3]) / 2, (direct_times[2] + direct_times[3]) / 2);
+		"CUDA GL texture round trip: PASS (%ux%u, warm median baseline %.3f ms, direct %.3f ms; 5 or 6 samples, excludes capture and validation draw/readback)\n",
+		w, h, (baseline_times[(baseline_times.size() - 1) / 2] + baseline_times[baseline_times.size() / 2]) / 2,
+		(direct_times[(direct_times.size() - 1) / 2] + direct_times[direct_times.size() / 2]) / 2);
 }
 int main(int argc, char **argv)
 {
@@ -296,6 +369,7 @@ int main(int argc, char **argv)
 		video.scale_type = OBS_SCALE_DISABLE;
 		if (obs_reset_video(&video) != OBS_VIDEO_SUCCESS)
 			throw std::runtime_error("OBS video init failed");
+		check_bound_host(argv[1], argv[2]);
 		OnnxEdge reference(argv[1], argv[2], true);
 		Worker worker(argv[1], argv[2]);
 		exercise(worker, reference, 127, 73);

@@ -28,6 +28,11 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
    a full-resolution option, and document interpolation/alpha changes.
    Do not downsample exact meters or claim transfer-byte savings are
    equivalent to measured latency savings.
+   For CUDA interop, map/unmap ordering is specific to the supplied
+   stream. Establish the interop-to-compute handoff, keep streams alive
+   across leases, verify completion before unmap, and quarantine an
+   uncertain lease. Test actual output with unrelated stream work pending
+   before claiming independent execution.
 4. Test at the failing boundary: effect compilation, parameter lookup,
    persisted value, final binding after intervening passes, then rendered
    pixels. Use known input and extreme values, simple diagnostic passes and

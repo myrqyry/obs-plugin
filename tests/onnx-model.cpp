@@ -37,7 +37,7 @@ int main(int argc, char **argv)
 			return 6;
 		if (std::string(argv[3]) == "cuda" && std::getenv("STARTER_TEST_CUDA_BINDING")) {
 			OnnxEdge bound(argv[1], argv[2], true, nullptr, true);
-			if (!bound.device_bound())
+			if (!bound.device_bound() || !bound.compute_stream() || bound.host_transfer_bytes() != 0)
 				return 11;
 			for (unsigned frame = 0; frame < 5; ++frame) {
 				for (size_t i = 0; i < input.size(); i += 4) {
@@ -51,8 +51,11 @@ int main(int argc, char **argv)
 					if (std::abs(int(out[i]) - int(other[i])) > 1)
 						return 13;
 			}
+			if (bound.host_transfer_bytes() !=
+			    size_t(bound.model_width()) * bound.model_height() * 4 * sizeof(float))
+				return 14;
 			std::puts(
-				"ONNX CUDA binding: PASS (resident buffers, changing input, alpha, reference parity)");
+				"ONNX CUDA binding: PASS (private stream, lazy pinned transfers, changing input, alpha, reference parity)");
 		}
 		const auto start = std::chrono::steady_clock::now();
 		for (unsigned i = 0; i < 10; ++i)

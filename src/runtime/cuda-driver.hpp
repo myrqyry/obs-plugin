@@ -7,6 +7,7 @@
 #include <type_traits>
 
 struct CUctx_st;
+struct CUstream_st;
 
 namespace starter::runtime {
 // Linux CUDA driver ABI subset, resolved from the system driver. No CUDA
@@ -15,6 +16,7 @@ namespace starter::runtime {
 class CudaDriver {
 	using Result = int;
 	using Context = CUctx_st *;
+	using Stream = CUstream_st *;
 	using DevicePtr = std::conditional_t<sizeof(void *) == 8, unsigned long long, unsigned int>;
 	void *library_ = nullptr;
 	Context context_ = nullptr;
@@ -22,9 +24,14 @@ class CudaDriver {
 	Result (*release_)(int) = nullptr;
 	Result (*push_)(Context) = nullptr;
 	Result (*pop_)(Context *) = nullptr;
-	Result (*htod_)(DevicePtr, const void *, size_t) = nullptr;
-	Result (*dtoh_)(void *, DevicePtr, size_t) = nullptr;
-	Result (*sync_)() = nullptr;
+	Result (*htod_)(DevicePtr, const void *, size_t, Stream) = nullptr;
+	Result (*dtoh_)(void *, DevicePtr, size_t, Stream) = nullptr;
+	Result (*alloc_host_)(void **, size_t, unsigned) = nullptr;
+	Result (*free_host_)(void *) = nullptr;
+	Stream stream_ = nullptr;
+	Result (*stream_create_)(Stream *, unsigned) = nullptr;
+	Result (*stream_destroy_)(Stream) = nullptr;
+	Result (*stream_sync_)(Stream) = nullptr;
 	Result (*error_)(Result, const char **) = nullptr;
 	template<class T> T symbol(const char *name)
 	{
@@ -35,6 +42,12 @@ class CudaDriver {
 	}
 	void close() noexcept
 	{
+		if (stream_ && context_ && push_ && pop_ && push_(context_) == 0) {
+			stream_sync_(stream_);
+			stream_destroy_(stream_);
+			Context popped = nullptr;
+			pop_(&popped);
+		}
 		if (context_ && release_)
 			release_(device_);
 		if (library_)
@@ -63,9 +76,13 @@ public:
 			release_ = symbol<decltype(release_)>("cuDevicePrimaryCtxRelease_v2");
 			push_ = symbol<decltype(push_)>("cuCtxPushCurrent_v2");
 			pop_ = symbol<decltype(pop_)>("cuCtxPopCurrent_v2");
-			htod_ = symbol<decltype(htod_)>("cuMemcpyHtoD_v2");
-			dtoh_ = symbol<decltype(dtoh_)>("cuMemcpyDtoH_v2");
-			sync_ = symbol<decltype(sync_)>("cuCtxSynchronize");
+			htod_ = symbol<decltype(htod_)>("cuMemcpyHtoDAsync_v2");
+			dtoh_ = symbol<decltype(dtoh_)>("cuMemcpyDtoHAsync_v2");
+			alloc_host_ = symbol<decltype(alloc_host_)>("cuMemHostAlloc");
+			free_host_ = symbol<decltype(free_host_)>("cuMemFreeHost");
+			stream_create_ = symbol<decltype(stream_create_)>("cuStreamCreate");
+			stream_destroy_ = symbol<decltype(stream_destroy_)>("cuStreamDestroy_v2");
+			stream_sync_ = symbol<decltype(stream_sync_)>("cuStreamSynchronize");
 			check(symbol<Result (*)(Context *, int)>("cuDevicePrimaryCtxRetain")(&context_, device_));
 		} catch (...) {
 			close();
@@ -88,14 +105,43 @@ public:
 		Scope(const Scope &) = delete;
 		Scope &operator=(const Scope &) = delete;
 	};
+	// Requires the retained primary context current. Host memory must
+	// remain pinned and alive until this stream has completed.
+	void *allocate_host(size_t n)
+	{
+		void *p = nullptr;
+		check(alloc_host_(&p, n, 0));
+		return p;
+	}
+	void free_host(void *p) noexcept
+	{
+		if (p)
+			free_host_(p);
+	}
 	void upload(void *device, const void *host, size_t n)
 	{
-		check(htod_(reinterpret_cast<uintptr_t>(device), host, n));
+		if (!stream_)
+			throw std::runtime_error("CUDA compute stream unavailable");
+		check(htod_(reinterpret_cast<uintptr_t>(device), host, n, stream_));
 	}
 	void download(void *host, const void *device, size_t n)
 	{
-		check(dtoh_(host, reinterpret_cast<uintptr_t>(device), n));
+		if (!stream_)
+			throw std::runtime_error("CUDA compute stream unavailable");
+		check(dtoh_(host, reinterpret_cast<uintptr_t>(device), n, stream_));
 	}
-	void synchronize() { check(sync_()); }
+	void create_stream()
+	{
+		Scope scope(*this);
+		if (!stream_)
+			check(stream_create_(&stream_, 1)); // CU_STREAM_NON_BLOCKING
+	}
+	void *stream() const noexcept { return stream_; }
+	void synchronize_stream()
+	{
+		if (!stream_)
+			throw std::runtime_error("CUDA compute stream unavailable");
+		check(stream_sync_(stream_));
+	}
 };
 } // namespace starter::runtime

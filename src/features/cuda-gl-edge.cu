@@ -32,15 +32,32 @@ struct Tag {
 	uint32_t width = 0, height = 0;
 	Clock::time_point captured{};
 };
-enum Job : unsigned { Idle, Queued, Complete, Failed, Rejected };
+enum Job : unsigned { Idle, Queued, Complete, Failed, Rejected, Uncertain };
 struct Textures {
 	gs_texrender_t *capture = nullptr;
 	gs_texture_t *capture_texture = nullptr;
 	gs_texture_t *output[2]{};
 	std::unique_ptr<Registered> input, registered[2];
+	std::unique_ptr<InteropStream> interop;
 	std::unique_ptr<Mapping> mapping;
 	int work = 0, display = -1;
 	uint32_t width = 0, height = 0;
+	// Do not run CUDA/GL destructors when ownership is uncertain.
+	// At most one resource set can be retained by a poisoned instance.
+	void quarantine() noexcept
+	{
+		mapping.release();
+		interop.release();
+		input.release();
+		for (auto &r : registered)
+			r.release();
+		capture = nullptr;
+		capture_texture = nullptr;
+		output[0] = output[1] = nullptr;
+		width = height = 0;
+		work = 0;
+		display = -1;
+	}
 	// Only called after worker completion, with OBS graphics context held.
 	// If the driver cannot unmap/unregister, quarantine the whole set.
 	bool clear() noexcept
@@ -59,15 +76,10 @@ struct Textures {
 		} catch (...) {
 			// Bounded leak on fatal driver failure; never touch a texture
 			// that CUDA might still own. Filter stays poisoned until restart.
-			mapping.release();
-			input.release();
-			for (auto &r : registered)
-				r.release();
-			capture = nullptr;
-			capture_texture = nullptr;
-			output[0] = output[1] = nullptr;
+			quarantine();
 			return false;
 		}
+		interop.reset();
 		if (capture)
 			gs_texrender_destroy(capture);
 		for (auto &p : output)
@@ -167,13 +179,17 @@ struct Filter {
 				break;
 			if (job.load(std::memory_order_acquire) == Queued) {
 				lock.unlock();
-				bool ok = false, failed = false;
+				bool ok = false, failed = false, uncertain = false;
 				if (model && flag && generation.is_current(pending.epoch) &&
 				    revision.load() == applied) {
 					try {
 						process(*model, *textures.mapping, *flag, pending.width,
 							pending.height);
 						ok = true;
+					} catch (const UncertainCompletion &e) {
+						uncertain = true;
+						blog(LOG_ERROR, "[%s] CUDA GL lease quarantined: %s", STARTER_MODULE_ID,
+						     e.what());
 					} catch (const std::exception &e) {
 						failed = true;
 						blog(LOG_WARNING, "[%s] CUDA GL inference: %s", STARTER_MODULE_ID,
@@ -181,6 +197,18 @@ struct Filter {
 					}
 				}
 				lock.lock();
+				if (uncertain) {
+					// Do not free worker resources while completion is
+					// unknown. The graphics lane quarantines its lease.
+					model.release();
+					flag.release();
+					poisoned.store(true, std::memory_order_release);
+					state.store(5);
+					generation.advance();
+					failures.fetch_add(1);
+					job.store(Uncertain, std::memory_order_release);
+					break;
+				}
 				if (failed) {
 					failures.fetch_add(1);
 					if (revision.load() == applied && !poisoned.load(std::memory_order_acquire)) {
@@ -225,6 +253,14 @@ struct Filter {
 	void poll(uint32_t w, uint32_t h, Clock::time_point now) noexcept
 	{
 		const auto j = job.load(std::memory_order_acquire);
+		if (j == Uncertain) {
+			textures.quarantine();
+			displayed = {};
+			pending = {};
+			visible.publish({});
+			job.store(Idle, std::memory_order_release);
+			return;
+		}
 		if (j != Complete && j != Failed && j != Rejected)
 			return;
 		bool unmapped = false;
@@ -239,14 +275,7 @@ struct Filter {
 		if (!unmapped) {
 			poison();
 			// Do not return an uncertain mapping to GL ownership.
-			textures.mapping.release();
-			textures.input.release();
-			for (auto &r : textures.registered)
-				r.release();
-			textures.capture = nullptr;
-			textures.output[0] = textures.output[1] = nullptr;
-			textures.width = textures.height = 0;
-			textures.display = -1;
+			textures.quarantine();
 			return;
 		}
 		if (j == Complete && state.load() == 3 && fresh(pending, w, h, now)) {
@@ -269,7 +298,10 @@ struct Filter {
 		wake.stop();
 		worker.join();
 		GraphicsScope scope;
-		textures.clear();
+		if (job.load(std::memory_order_acquire) == Uncertain)
+			textures.quarantine();
+		else
+			textures.clear();
 	}
 };
 long long count(uint64_t n)
@@ -369,13 +401,13 @@ void tick(void *opaque, float)
 {
 	auto &s = *static_cast<Filter *>(opaque);
 	const auto before = s.job.load(std::memory_order_acquire);
-	if (before != Complete && before != Failed && before != Rejected)
+	if (before != Complete && before != Failed && before != Rejected && before != Uncertain)
 		return;
 	GraphicsScope graphics;
 	// The video lane may continue ticking a disabled/detached filter.
 	// Never promote a result from tick, only reclaim retired leases.
 	const auto current = s.job.load(std::memory_order_acquire);
-	if ((current == Complete || current == Failed || current == Rejected) &&
+	if ((current == Complete || current == Failed || current == Rejected || current == Uncertain) &&
 	    (!s.generation.is_current(s.pending.epoch) || s.state.load() != 3 || s.poisoned.load())) {
 		s.poll(0, 0, Clock::now());
 		s.retire_resources();
@@ -456,6 +488,7 @@ void render(void *opaque, gs_effect_t *)
 		if (!t.input) {
 			t.width = w;
 			t.height = h;
+			t.interop = std::make_unique<InteropStream>();
 			t.input = std::make_unique<Registered>(live);
 			t.capture_texture = live;
 			for (unsigned i = 0; i < 2; ++i) {
@@ -469,19 +502,12 @@ void render(void *opaque, gs_effect_t *)
 			throw std::runtime_error("Capture texture identity changed");
 		t.work = t.display == 0 ? 1 : 0;
 		try {
-			t.mapping = std::make_unique<Mapping>(*t.input, *t.registered[t.work]);
+			t.mapping = std::make_unique<Mapping>(*t.input, *t.registered[t.work], *t.interop);
 		} catch (...) {
 			// A map error can be a prior asynchronous CUDA failure.
 			// Conservatively quarantine registration and GL objects.
 			s.poison();
-			t.input.release();
-			for (auto &r : t.registered)
-				r.release();
-			t.capture = nullptr;
-			t.capture_texture = nullptr;
-			t.output[0] = t.output[1] = nullptr;
-			t.width = t.height = 0;
-			t.display = -1;
+			t.quarantine();
 			return;
 		}
 		s.pending = {epoch, ++s.sequence, w, h, now};

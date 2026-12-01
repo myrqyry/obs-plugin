@@ -1219,3 +1219,47 @@ Bench is not a Rust baseline, sustained FPS or cross-backend
 claim. Docs and inherited GPU skill updated; next compact
 edge-plane upload with explicit alpha policy and/or private
 CUDA stream. No live install or other plugin changes.
+
+## Dedicated CUDA compute and interop streams
+
+Bound ONNX CUDA sessions now own a nonblocking stream in device 0
+primary context. ORT API 17 V2 user_compute_stream pointer set and
+checked before session creation. Normal provider Run synchronization
+retained; explicit stream synchronization before/after bound Run.
+Stream lifetime extends beyond all ORT objects. CPU-mediated tensor
+uploads/downloads use stream-ordered driver async copies with lazy
+reusable pinned host buffers (245760 bytes for PiDiNet160x96), no
+host tensor allocation on direct mapped path. Direct filter graphics
+resource set owns separate persistent nonblocking interop stream;
+map/unmap use that stream. Worker synchronizes map handoff, runs
+prepare/inference/finish and pinned four-byte status copy on private
+compute stream, completes before publication. No explicit device/
+context-wide sync in production paths. Driver and provider internals,
+map/unmap, allocation and teardown can still stall. On uncertain
+compute completion, poison instance and quarantine mapped arrays,
+surfaces, streams, session and flag; worker exits, graphics bypasses,
+no unmap/reuse. Actual fatal-device failure not injected.
+
+RED missing compute_stream and host_transfer_bytes interfaces.
+Actual RTX2070 SUPER CUDA12.9 / ORT1.23.2 probe: both warmed
+host-mediated transfers/inference and mapped inference completed
+while unrelated nonblocking stream deliberately pending; 21
+patterned frames across 127x73,160x96,1920x1080 all byte-exact.
+Temporary negative control with device-wide synchronization
+correctly rejected by bounded gate. Previous sync host copy control
+also passed gate, so no claim pinned copies fix a measured stall.
+Final OBS32 and OBS33 all-feature CUDA+Rust 8/8 each and installed
+module probes pass; CPU OBS32 7/7, default OBS33 6/6.
+Generator 10/10, manifest 3/3, planner 2/2, profile 4/4,
+adapter 7/7, pinned formatting pass. Evidence:
+ /tmp/obs-private-stream.E9OvLY/{32-cuda,33-cuda}-final-test.log
+ /tmp/obs-private-stream.E9OvLY/{32-cuda,33-cuda}-final-installed.log
+ /tmp/obs-private-stream.E9OvLY/{32-cpu,33-default}-test.log
+ /tmp/obs-private-stream.E9OvLY/global-barrier-control.log
+ /tmp/obs-cuda-gl-qualification.5eLlfc/test.log
+Serialized 1080p host-mediated baseline 11.028ms versus direct
+3.443ms; small geometry direct slower. Not an isolated before/after
+stream benchmark, no sustained FPS or concurrent NVENC claim.
+README, engineering guide, inherited GPU skill updated.
+No live install, no push. Next: compact model edge-plane transport
+and explicit alpha policy, preserving default output semantics.

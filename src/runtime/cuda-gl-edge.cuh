@@ -84,25 +84,42 @@ struct Registered {
 	Registered(const Registered &) = delete;
 	Registered &operator=(const Registered &) = delete;
 };
+// Persistent graphics-lane stream; must outlive all mappings.
+struct InteropStream {
+	cudaStream_t p = nullptr;
+	InteropStream() { checked(cudaStreamCreateWithFlags(&p, cudaStreamNonBlocking)); }
+	~InteropStream()
+	{
+		if (p)
+			cudaStreamDestroy(p);
+	}
+	InteropStream(const InteropStream &) = delete;
+	InteropStream &operator=(const InteropStream &) = delete;
+};
 struct Mapping {
 	cudaGraphicsResource_t resources[2];
 	const unsigned width, height;
+	const cudaStream_t stream;
 	bool mapped = false;
-	explicit Mapping(Registered &a, Registered &b) : resources{a.p, b.p}, width(a.width), height(a.height)
+	explicit Mapping(Registered &a, Registered &b, InteropStream &owner)
+		: resources{a.p, b.p},
+		  width(a.width),
+		  height(a.height),
+		  stream(owner.p)
 	{
 		if (!a.p || !b.p || a.p == b.p || a.width != b.width || a.height != b.height)
 			throw std::runtime_error("Expected distinct matching CUDA GL resources");
-		checked(cudaGraphicsMapResources(2, resources));
+		checked(cudaGraphicsMapResources(2, resources, stream));
 		mapped = true;
 	}
 	~Mapping()
 	{
 		if (mapped)
-			cudaGraphicsUnmapResources(2, resources);
+			cudaGraphicsUnmapResources(2, resources, stream);
 	}
 	void finish()
 	{
-		checked(cudaGraphicsUnmapResources(2, resources));
+		checked(cudaGraphicsUnmapResources(2, resources, stream));
 		mapped = false;
 	}
 	Mapping(const Mapping &) = delete;
@@ -134,10 +151,21 @@ struct Surface {
 	Surface(const Surface &) = delete;
 };
 struct DeviceFlag {
-	int *p = nullptr;
-	DeviceFlag() { checked(cudaMalloc(&p, sizeof(int))); }
+	int *p = nullptr, *host = nullptr;
+	DeviceFlag()
+	{
+		checked(cudaMalloc(&p, sizeof(int)));
+		try {
+			checked(cudaMallocHost(&host, sizeof(int)));
+		} catch (...) {
+			cudaFree(p);
+			throw;
+		}
+	}
 	~DeviceFlag()
 	{
+		if (host)
+			cudaFreeHost(host);
 		if (p)
 			cudaFree(p);
 	}
@@ -156,38 +184,52 @@ inline void require_matching_device()
 		throw std::runtime_error("OBS GL context not on ORT CUDA device 0");
 	checked(cudaSetDevice(0));
 }
+// Completion cannot be established: caller must quarantine the mapping,
+// session, flag and their resources, not unmap or free an uncertain lease.
+class UncertainCompletion : public std::runtime_error {
+public:
+	using std::runtime_error::runtime_error;
+};
 // Worker-only operation. Graphics lane must not touch either resource
-// while this function is active. Synchronization here is intentionally
-// conservative; no promise of fence-free execution or overlapping streams.
+// while this function is active. Explicit interop-to-compute handoff and
+// compute-stream completion; no guarantee of fence-free execution.
 inline void process(OnnxEdge &bound, const Mapping &map, DeviceFlag &invalid, unsigned w, unsigned h)
 {
 	if (!bound.device_bound() || !w || !h || w > 1920 || h > 1080 || w != map.width || h != map.height ||
-	    !map.mapped)
+	    !map.mapped || !bound.compute_stream())
 		throw std::runtime_error("Invalid mapped inference request");
 	checked(cudaSetDevice(0));
+	const auto stream = static_cast<cudaStream_t>(bound.compute_stream());
+	// Map ordered prior GL work in the interop stream. Complete that
+	// handoff on the worker, not by waiting on the graphics callback.
+	if (cudaStreamSynchronize(map.stream) != cudaSuccess)
+		throw UncertainCompletion("CUDA interop stream completion uncertain");
 	Surface a(map.resources[0], w, h), b(map.resources[1], w, h);
 	try {
 		const dim3 block(16, 16);
 		const unsigned mw = bound.model_width(), mh = bound.model_height();
-		checked(cudaMemset(invalid.p, 0, sizeof(int)));
-		prepare<<<dim3((mw + 15) / 16, (mh + 15) / 16), block>>>(
+		checked(cudaMemsetAsync(invalid.p, 0, sizeof(int), stream));
+		prepare<<<dim3((mw + 15) / 16, (mh + 15) / 16), block, 0, stream>>>(
 			a.p, static_cast<float *>(bound.device_input()), w, h, mw, mh);
 		checked(cudaGetLastError());
-		checked(cudaDeviceSynchronize());
 		bound.run_device();
-		finish<<<dim3((w + 15) / 16, (h + 15) / 16), block>>>(
+		finish<<<dim3((w + 15) / 16, (h + 15) / 16), block, 0, stream>>>(
 			a.p, b.p, static_cast<const float *>(bound.device_output()), w, h, mw, mh, invalid.p);
 		checked(cudaGetLastError());
-		checked(cudaDeviceSynchronize());
-		int error = 0;
-		checked(cudaMemcpy(&error, invalid.p, sizeof(error), cudaMemcpyDeviceToHost));
-		if (error)
+		checked(cudaMemcpyAsync(invalid.host, invalid.p, sizeof(int), cudaMemcpyDeviceToHost, stream));
+		checked(cudaStreamSynchronize(stream));
+		if (*invalid.host)
 			throw std::runtime_error("nonfinite model output");
 	} catch (...) {
 		// Best effort on a failed device. The caller must retire the job,
 		// not present partial output, and treat a fatal context/unmap
 		// failure as a poisoned resource set rather than reuse it.
-		cudaDeviceSynchronize();
+		if (cudaStreamSynchronize(stream) != cudaSuccess) {
+			// The driver did not establish a completed lease. Leave
+			// surface handles intact along with the mapped arrays.
+			a.p = b.p = 0;
+			throw UncertainCompletion("CUDA compute stream completion uncertain");
+		}
 		throw;
 	}
 }

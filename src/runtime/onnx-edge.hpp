@@ -30,10 +30,9 @@ class OnnxEdge {
 	OrtValue *device_input_ = nullptr, *device_output_ = nullptr;
 	OrtIoBinding *binding_ = nullptr;
 	void *device_input_data_ = nullptr, *device_output_data_ = nullptr;
-	std::vector<float> host_edges_;
+	float *host_input_ = nullptr, *host_edges_ = nullptr;
 	void bind_device()
 	{
-		driver_ = std::make_unique<CudaDriver>();
 		CudaDriver::Scope scope(*driver_);
 		check(api_->CreateMemoryInfo("Cuda", OrtDeviceAllocator, 0, OrtMemTypeDefault, &device_memory_));
 		check(api_->CreateAllocator(session_, device_memory_, &device_allocator_));
@@ -57,7 +56,6 @@ class OnnxEdge {
 		check(api_->CreateIoBinding(session_, &binding_));
 		check(api_->BindInput(binding_, input_name_.c_str(), device_input_));
 		check(api_->BindOutput(binding_, output_name_.c_str(), device_output_));
-		host_edges_.resize(size_t(w_) * h_);
 	}
 	void check(OrtStatus *s)
 	{
@@ -69,6 +67,18 @@ class OnnxEdge {
 	}
 	void release() noexcept
 	{
+		// The externally supplied stream outlives every ORT object.
+		if (driver_ && driver_->stream()) {
+			try {
+				CudaDriver::Scope scope(*driver_);
+				driver_->synchronize_stream();
+				driver_->free_host(host_edges_);
+				driver_->free_host(host_input_);
+				host_edges_ = host_input_ = nullptr;
+			} catch (...) {
+				// Best-effort teardown on a failed CUDA context.
+			}
+		}
 		if (binding_)
 			api_->ReleaseIoBinding(binding_);
 		if (device_output_)
@@ -178,9 +188,38 @@ public:
 					if (!has_cuda())
 						throw std::runtime_error(
 							"Required CUDA execution provider unavailable");
-					OrtCUDAProviderOptions provider;
-					provider.cudnn_conv_algo_search = OrtCudnnConvAlgoSearchHeuristic;
-					check(api_->SessionOptionsAppendExecutionProvider_CUDA(opts, &provider));
+					if (bound) {
+						driver_ = std::make_unique<CudaDriver>();
+						driver_->create_stream();
+						OrtCUDAProviderOptionsV2 *provider = nullptr;
+						check(api_->CreateCUDAProviderOptions(&provider));
+						try {
+							const char *keys[] = {"device_id", "cudnn_conv_algo_search",
+									      "do_copy_in_default_stream"};
+							const char *values[] = {"0", "HEURISTIC", "1"};
+							check(api_->UpdateCUDAProviderOptions(provider, keys, values,
+											      3));
+							check(api_->UpdateCUDAProviderOptionsWithValue(
+								provider, "user_compute_stream", driver_->stream()));
+							void *actual = nullptr;
+							check(api_->GetCUDAProviderOptionsByName(
+								provider, "user_compute_stream", &actual));
+							if (actual != driver_->stream())
+								throw std::runtime_error(
+									"CUDA provider rejected private compute stream");
+							check(api_->SessionOptionsAppendExecutionProvider_CUDA_V2(
+								opts, provider));
+						} catch (...) {
+							api_->ReleaseCUDAProviderOptions(provider);
+							throw;
+						}
+						api_->ReleaseCUDAProviderOptions(provider);
+					} else {
+						OrtCUDAProviderOptions provider;
+						provider.cudnn_conv_algo_search = OrtCudnnConvAlgoSearchHeuristic;
+						check(api_->SessionOptionsAppendExecutionProvider_CUDA(opts,
+												       &provider));
+					}
 				}
 				check(api_->CreateSession(env_, model.c_str(), opts, &session_));
 				api_->ReleaseSessionOptions(opts);
@@ -203,7 +242,8 @@ public:
 				throw std::runtime_error("Expected fixed PiDiNet image [1,3,H,W] -> edges [1,1,H,W]");
 			w_ = uint32_t(in[3]);
 			h_ = uint32_t(in[2]);
-			input_.resize(size_t(w_) * h_ * 3);
+			if (!bound)
+				input_.resize(size_t(w_) * h_ * 3);
 			check(api_->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory_));
 			if (bound)
 				bind_device();
@@ -229,6 +269,13 @@ public:
 		return result;
 	}
 	bool device_bound() const noexcept { return binding_ != nullptr; }
+	void *compute_stream() const noexcept { return driver_ ? driver_->stream() : nullptr; }
+	// Worker-only diagnostic. Direct mapped consumers never allocate
+	// these host buffers; allocate once on first host-mediated call.
+	size_t host_transfer_bytes() const noexcept
+	{
+		return size_t(w_) * h_ * sizeof(float) * ((host_input_ ? 3 : 0) + (host_edges_ ? 1 : 0));
+	}
 	uint32_t model_width() const noexcept { return w_; }
 	uint32_t model_height() const noexcept { return h_; }
 	// Synchronous worker-owned device buffers. These addresses are borrowed
@@ -241,9 +288,12 @@ public:
 		if (!binding_)
 			throw std::runtime_error("CUDA binding not selected");
 		CudaDriver::Scope scope(*driver_);
-		check(api_->SynchronizeBoundInputs(binding_));
+		// Producer on this stream (or explicitly synchronized external
+		// producer). Keep ORT's normal provider synchronization for CPU
+		// partitions and copies; do not disable provider-wide Run sync.
+		driver_->synchronize_stream();
 		check(api_->RunWithBinding(session_, nullptr, binding_));
-		check(api_->SynchronizeBoundOutputs(binding_));
+		driver_->synchronize_stream();
 	}
 
 private:
@@ -272,17 +322,35 @@ public:
 		const pixels::Norm norm{{1.f / 255, 1.f / 255, 1.f / 255}, {0, 0, 0}};
 		// Captured RGBA bytes interpreted as BGRA by canonical-RGB
 		// helper yield B,G,R planes, matching Neural Field Notes export.
-		if (!pixels::tensor({rgba, size_t(w) * h * 4, w, h, size_t(w) * 4, true},
-				    {input_.data(), input_.size(), w_, h_}, norm))
-			return false;
+		const auto plane = size_t(w_) * h_;
+		const pixels::ImageView view{rgba, size_t(w) * h * 4, w, h, size_t(w) * 4, true};
 		if (binding_) {
 			CudaDriver::Scope scope(*driver_);
-			driver_->upload(device_input_data_, input_.data(), input_.size() * sizeof(float));
-			run_device();
-			driver_->download(host_edges_.data(), device_output_data_, host_edges_.size() * sizeof(float));
-			convert_edges(host_edges_.data(), rgba, output, w, h);
+			if (!host_input_)
+				host_input_ = static_cast<float *>(driver_->allocate_host(plane * 3 * sizeof(float)));
+			if (!host_edges_)
+				host_edges_ = static_cast<float *>(driver_->allocate_host(plane * sizeof(float)));
+			if (!pixels::tensor(view, {host_input_, plane * 3, w_, h_}, norm))
+				return false;
+			try {
+				driver_->upload(device_input_data_, host_input_, plane * 3 * sizeof(float));
+				run_device();
+				driver_->download(host_edges_, device_output_data_, plane * sizeof(float));
+				driver_->synchronize_stream();
+			} catch (...) {
+				// Retain the buffers until the session is retired. Never
+				// expose partially copied host data after a failed run.
+				try {
+					driver_->synchronize_stream();
+				} catch (...) {
+				}
+				throw;
+			}
+			convert_edges(host_edges_, rgba, output, w, h);
 			return true;
 		}
+		if (!pixels::tensor(view, {input_.data(), input_.size(), w_, h_}, norm))
+			return false;
 		const int64_t dims[] = {1, 3, h_, w_};
 		OrtValue *in = nullptr, *out = nullptr;
 		try {
