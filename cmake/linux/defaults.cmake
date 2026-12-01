@@ -41,6 +41,7 @@ set(
   /\\.env$
   /\\.env[./]
   \\.venv/
+  /src/rust/pixels/target/
   /build/
   /CMakeUserPresets\\.json$
   /__pycache__/

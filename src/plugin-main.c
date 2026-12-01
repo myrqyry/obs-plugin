@@ -18,6 +18,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <obs-module.h>
 #include <plugin-support.h>
+#ifdef STARTER_RUST_PIXELS
+#include "runtime/pixel-kernels.h"
+#endif
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -52,6 +55,9 @@ void starter_unregister_native_dock(void);
 
 bool obs_module_load(void)
 {
+#ifdef STARTER_RUST_PIXELS
+	obs_log(LOG_INFO, "Rust pixel kernels: %s", starter_pixels_backend_v1() == 2 ? "AVX2" : "scalar");
+#endif
 #ifdef STARTER_NATIVE_DOCK
 	starter_register_native_dock();
 #endif

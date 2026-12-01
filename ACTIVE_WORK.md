@@ -602,3 +602,70 @@ Final generator 10/10 and manifest 3/3 pass; inherited GPU skill and
 engineering guide updated. Actual Linux software OpenGL, not hardware
 GPU performance, Windows/macOS runtime or nonblocking mapping.
 No live OBS installation, publication or engine pin change.
+
+## Optional Rust SIMD pixel kernels
+
+Added optional STARTER_ENABLE_RUST_PIXELS=ON, off by default; explicitly
+qualified native Linux x86_64 only. No crate dependencies, installed
+rustup 1.93.1 via rustup run, baseline x86-64 PIC staticlib, panic=abort,
+runtime AVX2 dispatch (OS support checked), scalar fallback. Only
+gpu-capture and async-video-filter consume it; other modules do not
+link the archive even in opt-in test builds. No OBS/Qt/graphics or
+worker lifecycle moved into Rust. Three versioned C functions, C
+header src/runtime/pixel-kernels.h, C++ wrappers/reference. Packed
+owned disjoint CPU buffers, <=1920x1080 RGBA, numeric length/alignment/
+overlap validation, caller owns allocation validity. No retained pointer,
+allocator exchange or unwind; valid internal frames can use C++ fallback.
+AVX2 channel sums with SAD and desaturation with exact 16-bit reciprocal
+division, scalar tail, RGBA/BGRA alpha preserved. Full-strength shortcut.
+First runtime dispatch warmed at module load; symbols hidden via
+--exclude-libs and unused sections eliminated via --gc-sections.
+Rust test and direct C ABI parity added to opt-in CTest, default
+portable tests still C++.
+
+RED missing Rust functions, then unresolved ABI before linking.
+Cargo offline tests initially 2/2, later added exact reciprocal proof
+for every 0..25550 value. Final Rust CTest exercises all 101 strengths,
+both channel orders, unaligned input/output, vector tails, invalid
+ranges, alpha, and C++ byte-exact parity through direct ABI including
+full 1080p. Tests verify actual native output, capture and async filter
+chain; optional archive linked only for consumer modules and symbols
+not dynamically exported. CPack canary demonstrated Cargo target
+leaked into source archive before targeted exclusion; final privacy
+test passed preserving source and Cargo.lock. Generator 10/10 and
+manifest 3/3. C++-only three-feature control with deliberately invalid
+Rust compiler path 5/5 and no Rust archive/symbols.
+ /tmp/obs-rust-cpp-control.aLQgXy/test.log
+ /tmp/obs-rust-privacy-red.log
+
+Measured actual linked AVX2 kernels vs C++ reference, Ryzen 7 7700,
+identical generated pixels/outputs; median 5 x 100 calls, ms per 1080p
+frame (C++ / Rust):
+ GCC portable sums 1.2489 / .1841, gray63 7.6425 / .8691,
+ gray100 7.7392 / .2370.
+ GCC native sums 1.3224 / .1899, gray63 2.1871 / .9005,
+ gray100 2.3054 / .2632.
+ Clang18 portable sums 1.2949 / .1780, gray63 5.6737 / .8288,
+ gray100 5.6087 / .2560.
+ Clang18 native sums 1.3322 / .1752, gray63 1.1545 / .8403,
+ gray100 1.1153 / .2329.
+ /tmp/obs-rust-actual-bench.BSJE7c/results.log
+Benchmark source tests/benchmark_pixels.cpp. Isolated kernel timing
+not overall frame time, measured memory traffic or GPU performance.
+Rust standard library size cost: same three-feature probe code/data/bss
+~1,033,591 bytes before section GC vs 359,959 after, C++ ~48,655;
+debug-stripped scratch file ~434 KiB vs ~67 KiB C++ (unstripped
+Rust still ~3.8 MiB). No claim full stripped package size.
+
+Rust-enabled focused matrices OBS32 GCC and OBS33 Clang 11/11 each
+including baseline, each focus pair and all features; actual staged
+module load and hidden symbols. Prior to final C ABI header,
+rustup run and section GC. Exact final media (6/6) and all-feature
+(7/7) CTests both SDKs, total 26/26, all four installed probes pass,
+all AVX2 and local Rust ABI symbols, no dynamic ABI export.
+ /tmp/obs-rust-final.ebDsrO/{32,33}-rust.log
+ /tmp/obs-rust-gc-final.Ia7WqZ
+Default exhaustive 256 subsets remains unchanged; not rerun in full.
+No independent non-AVX2 host test, Rust sanitizer instrumentation,
+ARM NEON, Windows/macOS integration, hosted Rust CI profile or
+distribution license-notice qualification. No push or live install.

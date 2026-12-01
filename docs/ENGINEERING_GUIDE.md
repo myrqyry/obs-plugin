@@ -178,6 +178,29 @@ reference while reading. Use real received-frame tests across visibility,
 resolution, timing and teardown, and report graphics-backend diagnostics
 separately from normal functional qualification.
 
+#### Optional Rust CPU pixel kernels
+
+Keep libobs and Qt lifecycle, graphics ownership, frame metadata, worker
+scheduling and buffer handoff in their existing native integration.
+Select the optional Rust kernel library only at the pure packed-byte
+processing boundary. The synchronous C ABI requires caller-owned,
+accessible, disjoint buffers with bounded lengths; no retained pointer,
+unwind across the ABI or allocator ownership exchange. Numeric checks
+cannot validate arbitrary address provenance. Use the C++ reference
+as the exact behavior oracle, including byte-domain rounding, alpha,
+channel order, unaligned input and scalar tails. Run the same native
+module tests for the opt-in and the dependency-free default.
+
+The AVX2 dispatch is runtime-detected, with a scalar fallback and
+baseline x86-64 build flags. Do not distribute a host-specific CPU
+binary. The static Rust library is currently qualified only on native
+Linux x86_64 with pinned Rust 1.93.1; hide its symbols and eliminate
+unused linker sections. Other platform/ABI support, NEON, Rust-aware
+sanitizer instrumentation and distribution license notices need separate
+qualification. Do not introduce a new toolchain requirement in an
+unselected plugin. Use the checked-in benchmark to measure kernel
+performance separately from GPU transfer, mailbox copies and rendering.
+
 #### Rendered-video capture and CPU worker recipe
 
 The gpu-capture archetype is a side-channel native video filter,

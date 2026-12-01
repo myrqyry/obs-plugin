@@ -28,7 +28,8 @@ FEATURES = tuple(json.loads((ROOT / "buildspec.schema.json").read_text(encoding=
 RESERVED = {"all", "clean", "help", "install", "test", "package",
             "package_source", "edit_cache", "rebuild_cache", "plugin-support",
             "all_build", "zero_check", "run_tests",
-            "template-logging-test", "template-module-test", "template-dock-test", "template-dock-host-probe", "template-runtime-test", "template-runtime-obs-test"}
+            "template-logging-test", "template-module-test", "template-dock-test", "template-dock-host-probe", "template-runtime-test", "template-runtime-obs-test",
+            "starter-rust-pixels", "starter-rust-pixels-build", "starter-rust-pixels-test-build"}
 
 
 def single_line(value):
@@ -182,6 +183,7 @@ def generate(args):
              if "native-dock" in args.feature else "") +
             "Feature manifest: buildspec.json (starter.schemaVersion and starter.features). "
             "Keep registered source IDs stable after publishing.\n"
+            "Optional Linux x86_64 Rust SIMD pixel core: configure with `-DSTARTER_ENABLE_RUST_PIXELS=ON` (requires installed Rust 1.93.1); default C++ needs no Rust.\n"
             "Engineering guidance: [native OBS guide](docs/ENGINEERING_GUIDE.md).\n"
             "License: see LICENSE.\n", encoding="utf-8")
         (stage / "AGENTS.md").write_text(

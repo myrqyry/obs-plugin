@@ -43,6 +43,8 @@ def configure(src, build):
     args = ["cmake", "-S", str(src), "-B", str(build), "-G", "Ninja",
             "-DENABLE_TESTS=ON", "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_INSTALL_LIBDIR=lib", "-DCMAKE_INSTALL_DATAROOTDIR=share"]
+    if os.environ.get("OBS_TEMPLATE_RUST_PIXELS") == "1":
+        args.append("-DSTARTER_ENABLE_RUST_PIXELS=ON")
     if os.environ.get("OBS_TEMPLATE_LIBOBS_DIR"):
         args.append("-Dlibobs_DIR=" + os.environ["OBS_TEMPLATE_LIBOBS_DIR"])
         args.append("-DSTARTER_TEST_SDK_PREFIX=" + str(sdk_prefix()))
@@ -77,6 +79,12 @@ class FeatureMatrix(unittest.TestCase):
                             if Path(entry["file"]).parent.name == "features"}
                 self.assertEqual(compiled, set(features))
                 dynamic = run("readelf", "-d", str(build / f"{module}.so"))
+                rust = os.environ.get("OBS_TEMPLATE_RUST_PIXELS") == "1"
+                consumer = bool(set(features) & {"gpu-capture", "async-video-filter"})
+                symbols = run("nm", "--defined-only", str(build / f"{module}.so"))
+                exports = run("nm", "-D", "--defined-only", str(build / f"{module}.so"))
+                self.assertEqual("starter_pixels_backend_v1" in symbols, rust and consumer)
+                self.assertNotIn("starter_pixels_", exports)
                 for dependency in ("libQt6Widgets.so", "libobs-frontend-api.so"):
                     self.assertEqual(dependency in dynamic, "native-dock" in features,
                                      f"Unexpected direct dependency {dependency}")
@@ -87,6 +95,8 @@ class FeatureMatrix(unittest.TestCase):
                              "--output-on-failure", "--no-tests=error", "-V", env=env)
                 self.assertIn("100% tests passed", output)
                 self.assertIn("Runtime primitives: PASS", output)
+                self.assertEqual("Rust pixel ABI: PASS" in output, rust)
+                self.assertEqual("rust-pixel-kernels" in output, rust)
                 self.assertIn("Audio block analysis: PASS", output)
                 self.assertIn("Async frame processing: PASS", output)
                 self.assertIn("Async concurrent frames: PASS", output)
@@ -97,6 +107,7 @@ class FeatureMatrix(unittest.TestCase):
                 output = run("xvfb-run", "-a", str(build / "template-module-test"),
                              str(installed / "lib/obs-plugins" / f"{module}.so"),
                              str(installed / "share/obs/obs-plugins" / module), env=env, cwd=sdk_prefix())
+                self.assertEqual("Rust pixel kernels:" in output, rust and consumer)
                 for feature, marker in (("gpu-capture", "Starter GPU capture: PASS"),
                                         ("async-video-filter", "Starter async video filter: PASS"),
                                         ("async-video", "Starter async video: PASS"),

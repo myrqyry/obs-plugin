@@ -429,8 +429,42 @@ static bool captured_frame_meter()
 	return true;
 }
 
+#ifdef STARTER_RUST_PIXELS
+static bool rust_pixels()
+{
+	const auto backend = starter_pixels_backend_v1();
+	CHECK(backend == 1 || backend == 2);
+	// Direct C ABI verification, not the wrapper that can fall back.
+	std::vector<uint8_t> input(1920 * 1080 * 4 + 1), expected(input.size()), actual(input.size());
+	uint32_t seed = 121;
+	for (auto &byte : input) {
+		seed = seed * 1664525u + 1013904223u;
+		byte = static_cast<uint8_t>(seed >> 24);
+	}
+	for (size_t count : {size_t(1), size_t(7), size_t(8), size_t(9), size_t(257), size_t(1920 * 1080)}) {
+		const auto *src = input.data() + 1;
+		uint64_t ref[4], result[4];
+		pixels::reference_sums(src, count, ref);
+		CHECK(starter_pixels_sums_v1(src, count * 4, result) == 1);
+		CHECK(std::equal(ref, ref + 4, result));
+		for (bool bgra : {false, true})
+			for (uint32_t strength : {0u, 1u, 17u, 63u, 99u, 100u}) {
+				pixels::reference_gray(src, expected.data() + 1, count, strength, bgra);
+				CHECK(starter_pixels_gray_v1(src, count * 4, actual.data() + 1, count * 4, strength, bgra) == 1);
+				CHECK(std::equal(expected.data() + 1, expected.data() + 1 + count * 4, actual.data() + 1));
+			}
+	}
+	std::printf("Rust pixel ABI: PASS (%s, exact C++ parity)\n", backend == 2 ? "AVX2" : "scalar");
+	return true;
+}
+#endif
+
 int main()
 {
+#ifdef STARTER_RUST_PIXELS
+	if (!rust_pixels())
+		return 1;
+#endif
 	if (!ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() || !async_frame_concurrent() || !captured_frame_meter())
 		return 1;
 	std::puts("Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");

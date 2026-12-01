@@ -1,5 +1,6 @@
 #pragma once
 #include "latest-mailbox.hpp"
+#include "pixel-kernels.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -93,17 +94,7 @@ public:
 			output_.publish([&](Frame &out) noexcept {
 				out.ticket = in.ticket;
 				const auto &t = in.ticket;
-				const size_t size = row_bytes(t.width) * t.height;
-				for (size_t i = 0; i < size; i += 4) {
-					const auto *p = in.bytes.get() + i;
-					auto *q = out.bytes.get() + i;
-					const unsigned gray = (77u * p[t.bgra ? 2 : 0] + 150u * p[1] +
-							       29u * p[t.bgra ? 0 : 2] + 128u) / 256u;
-					for (unsigned c = 0; c < 3; ++c)
-						q[c] = static_cast<uint8_t>((p[c] * (100u - t.strength) +
-									    gray * t.strength + 50u) / 100u);
-					q[3] = p[3];
-				}
+				pixels::gray(in.bytes.get(), out.bytes.get(), size_t(t.width) * t.height, t.strength, t.bgra);
 			});
 		});
 	}

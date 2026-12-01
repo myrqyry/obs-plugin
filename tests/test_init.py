@@ -42,10 +42,13 @@ class InitPluginTests(unittest.TestCase):
             self.assertEqual((dest / "docs/ENGINEERING_GUIDE.md").read_bytes(),
                              (ROOT / "docs/ENGINEERING_GUIDE.md").read_bytes())
             self.assertFalse((dest / "docs/PATTERN_SOURCES.md").exists())
-            for name in ("captured-frame-meter.hpp", "async-frame-processor.hpp", "audio-block-analysis.hpp", "spsc-ring.hpp", "realtime-snapshot.hpp", "latest-mailbox.hpp",
+            for name in ("pixel-kernels.h", "pixel-kernels.hpp", "captured-frame-meter.hpp", "async-frame-processor.hpp", "audio-block-analysis.hpp", "spsc-ring.hpp", "realtime-snapshot.hpp", "latest-mailbox.hpp",
                          "worker-state.hpp", "graphics-scope.hpp"):
                 header = Path("src/runtime") / name
                 self.assertEqual((dest / header).read_bytes(), (ROOT / header).read_bytes())
+            for name in ("Cargo.toml", "Cargo.lock", "src/lib.rs"):
+                rust = Path("src/rust/pixels") / name
+                self.assertEqual((dest / rust).read_bytes(), (ROOT / rust).read_bytes())
             for name in ("runtime.cpp", "runtime-obs.cpp"):
                 test = Path("tests") / name
                 self.assertEqual((dest / test).read_bytes(), (ROOT / test).read_bytes())

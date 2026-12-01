@@ -25,7 +25,8 @@ class SourcePackagePrivacy(unittest.TestCase):
             private = [".meristem/local/canary.txt", ".env", ".env.local",
                        ".deps/canary.txt", ".venv/canary.txt",
                        "build/canary.txt", "build_local/canary.txt",
-                       "CMakeUserPresets.json", "scripts/__pycache__/canary.pyc"]
+                       "CMakeUserPresets.json", "scripts/__pycache__/canary.pyc",
+                       "src/rust/pixels/target/canary.txt"]
             for name in private + [".meristem/PROJECT.md"]:
                 p = src / name
                 p.parent.mkdir(parents=True, exist_ok=True)
@@ -46,6 +47,8 @@ class SourcePackagePrivacy(unittest.TestCase):
                          for n in archive.getnames()}
             self.assertIn(".meristem/PROJECT.md", names)
             self.assertIn("src/plugin-main.c", names)
+            self.assertIn("src/rust/pixels/src/lib.rs", names)
+            self.assertIn("src/rust/pixels/Cargo.lock", names)
             self.assertEqual(set(private) & names, set(), "Private canaries leaked into CPack")
 
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "latest-mailbox.hpp"
+#include "pixel-kernels.hpp"
 #include "realtime-snapshot.hpp"
 #include "worker-state.hpp"
 
@@ -80,9 +81,7 @@ public:
 				return;
 			const size_t count = size_t(reading.width) * reading.height;
 			uint64_t sums[4]{};
-			for (size_t i = 0; i < count; ++i)
-				for (unsigned c = 0; c < 4; ++c)
-					sums[c] += frame.bytes[i * 4 + c];
+			pixels::sums(frame.bytes.get(), count, sums);
 			reading.red = double(sums[0]) / count;
 			reading.green = double(sums[1]) / count;
 			reading.blue = double(sums[2]) / count;

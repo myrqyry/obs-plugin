@@ -285,6 +285,65 @@ hidden/disabled idle, resume and shutdown.
 Unlike a direct GPU texture producer, this CPU source does not require
 a custom frame-pool or GPU fence ABI.
 
+### Optional Rust SIMD pixel core
+
+The default starter remains C/C++ and does not discover or invoke Rust.
+On native Linux x86_64, generated projects using `gpu-capture` or
+`async-video-filter` can explicitly enable the dependency-free Rust
+pixel library with:
+
+```sh
+cmake --preset ubuntu-x86_64 -DENABLE_TESTS=ON -DSTARTER_ENABLE_RUST_PIXELS=ON
+cmake --build --preset ubuntu-x86_64
+xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure
+```
+
+Requires an installed rustup 1.93.1 toolchain with
+x86_64-unknown-linux-gnu std. The build uses rustup run and a pinned
+rustc command, not Cargo dependency resolution or native-CPU flags.
+Other platforms/cross compilation are rejected for this opt-in;
+their existing C++ path remains available. Rust is statically linked
+only into modules selecting a consumer, and ABI/standard-library
+symbols are hidden. Linker section elimination removes unused code.
+There is still a binary-size cost from the Rust standard library.
+
+The C ABI lives in `src/runtime/pixel-kernels.h`, and C++ wrappers in
+`pixel-kernels.hpp`. Rust uses runtime AVX2 detection (including OS
+support) and a scalar fallback, not a whole-library AVX2 requirement.
+It provides packed RGBA/BGRA channel sums and adjustable desaturation
+with exactly the original integer rounding and alpha. Internal
+callers already own valid disjoint buffers; the ABI rejects null,
+invalid length, out-of-range strength/order, numeric overflow,
+misalignment of sum output and overlap. Numeric validation cannot
+prove allocation provenance; valid accessible storage is a caller
+obligation. No pointers cross the call lifetime. No GPU API or OBS
+callback ownership is moved into Rust. No worker-side heap allocation
+is required for the kernels. The first dispatch is warmed by module
+load. A rejected kernel call falls back to the C++ reference for the
+already-validated internal frames.
+
+Rust unit tests and direct C ABI parity run with CTest in opt-in
+builds. The tests exercise all strengths and channel orders, unaligned
+buffers, odd vector tails, invalid arguments, exact 1080p parity and
+the integer reciprocal across its full input domain. Native integration
+tests use the actual installed modules. Explicit local matrix:
+`OBS_TEMPLATE_RUST_PIXELS=1 OBS_TEMPLATE_MATRIX_FOCUS=gpu-capture python3 tests/test_feature_matrix.py`
+with matching SDK/loader environment. The default CI remains C++ and
+exhaustive across the existing feature set. Rust-enabled CI is not yet
+a hosted qualification profile.
+
+Repeat the isolated benchmark after building the Rust archive:
+```sh
+c++ -O3 -std=c++17 -DSTARTER_RUST_PIXELS -Isrc tests/benchmark_pixels.cpp \
+  build_x86_64/libstarter_pixels.a -ldl -lpthread -lm -o /tmp/starter-pixel-bench
+/tmp/starter-pixel-bench
+```
+Use `-march=native` only for an explicitly host-tuned benchmark of the
+C++ reference, not the distributable Rust archive. The benchmark checks
+exact outputs and reports median of five groups of 100 calls, not OBS
+render latency or sustained real-time performance. ARM NEON and native
+Windows/macOS integration require separate implementation/qualification.
+
 ### Rendered-video capture and worker archetype
 
 Generate with `--feature gpu-capture` and attach **Starter GPU Capture**
