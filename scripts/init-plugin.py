@@ -165,6 +165,9 @@ def generate(args):
             "`xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure`.\n"
             "Run Shared OBS starter qualification manually (Linux by default; full profile opts into native compile/package qualification).\n"
             f"Selected starter features: {', '.join(sorted(args.feature)) or 'none'}.\n" +
+            ("Starter Async Video is a worker-generated animated RGBA input with configurable resolution, color and rate. "
+             "See the engineering guide for frame ownership and the versioned status proc.\n"
+             if "async-video" in args.feature else "") +
             ("Starter Audio Analysis is an unchanged-audio block meter. Attach the filter, then use Refresh analysis in its properties. "
              "See the engineering guide and src/features/audio-analysis.cpp for the versioned proc.\n"
              if "audio-analysis" in args.feature else "") +

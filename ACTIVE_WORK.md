@@ -417,3 +417,63 @@ SDKs, all native tests and staged-module probes passed (5/5,6/6 each):
 Audio-only verified no OpenGL initialization. Final 10 generator and 3
 manifest tests passed. No native Windows/macOS execution, real-time
 deadline/CPU benchmark, live OBS install, push or pin change.
+
+## Optional asynchronous video source archetype
+
+Added async-video (sixth composable feature). Real native asynchronous
+video input; one worker owns a reusable RGBA CPU vector and submits
+complete frames via obs_source_output_video. Inspected OBS32 source:
+host copies frame before return; no producer GPU calls or borrowed
+input pointers. Bounds 16–1920 width, 16–1080 height, requested 1–60 FPS,
+default 640x360@30. Three scanline pattern plus interior row copies,
+animated stripe, explicit channel bytes. Maximum requested raw payload
+7.91 MiB, not total vector allocation/OBS cache. Video-only unbuffered
+OBS mode; do not transfer to A/V sync without deliberate timing policy.
+Coherent config/show/enable revision under mutex; no mutex across OBS
+calls. Worker alone flushes retired host cache before new revision,
+interruptibly sleeps, skips missed pacing deadlines, joins on destroy.
+One in-flight old submission may race control change before flush;
+not an atomic renderer transition. No host call from worker before
+first show. Allocation failure waits for changed control revision.
+Proc starter_async_video_status_v1: running/idle/failed, submissions,
+age_ms. Idle acknowledges cleared inactive revision; running indicates
+current revision submitted, not proof of displayed pixels. Age is since
+submission; -1 unavailable. Strong reference required for readers.
+
+RED missing feature source; subsequent idle acknowledgement test failed
+against first implementation, then passed with explicit cleared revision.
+Real libobs frame leases verify actual RGBA bytes, stripe motion,
+monotonic timestamps, resize/color, clamp, hide/disable/resume and
+shutdown. Initial tests passed; retained-frame regression added after
+full matrices, passed exact final single-source and all-feature builds
+against both SDKs, installed all-feature probes and 6/6 CTests:
+ /tmp/obs-async-green.vtnLNj/lease-ctest.log
+ /tmp/obs-async-green.vtnLNj/lease-ctest33.log
+ /tmp/obs-async-final.ygUcp7/{32,33}-{test,installed}.log
+Additional actual 1920x1080 at configured 60 FPS retained old OBS frame
+through 320x240 resize; old bytes/dimensions/timestamp intact:
+ /tmp/obs-async-lease.CDWd35/probe.log
+This is a max-size/ownership probe, not measured 60 FPS delivery.
+
+All 64 generated installed feature combinations passed OBS32 GCC and
+OBS33 Clang18 before additive retained-frame test and documentation;
+production source unchanged. Shared pinned OBS32 also passed generator
+10, manifest 3, dependency 7, native adapter 6, privacy, baseline 5/5
+CTest, inspected ELF package SHA256
+08b02d726aca605562f1132eea077779050aebaf948da0ed75888a00c844ff98.
+ /tmp/obs-async-matrix32.Q7evVp/qualification.log
+ /tmp/obs-async-matrix33.TapPkx/matrix.log
+Final generator 10 and manifest 3 passed.
+
+Graphics diagnostics: Clang18/OBS32 actual async source test functional
+PASS under ASan/UBSan but LSan reports 3312 bytes / 7 allocations with
+graphics/libdrm frames. TSan llvmpipe 4/5, mutex destruction race in
+libgallium, with an independent existing solid-source test reproducing
+the same failure class (LSan 3424 bytes / 9, TSan libgallium).
+Alternate Mesa softpipe: actual async source TSan 5/5 without suppression;
+LSan still 3312 bytes / 7; no clean full ASan/LSan claim. Neither SDK
+nor external graphics libraries instrumented. Evidence:
+ /tmp/obs-async-sanitizer.yh8yjX/{address,thread}.log
+ /tmp/obs-async-graphics-control.00jB5N/{address,thread,softpipe-address,softpipe-thread}.log
+No GPU hardware benchmark, guaranteed presentation rate, Windows/macOS
+qualification, live OBS install, pin change or push.

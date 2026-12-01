@@ -84,7 +84,8 @@ class FeatureMatrix(unittest.TestCase):
                 output = run("xvfb-run", "-a", str(build / "template-module-test"),
                              str(installed / "lib/obs-plugins" / f"{module}.so"),
                              str(installed / "share/obs/obs-plugins" / module), env=env, cwd=sdk_prefix())
-                for feature, marker in (("audio-analysis", "Starter audio analysis: PASS"),
+                for feature, marker in (("async-video", "Starter async video: PASS"),
+                                        ("audio-analysis", "Starter audio analysis: PASS"),
                                         ("audio-gain", "Starter gain: PASS"),
                                         ("solid-source", "Starter solid source: PASS"),
                                         ("video-dim", "Starter video dim: PASS")):

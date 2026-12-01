@@ -201,11 +201,12 @@ python3 scripts/init-plugin.py ../example-plugin --name example-plugin \
   --display-name "Example Plugin" --author "Developer" \
   --email dev@example.com --website https://example.com \
   --bundle-id org.example.plugin --feature audio-gain --feature audio-analysis --feature solid-source --feature video-dim \
-  --feature native-dock
+  --feature native-dock --feature async-video
 ```
 
 | Feature | Registered type | Behavior |
 | --- | --- | --- |
+| `async-video` | Asynchronous video input, `<module>.async-video` | Worker-generated animated RGBA pattern, configurable resolution/rate, visibility-aware lifecycle and native status proc |
 | `audio-analysis` | Audio filter, `<module>.audio-analysis` | Non-destructive asynchronous block peak/RMS, bounded latest-block handoff, fresh/invalid diagnostics and optional native proc |
 | `audio-gain` | Audio filter, `<module>.audio-gain` | Planar float gain, default unity, -60 to +24 dB, block-level control publication (not a limiter or smoothed automation) |
 | `solid-source` | Video input, `<module>.solid-source` | Opaque configurable color, dimensions 1–4096, coherent settings, OBS solid effect |
@@ -233,6 +234,54 @@ The harness verifies actual SDK graphics data rather than system effects.
 This is not evidence of Windows/macOS runtime
 or hardware rendering qualification. Use the feature-specific skills and
 add tests for any behavior introduced by a derived project.
+
+### Asynchronous video source archetype
+
+Generate with `--feature async-video` and add **Starter Async Video** as
+an OBS input. The source emits an opaque moving RGBA stripe pattern with
+a configurable color, width/height (16–1920 / 16–1080), and requested
+rate (1–60 FPS). Defaults are 640×360 at 30 FPS. This is a working CPU
+frame producer, not a camera, decoder, diffusion model, or GPU capture
+implementation.
+
+One worker owns and reuses the pixel buffer (up to 7.91 MiB of requested
+RGBA pixel storage at 1920×1080, excluding vector capacity overhead and
+OBS's separate frame cache). It never keeps pointers into other sources
+or calls graphics APIs. The worker calls `obs_source_output_video` with
+a complete frame and explicit byte stride; the inspected matching libobs
+copies that data before returning. Producer storage may then be reused.
+The source opts into OBS unbuffered asynchronous presentation for this
+video-only use case. Use OBS's normal buffered/timestamp-aware policy
+when adapting this recipe to synchronized audio and video.
+
+Settings, visibility, and enable changes advance a coherent control
+revision; the worker alone clears retired cached frames with a null
+submission, then applies the new revision. A change concurrent with
+a submission can allow one old frame to reach OBS before the flush;
+this is not an atomic display cut. The control mutex is never held
+across an OBS call (the video tick can invoke other plugins under host
+locks). Hidden or disabled sources become idle after the worker
+acknowledges the flush. The worker waits interruptibly, does not
+burst missed deadlines, and joins on destruction. Allocation failure
+pauses production until another control revision. Requested FPS is
+not a measured presentation guarantee.
+
+For native status, hold a strong reference to the exact source and call
+`starter_async_video_status_v1` using its OBS procedure handler.
+Outputs: `running` (current active revision has submitted),
+`idle` (hidden/disabled revision has been cleared), `failed` (worker
+allocation failure), `submissions` (lifetime submission attempts), and
+`age_ms` (monotonic age of the most recent current-revision submission,
+or -1). A submission attempt is not confirmation of frame presentation.
+Read age separately to assess progress; do not call from an audio
+real-time callback. Missing proc means provider absent.
+
+The native regression consumes real libobs async frames, verifies
+RGBA content/stripe motion and strictly increasing timestamps, changes
+resolution/color while retaining an old libobs frame, and checks
+hidden/disabled idle, resume and shutdown.
+Unlike a direct GPU texture producer, this CPU source does not require
+a custom frame-pool or GPU fence ABI.
 
 ### Asynchronous audio analysis archetype
 
@@ -299,7 +348,7 @@ layout. It uses native widgets and the host Docks menu, never forces itself
 open, and releases its callback and OBS-owned dock at frontend exit.
 It is inert in a headless libobs host.
 
-The Linux feature matrix builds all 32 subsets, checks direct Qt and
+The Linux feature matrix builds all 64 subsets, checks direct Qt and
 frontend dependency isolation, runs a real Qt widget test for dock
 configurations and exercises the installed libobs module. That matrix is
 not by itself a complete desktop test. For a matching installed Debian-family

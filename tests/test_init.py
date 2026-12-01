@@ -69,11 +69,12 @@ class InitPluginTests(unittest.TestCase):
             dest = Path(tmp) / "created"
             result = self.invoke(dest, "test-starter", "--feature", "solid-source",
                                  "--feature", "audio-gain", "--feature", "video-dim", "--feature", "native-dock",
-                                 "--feature", "audio-analysis")
+                                 "--feature", "audio-analysis", "--feature", "async-video")
             self.assertEqual(result.returncode, 0, result.stderr)
             spec = json.loads((dest / "buildspec.json").read_text())
             self.assertEqual(spec["starter"], {"schemaVersion": 1,
-                             "features": ["audio-analysis", "audio-gain", "native-dock", "solid-source", "video-dim"]})
+                             "features": ["async-video", "audio-analysis", "audio-gain", "native-dock", "solid-source", "video-dim"]})
+            self.assertIn("AsyncVideo.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("AudioAnalysis.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("AudioGain.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("SolidSource.Name", (dest / "data/locale/en-US.ini").read_text())

@@ -229,6 +229,127 @@ static bool test_audio_analysis(void)
 }
 #endif
 
+#ifdef STARTER_ASYNC_VIDEO
+static bool async_frame(obs_source_t *source, uint32_t width, uint32_t height, uint32_t rgb,
+			uint64_t *timestamp, uint32_t *stripe, struct obs_source_frame **lease)
+{
+	for (unsigned i = 0; i < 150; ++i) {
+		struct obs_source_frame *frame = obs_source_get_frame(source);
+		if (frame) {
+			bool matched = frame->width == width && frame->height == height &&
+				       frame->format == VIDEO_FORMAT_RGBA && frame->linesize[0] >= width * 4 &&
+				       frame->data[0] && frame->timestamp > *timestamp;
+			if (matched) {
+				const uint8_t *first = frame->data[0];
+				const uint8_t *last = first + (height - 1) * frame->linesize[0];
+				for (unsigned c = 0; c < 3; ++c) {
+					uint8_t expected = (uint8_t)(rgb >> (8 * c));
+					matched = matched && first[c] == expected && last[c] == (uint8_t)(255 - expected);
+				}
+				matched = matched && first[3] == 255 && last[3] == 255;
+				const uint8_t *middle = first + (height / 2) * frame->linesize[0];
+				uint32_t inverted = 0, start = width;
+				for (uint32_t x = 0; x < width; ++x) {
+					const uint8_t *pixel = middle + x * 4;
+					bool base = memcmp(pixel, first, 4) == 0;
+					bool inverse = memcmp(pixel, last, 4) == 0;
+					matched = matched && (base || inverse);
+					if (inverse)
+						++inverted;
+					if (inverse && memcmp(middle + ((x + width - 1) % width) * 4, first, 4) == 0)
+						start = x;
+				}
+				matched = matched && inverted == width / 8 && start < width;
+				if (matched && stripe)
+					*stripe = start;
+			}
+			if (matched)
+				*timestamp = frame->timestamp;
+			if (matched && lease) {
+				*lease = frame;
+				return true;
+			}
+			obs_source_release_frame(source, frame);
+			if (matched)
+				return true;
+		}
+		os_sleep_ms(10);
+	}
+	fprintf(stderr, "Timed out receiving async frame %ux%u color %06x\n", width, height, rgb);
+	return false;
+}
+static bool async_status(obs_source_t *source, bool expected_running)
+{
+	for (unsigned i = 0; i < 100; ++i) {
+		calldata_t args = {0};
+		bool running = !expected_running, idle = false;
+		bool called = proc_handler_call(obs_source_get_proc_handler(source), "starter_async_video_status_v1", &args);
+		bool ok = called && calldata_get_bool(&args, "running", &running) &&
+			  calldata_get_bool(&args, "idle", &idle) &&
+			  running == expected_running && (expected_running || idle);
+		calldata_free(&args);
+		if (ok)
+			return true;
+		os_sleep_ms(10);
+	}
+	return false;
+}
+static bool test_async_video(void)
+{
+	obs_data_t *settings = obs_data_create();
+	obs_data_set_int(settings, "width", 64);
+	obs_data_set_int(settings, "height", 32);
+	obs_data_set_int(settings, "fps", 30);
+	obs_data_set_int(settings, "color", 0x00204080);
+	obs_source_t *source = obs_source_create_private(STARTER_MODULE_ID ".async-video", "Async test", settings);
+	bool ok = source && (obs_source_get_output_flags(source) & OBS_SOURCE_ASYNC_VIDEO) == OBS_SOURCE_ASYNC_VIDEO;
+	if (ok) {
+		uint64_t timestamp = 0;
+		uint32_t first_stripe = 0, second_stripe = 0;
+		struct obs_source_frame *held = NULL;
+		ok = async_status(source, false);
+		obs_source_inc_showing(source);
+		ok = async_frame(source, 64, 32, 0x204080, &timestamp, &first_stripe, NULL) && ok;
+		ok = async_frame(source, 64, 32, 0x204080, &timestamp, &second_stripe, &held) && ok;
+		ok = first_stripe != second_stripe && async_status(source, true) && ok;
+		const uint64_t held_timestamp = timestamp;
+		obs_data_set_int(settings, "width", 80);
+		obs_data_set_int(settings, "height", 48);
+		obs_data_set_int(settings, "color", 0x0000ff00);
+		obs_source_update(source, settings);
+		ok = async_frame(source, 80, 48, 0x00ff00, &timestamp, NULL, NULL) && ok;
+		const uint8_t old_pixel[4] = {0x80, 0x40, 0x20, 255};
+		ok = held && held->width == 64 && held->height == 32 &&
+		     held->timestamp == held_timestamp && memcmp(held->data[0], old_pixel, 4) == 0 && ok;
+		obs_source_release_frame(source, held);
+		obs_source_dec_showing(source);
+		ok = async_status(source, false) && ok;
+		os_sleep_ms(100);
+		struct obs_source_frame *hidden = obs_source_get_frame(source);
+		ok = !hidden && ok;
+		obs_source_release_frame(source, hidden);
+		obs_source_inc_showing(source);
+		ok = async_frame(source, 80, 48, 0x00ff00, &timestamp, NULL, NULL) && ok;
+		obs_source_set_enabled(source, false);
+		ok = async_status(source, false) && ok;
+		obs_source_set_enabled(source, true);
+		ok = async_frame(source, 80, 48, 0x00ff00, &timestamp, NULL, NULL) && ok;
+		obs_data_set_int(settings, "width", -1);
+		obs_data_set_int(settings, "height", 20);
+		obs_source_update(source, settings);
+		ok = async_frame(source, 16, 20, 0x00ff00, &timestamp, NULL, NULL) && ok;
+		// Release while active: destruction must stop and join the worker.
+		// Balance showing refs immediately before releasing the source.
+		obs_source_dec_showing(source);
+	}
+	obs_source_release(source);
+	obs_data_release(settings);
+	fprintf(stderr, "Starter async video: %s (real OBS frames, pixels, timestamps, retained frame through resize, visibility, enable, shutdown)\n",
+		ok ? "PASS" : "FAIL");
+	return ok;
+}
+#endif
+
 #if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM)
 static bool check_pixels_with_tolerance(obs_source_t *source, uint32_t width, uint32_t height,
 					const uint8_t expected[4], int tolerance)
@@ -425,7 +546,7 @@ int test_starter_features(bool missing_effect)
 	if (!matched)
 		return 6;
 #endif
-#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM)
+#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_ASYNC_VIDEO)
 	struct obs_video_info video = {
 		.graphics_module = "libobs-opengl.so",
 		.fps_num = 30, .fps_den = 1, .base_width = 64, .base_height = 64,
@@ -436,6 +557,9 @@ int test_starter_features(bool missing_effect)
 		return 6;
 #endif
 	bool ok = true;
+#ifdef STARTER_ASYNC_VIDEO
+	ok = test_async_video() && ok;
+#endif
 #ifdef STARTER_AUDIO_GAIN
 	ok = test_audio_gain() && ok;
 #endif

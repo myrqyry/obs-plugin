@@ -147,6 +147,37 @@ network requests, not only between calls. Do not infer capture-to-render
 latency from network RTT or inference completion age; correlate frames or
 calibrate actual audio/video output before applying offsets.
 
+#### Concrete asynchronous video source recipe
+
+The optional async-video source demonstrates single-worker CPU frame
+ownership. A reusable vector owns a bounded packed RGBA frame (maximum
+1920×1080, requested 1–60 FPS). It calls obs_source_output_video, whose
+matching libobs copies the frame synchronously before return. Never
+generalize that to another backend, a borrowed capture buffer, or GPU
+zero-copy output. No graphics calls occur on this producer thread.
+Use a native mailbox/leases only when separate production and consumption
+lanes actually require them. One owned vector suffices here.
+
+The host control lane publishes coherent settings, enable and visibility
+revisions under a short mutex. The worker does not hold that mutex across
+OBS calls, which can interact with the host async cache/filter locks.
+A changed revision retires old frames with a null submission before the
+next generation; one in-flight old submission can race the change.
+This is eventual cache retirement, not an atomic cut on the renderer.
+The worker waits for show or resume, uses monotonic OBS timestamps,
+skips missed pacing deadlines, and stops/joins before destruction.
+Use regular timestamp-buffered output instead of unbuffered mode when
+an adapted source must synchronize audio with video.
+
+Native proc starter_async_video_status_v1 provides running, idle, failed
+(bool), submissions and age_ms (int). Idle acknowledges that the hidden
+or disabled revision was cleared; running reports a current revision
+submission, not display confirmation. Age -1 indicates no current
+submission. A missing proc is an absent provider; hold the exact source
+reference while reading. Use real received-frame tests across visibility,
+resolution, timing and teardown, and report graphics-backend diagnostics
+separately from normal functional qualification.
+
 #### Concrete asynchronous audio-analysis recipe
 
 The optional audio-analysis archetype is a real production consumer of

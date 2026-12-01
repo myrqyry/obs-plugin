@@ -117,6 +117,7 @@
           "items": {
             "type": "string",
             "enum": [
+              "async-video",
               "audio-analysis",
               "audio-gain",
               "native-dock",

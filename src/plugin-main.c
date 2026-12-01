@@ -22,6 +22,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 
+#ifdef STARTER_ASYNC_VIDEO
+void starter_register_async_video(void);
+#endif
 #ifdef STARTER_AUDIO_ANALYSIS
 void starter_register_audio_analysis(void);
 #endif
@@ -48,6 +51,9 @@ bool obs_module_load(void)
 #endif
 #ifdef STARTER_VIDEO_DIM
 	starter_register_video_dim();
+#endif
+#ifdef STARTER_ASYNC_VIDEO
+	starter_register_async_video();
 #endif
 #ifdef STARTER_AUDIO_ANALYSIS
 	starter_register_audio_analysis();
