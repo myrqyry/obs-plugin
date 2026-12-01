@@ -7,6 +7,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdatomic.h>
 
 #if defined(STARTER_AUDIO_GAIN) || defined(STARTER_AUDIO_ANALYSIS)
 struct captured_audio {
@@ -229,6 +230,181 @@ static bool test_audio_analysis(void)
 }
 #endif
 
+#ifdef STARTER_ASYNC_VIDEO_FILTER
+static const char *filter_input_name(void *unused)
+{
+	(void)unused;
+	return "Async filter test input";
+}
+static void *filter_input_create(obs_data_t *settings, obs_source_t *source)
+{
+	(void)settings;
+	return source;
+}
+static void filter_input_destroy(void *unused) { (void)unused; }
+static void output_filter_frame_format(obs_source_t *source, uint64_t timestamp, uint8_t red, uint8_t green,
+				       uint8_t blue, uint8_t alpha, enum video_format format)
+{
+	const bool bgra = format != VIDEO_FORMAT_RGBA;
+	uint8_t pixels[16 * 16 * 4];
+	for (unsigned i = 0; i < sizeof(pixels); i += 4) {
+		pixels[i] = bgra ? blue : red;
+		pixels[i + 1] = green;
+		pixels[i + 2] = bgra ? red : blue;
+		pixels[i + 3] = alpha;
+	}
+	struct obs_source_frame frame = {0};
+	frame.data[0] = pixels;
+	frame.linesize[0] = 16 * 4;
+	frame.width = frame.height = 16;
+	frame.timestamp = timestamp;
+	frame.format = format;
+	frame.full_range = true;
+	obs_source_output_video(source, &frame);
+}
+static void output_filter_frame(obs_source_t *source, uint64_t timestamp, uint8_t red, uint8_t green,
+				uint8_t blue, uint8_t alpha, bool bgra)
+{
+	output_filter_frame_format(source, timestamp, red, green, blue, alpha,
+				   bgra ? VIDEO_FORMAT_BGRA : VIDEO_FORMAT_RGBA);
+}
+static bool wait_filter_strength(obs_source_t *filter, long long target)
+{
+	for (unsigned i = 0; i < 200; ++i) {
+		calldata_t args = {0};
+		long long value = -1;
+		bool ok = proc_handler_call(obs_source_get_proc_handler(filter), "starter_async_video_filter_v1", &args) &&
+			  calldata_get_int(&args, "strength", &value) && value == target;
+		calldata_free(&args);
+		if (ok)
+			return true;
+		os_sleep_ms(5);
+	}
+	return false;
+}
+static bool filter_counters(obs_source_t *filter, long long *queued, long long *processed, long long *fallback)
+{
+	calldata_t args = {0};
+	bool ok = proc_handler_call(obs_source_get_proc_handler(filter), "starter_async_video_filter_v1", &args) &&
+		calldata_get_int(&args, "queued", queued) && calldata_get_int(&args, "processed", processed) &&
+		calldata_get_int(&args, "fallback", fallback);
+	calldata_free(&args);
+	return ok;
+}
+static bool wait_filter_queue(obs_source_t *filter, long long target)
+{
+	for (unsigned i = 0; i < 200; ++i) {
+		long long q = 0, p = 0, f = 0;
+		if (filter_counters(filter, &q, &p, &f) && q >= target)
+			return true;
+		os_sleep_ms(5);
+	}
+	return false;
+}
+static bool receive_filter_frame(obs_source_t *source, uint64_t timestamp, enum video_format format,
+				 uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+{
+	for (unsigned i = 0; i < 200; ++i) {
+		struct obs_source_frame *frame = obs_source_get_frame(source);
+		if (frame) {
+			bool ok = frame->timestamp == timestamp && frame->format == format &&
+				  frame->width == 16 && frame->height == 16 && frame->linesize[0] >= 64;
+			const uint8_t expected[4] = {format != VIDEO_FORMAT_RGBA ? b : r, g,
+						     format != VIDEO_FORMAT_RGBA ? r : b, a};
+			for (unsigned y = 0; ok && y < 16; ++y)
+				for (unsigned x = 0; ok && x < 16; ++x)
+					ok = memcmp(frame->data[0] + y * frame->linesize[0] + x * 4, expected, 4) == 0;
+			if (!ok)
+				fprintf(stderr, "Filter output mismatch: timestamp %llu expected %llu format %d pixel %u %u %u %u\n",
+					(unsigned long long)frame->timestamp, (unsigned long long)timestamp, frame->format,
+					frame->data[0][0], frame->data[0][1], frame->data[0][2], frame->data[0][3]);
+			obs_source_release_frame(source, frame);
+			return ok;
+		}
+		os_sleep_ms(5);
+	}
+	fprintf(stderr, "No filter output for timestamp %llu\n", (unsigned long long)timestamp);
+	return false;
+}
+static bool test_async_video_filter(void)
+{
+	struct obs_source_info info = {
+		.id = "starter-test-async-filter-input", .type = OBS_SOURCE_TYPE_INPUT,
+		.output_flags = OBS_SOURCE_ASYNC_VIDEO, .get_name = filter_input_name,
+		.create = filter_input_create, .destroy = filter_input_destroy,
+	};
+	obs_register_source(&info);
+	obs_source_t *input = obs_source_create_private(info.id, "Async filter input", NULL);
+	obs_data_t *settings = obs_data_create();
+	obs_data_set_int(settings, "strength", 100);
+	obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".async-video-filter", "Async filter", settings);
+	bool ok = input && filter && obs_source_get_type(filter) == OBS_SOURCE_TYPE_FILTER;
+	if (ok) {
+		obs_source_set_async_unbuffered(input, true);
+		obs_source_filter_add(input, filter);
+		uint64_t ts = os_gettime_ns();
+		output_filter_frame(input, ts, 100, 50, 20, 128, false);
+		ok = wait_filter_queue(filter, 1) && ok;
+		os_sleep_ms(30);
+		output_filter_frame(input, ts + 33333333, 20, 40, 60, 255, false);
+		ok = receive_filter_frame(input, ts, VIDEO_FORMAT_RGBA, 62, 62, 62, 128) && ok;
+		ok = wait_filter_queue(filter, 2) && ok;
+		os_sleep_ms(30);
+		output_filter_frame(input, ts + 66666666, 255, 0, 0, 255, false);
+		ok = receive_filter_frame(input, ts + 33333333, VIDEO_FORMAT_RGBA, 36, 36, 36, 255) && ok;
+		// Disable and re-enable: no previous-generation result survives.
+		obs_source_set_enabled(filter, false);
+		output_filter_frame(input, ts + 100000000, 20, 40, 60, 255, false);
+		ok = receive_filter_frame(input, ts + 100000000, VIDEO_FORMAT_RGBA, 20, 40, 60, 255) && ok;
+		obs_source_set_enabled(filter, true);
+		output_filter_frame(input, ts + 133333333, 0, 100, 200, 128, true);
+		ok = wait_filter_queue(filter, 4) && ok;
+		os_sleep_ms(30);
+		output_filter_frame(input, ts + 166666666, 255, 0, 0, 255, true);
+		ok = receive_filter_frame(input, ts + 133333333, VIDEO_FORMAT_BGRA, 81, 81, 81, 128) && ok;
+		obs_source_filter_remove(input, filter);
+		output_filter_frame(input, ts + 200000000, 2, 4, 6, 255, true);
+		ok = receive_filter_frame(input, ts + 200000000, VIDEO_FORMAT_BGRA, 2, 4, 6, 255) && ok;
+		obs_source_filter_add(input, filter);
+		output_filter_frame(input, ts + 233333333, 100, 50, 20, 255, true);
+		ok = wait_filter_queue(filter, 6) && ok;
+		os_sleep_ms(30);
+		output_filter_frame(input, ts + 266666666, 0, 0, 0, 255, true);
+		ok = receive_filter_frame(input, ts + 233333333, VIDEO_FORMAT_BGRA, 62, 62, 62, 255) && ok;
+		long long q = 0, p = 0, f = 0;
+		ok = filter_counters(filter, &q, &p, &f) && p >= 4 && ok;
+		// Format change bypasses immediately and invalidates pending work.
+		output_filter_frame_format(input, ts + 300000000, 7, 13, 19, 255, VIDEO_FORMAT_BGRX);
+		ok = receive_filter_frame(input, ts + 300000000, VIDEO_FORMAT_BGRX, 7, 13, 19, 255) && ok;
+		obs_data_set_int(settings, "strength", 0);
+		obs_source_update(filter, settings);
+		ok = wait_filter_strength(filter, 0) && ok;
+		output_filter_frame(input, ts + 333333333, 3, 9, 27, 128, false);
+		ok = receive_filter_frame(input, ts + 333333333, VIDEO_FORMAT_RGBA, 3, 9, 27, 128) && ok;
+		obs_data_set_int(settings, "strength", 100);
+		obs_source_update(filter, settings);
+		ok = wait_filter_strength(filter, 100) && ok;
+		output_filter_frame(input, ts + 366666666, 100, 50, 20, 255, false);
+		ok = wait_filter_queue(filter, 8) && ok;
+		os_sleep_ms(30);
+		// Same-format host cache clear + timestamp discontinuity must not
+		// deliver a stale result or require a retained host pointer.
+		obs_source_output_video(input, NULL);
+		output_filter_frame(input, ts + 2000000000ULL, 20, 40, 60, 255, false);
+		ok = wait_filter_queue(filter, 9) && ok;
+		os_sleep_ms(30);
+		output_filter_frame(input, ts + 2033333333ULL, 0, 0, 0, 255, false);
+		ok = receive_filter_frame(input, ts + 2000000000ULL, VIDEO_FORMAT_RGBA, 36, 36, 36, 255) && ok;
+		obs_source_filter_remove(input, filter);
+	}
+	obs_source_release(filter);
+	obs_source_release(input);
+	obs_data_release(settings);
+	fprintf(stderr, "Starter async video filter: %s (real OBS frames, exact timestamp, alpha, enable, detach, shutdown)\n", ok ? "PASS" : "FAIL");
+	return ok;
+}
+#endif
+
 #ifdef STARTER_ASYNC_VIDEO
 static bool async_frame(obs_source_t *source, uint32_t width, uint32_t height, uint32_t rgb,
 			uint64_t *timestamp, uint32_t *stripe, struct obs_source_frame **lease)
@@ -350,6 +526,35 @@ static bool test_async_video(void)
 }
 #endif
 
+#if defined(STARTER_ASYNC_VIDEO) && defined(STARTER_ASYNC_VIDEO_FILTER)
+static bool test_async_pipeline(void)
+{
+	obs_data_t *settings = obs_data_create();
+	obs_data_set_int(settings, "width", 64);
+	obs_data_set_int(settings, "height", 32);
+	obs_data_set_int(settings, "fps", 30);
+	obs_data_set_int(settings, "color", 0x204080);
+	obs_source_t *source = obs_source_create_private(STARTER_MODULE_ID ".async-video", "Pipeline source", settings);
+	obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".async-video-filter", "Pipeline filter", NULL);
+	bool ok = source && filter;
+	if (ok) {
+		uint64_t ts = 0;
+		obs_source_filter_add(source, filter);
+		obs_source_inc_showing(source);
+		ok = async_frame(source, 64, 32, 0x505050, &ts, NULL, NULL);
+		obs_source_set_enabled(filter, false);
+		ok = async_frame(source, 64, 32, 0x204080, &ts, NULL, NULL) && ok;
+		obs_source_filter_remove(source, filter);
+		obs_source_dec_showing(source);
+	}
+	obs_source_release(filter);
+	obs_source_release(source);
+	obs_data_release(settings);
+	fprintf(stderr, "Starter async pipeline: %s (actual worker source to worker filter)\n", ok ? "PASS" : "FAIL");
+	return ok;
+}
+#endif
+
 #if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM)
 static bool check_pixels_with_tolerance(obs_source_t *source, uint32_t width, uint32_t height,
 					const uint8_t expected[4], int tolerance)
@@ -400,6 +605,56 @@ static bool check_pixels_with_tolerance(obs_source_t *source, uint32_t width, ui
 static bool check_pixels(obs_source_t *source, uint32_t width, uint32_t height, const uint8_t expected[4])
 {
 	return check_pixels_with_tolerance(source, width, height, expected, 0);
+}
+#endif
+
+#ifdef STARTER_ASYNC_VIDEO_FILTER
+static void capture_rendered_filter(void *opaque, struct video_data *frame)
+{
+	atomic_bool *matched = opaque;
+	if (!frame->data[0] || frame->linesize[0] < 64 * 4)
+		return;
+	// The source occupies the upper-left 16x16 of the 64x64 output.
+	for (unsigned y = 2; y < 14; ++y)
+		for (unsigned x = 2; x < 14; ++x) {
+			const uint8_t *pixel = frame->data[0] + y * frame->linesize[0] + x * 4;
+			for (unsigned c = 0; c < 3; ++c)
+				if (abs((int)pixel[c] - 62) > 1)
+					return;
+		}
+	atomic_store_explicit(matched, true, memory_order_release);
+}
+static bool test_async_filter_render(void)
+{
+	obs_source_t *input = obs_source_create_private("starter-test-async-filter-input", "Render filter input", NULL);
+	obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".async-video-filter", "Render filter", NULL);
+	bool ok = input && filter;
+	if (ok) {
+		atomic_bool matched;
+		atomic_init(&matched, false);
+		obs_source_set_async_unbuffered(input, true);
+		obs_source_filter_add(input, filter);
+		// Use OBS's own render/output threads rather than entering graphics
+		// on the test thread and contending with the async video tick.
+		obs_set_output_source(0, input);
+		struct video_scale_info conversion = {
+			.format = VIDEO_FORMAT_RGBA, .width = 64, .height = 64,
+			.range = VIDEO_RANGE_FULL, .colorspace = VIDEO_CS_709,
+		};
+		obs_add_raw_video_callback(&conversion, capture_rendered_filter, &matched);
+		for (unsigned i = 0; i < 40 && !atomic_load_explicit(&matched, memory_order_acquire); ++i) {
+			output_filter_frame(input, os_gettime_ns(), 100, 50, 20, 255, false);
+			os_sleep_ms(50);
+		}
+		obs_remove_raw_video_callback(capture_rendered_filter, &matched);
+		ok = atomic_load_explicit(&matched, memory_order_acquire);
+		obs_set_output_source(0, NULL);
+		obs_source_filter_remove(input, filter);
+	}
+	obs_source_release(filter);
+	obs_source_release(input);
+	fprintf(stderr, "Starter async filter render: %s (normal OBS output and RGBA readback)\n", ok ? "PASS" : "FAIL");
+	return ok;
 }
 #endif
 
@@ -546,7 +801,7 @@ int test_starter_features(bool missing_effect)
 	if (!matched)
 		return 6;
 #endif
-#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_ASYNC_VIDEO)
+#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_ASYNC_VIDEO) || defined(STARTER_ASYNC_VIDEO_FILTER)
 	struct obs_video_info video = {
 		.graphics_module = "libobs-opengl.so",
 		.fps_num = 30, .fps_den = 1, .base_width = 64, .base_height = 64,
@@ -557,6 +812,13 @@ int test_starter_features(bool missing_effect)
 		return 6;
 #endif
 	bool ok = true;
+#if defined(STARTER_ASYNC_VIDEO) && defined(STARTER_ASYNC_VIDEO_FILTER)
+	ok = test_async_pipeline() && ok;
+#endif
+#ifdef STARTER_ASYNC_VIDEO_FILTER
+	ok = test_async_video_filter() && ok;
+	ok = test_async_filter_render() && ok;
+#endif
 #ifdef STARTER_ASYNC_VIDEO
 	ok = test_async_video() && ok;
 #endif

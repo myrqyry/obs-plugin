@@ -1,5 +1,6 @@
 #include "runtime/spsc-ring.hpp"
 #include "runtime/audio-block-analysis.hpp"
+#include "runtime/async-frame-processor.hpp"
 #include "runtime/realtime-snapshot.hpp"
 #include "runtime/latest-mailbox.hpp"
 #include "runtime/worker-state.hpp"
@@ -296,9 +297,105 @@ static bool audio_analysis()
 	return true;
 }
 
+static bool async_frame_processing()
+{
+	using Pipe = AsyncFrameProcessor<8, 8>;
+	Pipe pipe;
+	uint8_t first[12] = {100, 50, 20, 128, 0, 100, 200, 255, 77, 77, 77, 77};
+	uint8_t second[12] = {20, 40, 60, 255, 80, 100, 120, 255, 88, 88, 88, 88};
+	const auto t = Pipe::Clock::time_point{};
+	auto result = pipe.submit(first, 12, 2, 1, false, 100, 1, 10, t);
+	CHECK(result.kind == Pipe::Kind::Deferred);
+	CHECK(first[0] == 100 && first[8] == 77);
+	CHECK(pipe.process_one());
+	result = pipe.submit(second, 12, 2, 1, false, 100, 1, 20, t + 10ms);
+	CHECK(result.kind == Pipe::Kind::Processed && result.timestamp == 10);
+	CHECK(second[0] == 62 && second[1] == 62 && second[2] == 62 && second[3] == 128);
+	CHECK(second[4] == 81 && second[5] == 81 && second[6] == 81 && second[7] == 255 && second[8] == 88);
+	uint8_t third[12] = {9, 8, 7, 6, 5, 4, 3, 2, 99, 99, 99, 99};
+	// Forced missed worker deadline: output exact prior raw frame.
+	result = pipe.submit(third, 12, 2, 1, false, 100, 1, 30, t + 20ms);
+	CHECK(result.kind == Pipe::Kind::Raw && result.timestamp == 20);
+	CHECK(third[0] == 20 && third[1] == 40 && third[2] == 60 && third[8] == 99);
+	CHECK(pipe.process_one()); // newest only
+	uint8_t next[8] = {255, 0, 0, 255, 0, 0, 255, 255};
+	result = pipe.submit(next, 8, 2, 1, false, 100, 2, 40, t + 30ms);
+	CHECK(result.kind == Pipe::Kind::Deferred); // new epoch, no old pixels
+	CHECK(pipe.process_one());
+	uint8_t bgra[8] = {200, 100, 0, 128, 10, 20, 30, 255};
+	result = pipe.submit(bgra, 8, 2, 1, true, 100, 3, 50, t + 40ms);
+	CHECK(result.kind == Pipe::Kind::Deferred);
+	CHECK(pipe.process_one());
+	uint8_t dest[8] = {};
+	result = pipe.submit(dest, 8, 2, 1, true, 100, 3, 60, t + 50ms);
+	CHECK(result.kind == Pipe::Kind::Processed && result.timestamp == 50);
+	CHECK(dest[0] == 81 && dest[1] == 81 && dest[2] == 81 && dest[3] == 128);
+	CHECK(pipe.submit(dest, 4, 2, 1, true, 100, 3, 70, t + 60ms).kind == Pipe::Kind::Bypass);
+	CHECK(pipe.submit(dest, 8, 2, 1, true, 0, 3, 80, t + 70ms).kind == Pipe::Kind::Bypass);
+	CHECK(pipe.submit(dest, 8, 2, 1, true, 100, 3, 90, t + 80ms).kind == Pipe::Kind::Deferred);
+	CHECK(pipe.process_one());
+	CHECK(pipe.submit(dest, 8, 2, 1, true, 100, 3, 100, t + 600ms).kind == Pipe::Kind::Deferred);
+	std::puts("Async frame processing: PASS (exact timestamp, stride, alpha, miss fallback, epoch, stale)");
+	return true;
+}
+
+static bool async_frame_concurrent()
+{
+	using Pipe = AsyncFrameProcessor<8, 8>;
+	Pipe pipe;
+	std::atomic<bool> stop{false};
+	std::atomic<unsigned> completed{0};
+	std::thread worker([&] {
+		while (!stop.load(std::memory_order_acquire)) {
+			if (pipe.process_one())
+				completed.fetch_add(1, std::memory_order_relaxed);
+			else
+				std::this_thread::yield();
+		}
+	});
+	bool ok = true;
+	auto t = Pipe::Clock::now();
+	uint8_t old[4]{};
+	constexpr uint64_t count = 10000;
+	unsigned processed = 0, raw = 0;
+	for (uint64_t i = 1; i <= count && ok; ++i) {
+		uint8_t pixel[8] = {static_cast<uint8_t>(i), static_cast<uint8_t>(i >> 2),
+				    static_cast<uint8_t>(i >> 4), static_cast<uint8_t>(i >> 1), 77, 77, 77, 77};
+		uint8_t original[4];
+		std::memcpy(original, pixel, 4);
+		const uint64_t epoch = i / 97;
+		const auto result = pipe.submit(pixel, 8, 1, 1, false, 100, epoch, i, t);
+		if (i == 1 || i % 97 == 0) {
+			ok = result.kind == Pipe::Kind::Deferred;
+		} else {
+			ok = result.timestamp == i - 1 && pixel[3] == old[3];
+			if (result.kind == Pipe::Kind::Processed) {
+				const unsigned gray = (77u * old[0] + 150u * old[1] + 29u * old[2] + 128u) / 256u;
+				ok = ok && pixel[0] == gray && pixel[1] == gray && pixel[2] == gray;
+				++processed;
+			} else if (result.kind == Pipe::Kind::Raw) {
+				ok = ok && std::memcmp(pixel, old, 4) == 0;
+				++raw;
+			} else {
+				ok = false;
+			}
+		}
+		ok = ok && pixel[4] == 77 && pixel[7] == 77;
+		std::memcpy(old, original, 4);
+		if (i % 16 == 0)
+			std::this_thread::yield();
+	}
+	stop.store(true, std::memory_order_release);
+	worker.join();
+	CHECK(ok && processed + raw > 9000);
+	std::printf("Async concurrent frames: PASS (%u processed, %u fallback, %u worker completions)\n",
+		    processed, raw, completed.load());
+	return true;
+}
+
 int main()
 {
-	if (!ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis())
+	if (!ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() || !async_frame_concurrent())
 		return 1;
 	std::puts("Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");
 	return 0;

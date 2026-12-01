@@ -178,6 +178,37 @@ reference while reading. Use real received-frame tests across visibility,
 resolution, timing and teardown, and report graphics-backend diagnostics
 separately from normal functional qualification.
 
+#### Exact-frame asynchronous video processing recipe
+
+The async-video-filter archetype demonstrates an attached native
+filter with two owned latest-value mailboxes and a raw fallback slot.
+It copies incoming pixels before returning from the callback; the
+worker never sees host frame pointers. The callback matches the
+completed result against the exact pending sequence and control
+revision, otherwise returns the prior original pixels. A subsequent
+compatible host buffer delivers that exact prior image and original
+timestamp. This is a one-input-frame delay, not zero-latency processing
+or presentation confirmation. The first input is deferred via the
+libobs filter_video null-return/reference-release contract, as verified
+against the matching SDK and the actual native callback chain. Do not
+retain borrowed host frames across cache changes. Check metadata
+compatibility including range, transfer, flip, flags, dimensions,
+format, and color data; bypass unsupported/deinterlaced input.
+Control and timestamp discontinuities retire pending work, and a last
+frame without a successor is not emitted. A cache flush with no visible
+discontinuity is not detectable solely from the filter callback.
+
+The worker processes bounded full-range SDR RGBA/BGRA desaturation,
+preserving alpha and row padding. Preallocate independently owned
+CPU buffers; never wait for the worker under host callback locks.
+A more expensive model needs its own measured latency and fallback
+policy rather than silently inserting this one-frame recipe. The proc
+starter_async_video_filter_v1 reports queued, processed, fallback,
+bypassed and current strength as integer diagnostics, not measured
+presentation or atomic combined counters. Test both frame identity
+and real rendered output; verify forced misses and concurrent
+generation changes independently of host scheduling.
+
 #### Concrete asynchronous audio-analysis recipe
 
 The optional audio-analysis archetype is a real production consumer of

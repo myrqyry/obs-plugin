@@ -2,6 +2,17 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifndef STARTER_ASYNC_VIDEO_FILTER
+static bool async_filter_registered(void)
+{
+	const char *id;
+	for (size_t i = 0; obs_enum_filter_types(i, &id); ++i)
+		if (strcmp(id, STARTER_MODULE_ID ".async-video-filter") == 0)
+			return true;
+	return false;
+}
+#endif
+
 #ifndef STARTER_ASYNC_VIDEO
 static bool async_registered(void)
 {
@@ -92,6 +103,13 @@ int main(int argc, char **argv)
 		obs_shutdown();
 		return 5;
 	}
+#ifndef STARTER_ASYNC_VIDEO_FILTER
+	if (async_filter_registered()) {
+		fprintf(stderr, "Unselected async video filter registered\n");
+		obs_shutdown();
+		return 6;
+	}
+#endif
 #ifndef STARTER_ASYNC_VIDEO
 	if (async_registered()) {
 		fprintf(stderr, "Unselected async source registered\n");

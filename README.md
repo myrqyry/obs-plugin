@@ -201,12 +201,13 @@ python3 scripts/init-plugin.py ../example-plugin --name example-plugin \
   --display-name "Example Plugin" --author "Developer" \
   --email dev@example.com --website https://example.com \
   --bundle-id org.example.plugin --feature audio-gain --feature audio-analysis --feature solid-source --feature video-dim \
-  --feature native-dock --feature async-video
+  --feature native-dock --feature async-video --feature async-video-filter
 ```
 
 | Feature | Registered type | Behavior |
 | --- | --- | --- |
 | `async-video` | Asynchronous video input, `<module>.async-video` | Worker-generated animated RGBA pattern, configurable resolution/rate, visibility-aware lifecycle and native status proc |
+| `async-video-filter` | Asynchronous video filter, `<module>.async-video-filter` | Worker desaturation with exact prior-frame identity, bounded raw fallback, zero-strength/unsupported-format bypass |
 | `audio-analysis` | Audio filter, `<module>.audio-analysis` | Non-destructive asynchronous block peak/RMS, bounded latest-block handoff, fresh/invalid diagnostics and optional native proc |
 | `audio-gain` | Audio filter, `<module>.audio-gain` | Planar float gain, default unity, -60 to +24 dB, block-level control publication (not a limiter or smoothed automation) |
 | `solid-source` | Video input, `<module>.solid-source` | Opaque configurable color, dimensions 1–4096, coherent settings, OBS solid effect |
@@ -283,6 +284,62 @@ hidden/disabled idle, resume and shutdown.
 Unlike a direct GPU texture producer, this CPU source does not require
 a custom frame-pool or GPU fence ABI.
 
+### Asynchronous video processing archetype
+
+Generate with `--feature async-video-filter` and attach **Starter Async
+Video Filter** to an asynchronous video source. It performs adjustable
+0–100% byte-domain desaturation of full-range SDR RGBA/BGRA frames,
+preserving alpha. Zero strength, unsupported formats, non-SDR transfer,
+deinterlacing, invalid dimensions/stride or frames exceeding 1920×1080
+bypass immediately. No model or Qt dependency.
+
+The callback/worker lanes use two three-slot LatestMailbox instances
+and one owned raw fallback buffer (seven preallocated CPU buffers;
+55.37 MiB maximum reserved pixel capacity per instance, not total host
+memory). Each slot has exact sequence, control revision, frame timestamp,
+dimensions, strength and channel order. The worker processes the newest
+input, and the callback accepts a result only for the exact prior frame.
+At a missed deadline it outputs that prior frame's original pixels.
+The output uses the prior input timestamp, not the newer frame's
+timestamp, with matching color/alpha/format metadata. The first frame
+is deferred: its host reference is released after copying the pixels.
+The callback never retains a borrowed OBS frame pointer across ticks.
+Subsequent compatible input buffers are used for delivery of the
+previous exact image. Row padding is never overwritten.
+
+This deliberately adds one input-frame delay in continuous supported
+video; processing does not block waiting for the worker. A discontinuity
+(backward/duplicate timestamp, >1 s timestamp jump, >=250 ms between
+callback arrivals, metadata/size/format/control change, detach or enable
+transition) retires pending data. A final deferred frame with no
+successor is not drained. A flush invisible to the filter with otherwise
+continuous timestamps can still deliver one prior owned frame; do not
+claim atomic seek or renderer cuts. Do not use this simple policy
+unchanged for long-latency inference, synchronized multistream pipelines,
+GPU resources or interlaced input. The polling interval is 2 ms; neither
+processing rate nor end-to-end A/V synchronization has been benchmarked.
+
+The instance proc `starter_async_video_filter_v1` returns integer
+`queued`, `processed`, `fallback`, `bypassed` and `strength`.
+Lifetime counters are independent observations of admitted inputs and
+callback output decisions, not proof of presentation or worker latency.
+The strength value reflects the applied control setting. Call from a
+non-real-time consumer retaining a strong reference to the filter.
+Missing proc means no provider.
+
+Native tests consume exact timestamped RGBA/BGRA frames through the
+actual attached filter, check alpha and settings/format/cache changes,
+compose both worker archetypes, and read back real OBS rendered pixels.
+Portable tests force missed deadlines, epoch and timestamp changes and
+concurrent production with exact raw/processed output checks.
+
+For a fast explicit local compatibility slice use
+`OBS_TEMPLATE_MATRIX_FOCUS=async-video-filter python3 tests/test_feature_matrix.py`
+with the selected SDK/loader environment. It checks baseline, the
+selected feature alone, each pair involving it, all other features,
+and all features. The default CI behavior remains all combinations;
+focused results are not exhaustive qualification.
+
 ### Asynchronous audio analysis archetype
 
 Generate with `--feature audio-analysis`, attach **Starter Audio Analysis**
@@ -348,7 +405,7 @@ layout. It uses native widgets and the host Docks menu, never forces itself
 open, and releases its callback and OBS-owned dock at frontend exit.
 It is inert in a headless libobs host.
 
-The Linux feature matrix builds all 64 subsets, checks direct Qt and
+The Linux feature matrix builds all 128 subsets by default, checks direct Qt and
 frontend dependency isolation, runs a real Qt widget test for dock
 configurations and exercises the installed libobs module. That matrix is
 not by itself a complete desktop test. For a matching installed Debian-family

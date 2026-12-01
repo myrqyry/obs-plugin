@@ -53,8 +53,18 @@ class FeatureMatrix(unittest.TestCase):
     def test_composable_native_features(self):
         available = tuple(json.loads((ROOT / "buildspec.schema.json").read_text(encoding="utf-8"))
                           ["properties"]["starter"]["properties"]["features"]["items"]["enum"])
-        for features in itertools.chain.from_iterable(itertools.combinations(available, size)
-                                                       for size in range(len(available) + 1)):
+        focus = os.environ.get("OBS_TEMPLATE_MATRIX_FOCUS")
+        if focus:
+            self.assertIn(focus, available)
+            selected = {(), (focus,), available, tuple(f for f in available if f != focus)}
+            selected.update(tuple(f for f in available if f in (focus, other))
+                            for other in available if other != focus)
+            configurations = sorted(selected, key=lambda value: (len(value), value))
+            print(f"Focused matrix ({focus}): {len(configurations)} configurations; not exhaustive", flush=True)
+        else:
+            configurations = itertools.chain.from_iterable(itertools.combinations(available, size)
+                                                            for size in range(len(available) + 1))
+        for features in configurations:
             with self.subTest(features=features), tempfile.TemporaryDirectory(prefix="obs-starter-features-") as tmp:
                 work = Path(tmp)
                 src, build, installed = work / "src", work / "build", work / "installed"
@@ -78,18 +88,24 @@ class FeatureMatrix(unittest.TestCase):
                 self.assertIn("100% tests passed", output)
                 self.assertIn("Runtime primitives: PASS", output)
                 self.assertIn("Audio block analysis: PASS", output)
+                self.assertIn("Async frame processing: PASS", output)
+                self.assertIn("Async concurrent frames: PASS", output)
                 self.assertIn("Runtime OBS audio: PASS", output)
                 self.assertEqual("Starter dock widget: PASS" in output, "native-dock" in features)
                 run("cmake", "--install", str(build), "--prefix", str(installed))
                 output = run("xvfb-run", "-a", str(build / "template-module-test"),
                              str(installed / "lib/obs-plugins" / f"{module}.so"),
                              str(installed / "share/obs/obs-plugins" / module), env=env, cwd=sdk_prefix())
-                for feature, marker in (("async-video", "Starter async video: PASS"),
+                for feature, marker in (("async-video-filter", "Starter async video filter: PASS"),
+                                        ("async-video", "Starter async video: PASS"),
                                         ("audio-analysis", "Starter audio analysis: PASS"),
                                         ("audio-gain", "Starter gain: PASS"),
                                         ("solid-source", "Starter solid source: PASS"),
                                         ("video-dim", "Starter video dim: PASS")):
                     self.assertEqual(marker in output, feature in features)
+                self.assertEqual("Starter async filter render: PASS" in output, "async-video-filter" in features)
+                self.assertEqual("Starter async pipeline: PASS" in output,
+                                 "async-video" in features and "async-video-filter" in features)
                 if features == ("video-dim",):
                     data = installed / "share/obs/obs-plugins" / module
                     effect = data / "effects/starter-video-dim.effect"

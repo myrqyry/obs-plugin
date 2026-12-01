@@ -477,3 +477,66 @@ nor external graphics libraries instrumented. Evidence:
  /tmp/obs-async-graphics-control.00jB5N/{address,thread,softpipe-address,softpipe-thread}.log
 No GPU hardware benchmark, guaranteed presentation rate, Windows/macOS
 qualification, live OBS install, pin change or push.
+
+## Optional exact-frame asynchronous video filter
+
+Added async-video-filter, seventh composable feature. Native
+OBS_SOURCE_ASYNC_VIDEO filter, 0–100% byte-domain desaturation for
+full-range SDR RGBA/BGRA, alpha/padding preserved. Zero, unsupported
+format/transfer, deinterlacing and invalid/oversized inputs bypass.
+Two LatestMailbox triples plus one owned previous raw slot (7 x max
+1920x1080 RGBA = 55.37 MiB reserved payload capacity per instance).
+No borrowed OBS pointers cross callbacks; worker owns its mailbox
+leases and never calls OBS. First supported frame copied/deferred via
+release_frame(parent, frame) and null return. Next compatible callback
+uses current host buffer for exact prior processed pixels or exact
+prior original pixels when worker misses; original prior timestamp
+and matching metadata, no newer-image timestamp spoof. Callback
+does bounded copying, no worker mutex/wait/allocation. Worker polls
+2 ms, interruptible join. Control revision packed atomically with
+strength; detach and enable signals invalidate. Callback-local metadata
+signature and timestamps/arrival-age reject discontinuities. Final
+frame without successor not drained; invisible continuous-timestamp
+cache flush can still emit one prior owned image. No AV sync or
+throughput guarantee. Versioned starter_async_video_filter_v1 proc
+reports queued/processed/fallback/bypassed/strength independent counters.
+
+RED missing core header then missing selected feature source. Portable
+tests force exact timestamp, alpha, stride padding, missed worker deadline,
+old epoch, stale arrival and invalid input; 10,000-frame concurrent
+producer/worker stress checks every returned prior timestamp and raw or
+processed pixel, with periodic revision change. Actual attached filter
+tests pass RGBA/BGRA, alpha, zero strength, unsupported BGRX, disable,
+detach/reattach, timestamp-discontinuous same-format cache flush.
+Actual async-video source -> async-video-filter passes. Normal OBS
+output callback verifies rendered RGB 62 from input RGB 100/50/20.
+Earlier test-thread manual render caused TSan lock-order inversion;
+replaced with normal output callback. Clang18 deprecated ATOMIC_VAR_INIT
+fixed via atomic_init. Final focused matrices 10/10 each OBS32 GCC
+and OBS33 Clang18 including minimal, filter alone, each pair involving
+filter, six preexisting features, all seven. Exact final logs:
+ /tmp/obs-async-filter-qualified.WPH7jG/{32,33}.log
+Default CI remains exhaustive 128 subsets, not rerun in full this turn.
+Earlier shared pinned OBS32 focused run passed 10 generator, 3 manifest,
+7 dependency, 6 native adapter, privacy, 10 focused combinations,
+baseline 5/5 CTests, inspected archive SHA256
+51e3496683f0b0ce442b5a413bf3e2b01927d4e865709585df9f6fed1d03e5d4.
+ /tmp/obs-async-filter-focus32.GWnX9y/qualification.log
+Shared run preceded additive concurrent/render tests; final focused
+matrices tested those additions on both SDKs. Generator 10 and manifest
+3 passed.
+
+Diagnostics: native frame chain before added render regression passed
+TSan softpipe 5/5; final runtime-primitives including concurrent frames
+passes under TSan and ASan/UBSan. Full normal rendered-output TSan
+4/5: lock-order inversion between gs_enter_context and
+obs_source_get_frame entirely in libobs graphics thread; unfiltered
+render control independently reproduces same lock-order cycle.
+No TSan suppression, not a proof of deadlock occurrence. Final
+ASan/UBSan functional render passes, LSan reports graphics allocations
+similar to earlier control, full suite 4/5. External SDK not instrumented.
+ /tmp/obs-async-filter-tsan.2fu7mc/{thread,address}.log
+ /tmp/obs-async-filter-qualified-diag.vXOY7G/{thread,address}.log
+ /tmp/obs-async-output-control.hyQHsw/thread.log
+No real-time performance/AV sync, hardware GPU, Windows/macOS execution,
+live install, push or engine pin change.

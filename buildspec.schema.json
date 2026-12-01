@@ -118,6 +118,7 @@
             "type": "string",
             "enum": [
               "async-video",
+              "async-video-filter",
               "audio-analysis",
               "audio-gain",
               "native-dock",
