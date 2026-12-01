@@ -103,9 +103,9 @@ class NativeAdapter(unittest.TestCase):
                 self.assertEqual(env["HOME"], str(profile))
                 self.assertEqual(env["APPDATA"], str(profile / "appdata"))
                 if target == "windows-x64":
-                    self.assertIn(str(work / "sdk/bin/64bit"), env["PATH"].split(os.pathsep))
+                    self.assertIn(str((work / "sdk/bin/64bit").resolve()), env["PATH"].split(os.pathsep))
                 else:
-                    self.assertIn(str(work / "sdk/Frameworks"), env["DYLD_FRAMEWORK_PATH"].split(os.pathsep))
+                    self.assertIn(str((work / "sdk/Frameworks").resolve()), env["DYLD_FRAMEWORK_PATH"].split(os.pathsep))
 
     def test_native_only_selection_uses_pinned_planner_without_linux_collector(self):
         workflow = (ROOT / ".github/workflows/shared-ci.yml").read_text()
