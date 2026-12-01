@@ -3,6 +3,7 @@
 #include "runtime/async-frame-processor.hpp"
 #include "runtime/captured-frame-meter.hpp"
 #include "runtime/pixel-preprocess.hpp"
+#include "runtime/rendered-frame-processor.hpp"
 #include "runtime/realtime-snapshot.hpp"
 #include "runtime/latest-mailbox.hpp"
 #include "runtime/worker-state.hpp"
@@ -430,6 +431,58 @@ static bool captured_frame_meter()
 	return true;
 }
 
+static bool rendered_frame_processor()
+{
+	using Pipe=RenderedFrameProcessor<8,8>;
+	Pipe pipe;
+	const auto t=Pipe::Clock::time_point{};
+	const auto epoch=pipe.generation();
+	uint8_t a[12]={100,50,20,128, 0,100,200,255, 99,99,99,99};
+	uint8_t b[12]={20,40,60,255, 255,0,0,128, 88,88,88,88};
+	CHECK(!pipe.offer(a,7,2,1,epoch,t));
+	CHECK(!pipe.offer(a,12,9,1,epoch,t));
+	CHECK(pipe.offer(a,12,2,1,epoch,t));
+	CHECK(pipe.offer(b,12,2,1,epoch,t+10ms));
+	CHECK(pipe.superseded()==1);
+	std::memset(b,0,sizeof(b));
+	CHECK(pipe.process_one());
+	bool valid=false;
+	CHECK(pipe.consume(2,1,t+20ms,[&](const auto &info,const uint8_t *p) noexcept {
+		valid=info.sequence==2 && info.captured==t+10ms && p[0]==36 && p[1]==36 && p[2]==36 &&
+		      p[3]==255 && p[4]==77 && p[5]==77 && p[6]==77 && p[7]==128;
+	}));
+	CHECK(valid);
+	CHECK(!pipe.consume(2,1,t+20ms,[](const auto &,const uint8_t *) noexcept {}));
+	CHECK(pipe.offer(a,12,2,1,epoch,t+30ms));
+	CHECK(pipe.process_one());
+	CHECK(!pipe.consume(2,1,t+400ms,[](const auto &,const uint8_t *) noexcept {}));
+	CHECK(pipe.offer(a,12,2,1,epoch,t+410ms));
+	CHECK(pipe.process_one());
+	pipe.invalidate();
+	CHECK(!pipe.consume(2,1,t+420ms,[](const auto &,const uint8_t *) noexcept {}));
+	CHECK(!pipe.offer(a,12,2,1,epoch,t+430ms));
+	CHECK(pipe.offer(a,12,2,1,pipe.generation(),t+430ms));
+	CHECK(pipe.process_one());
+	CHECK(!pipe.consume(1,2,t+440ms,[](const auto &,const uint8_t *) noexcept {}));
+	CHECK(pipe.offer(a,12,2,1,pipe.generation(),t+450ms));
+	CHECK(pipe.process_one());
+	CHECK(pipe.consume(2,1,t+460ms,[](const auto &,const uint8_t *) noexcept {}));
+	// An unread output can be replaced. The graphics consumer must check
+	// the returned tag again after a control transition during upload.
+	CHECK(pipe.offer(a,12,2,1,pipe.generation(),t+470ms));
+	CHECK(pipe.process_one());
+	CHECK(pipe.offer(a,12,2,1,pipe.generation(),t+480ms));
+	CHECK(pipe.process_one() && pipe.replaced()==1);
+	bool retired=false;
+	CHECK(pipe.consume(2,1,t+490ms,[&](const auto &info,const uint8_t *) noexcept {
+		pipe.invalidate();
+		retired=!pipe.fresh(info,2,1,t+490ms);
+	}));
+	CHECK(retired);
+	std::puts("Rendered frame processor: PASS (owned pixels, supersession, stale/epoch/geometry rejection)");
+	return true;
+}
+
 static bool pixel_preprocessing()
 {
 	using namespace pixels;
@@ -503,7 +556,7 @@ int main()
 	if (!rust_pixels())
 		return 1;
 #endif
-	if (!ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() || !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing())
+	if (!ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() || !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing() || !rendered_frame_processor())
 		return 1;
 	std::puts("Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");
 	return 0;

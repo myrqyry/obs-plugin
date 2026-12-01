@@ -201,7 +201,7 @@ python3 scripts/init-plugin.py ../example-plugin --name example-plugin \
   --display-name "Example Plugin" --author "Developer" \
   --email dev@example.com --website https://example.com \
   --bundle-id org.example.plugin --feature audio-gain --feature audio-analysis --feature solid-source --feature video-dim \
-  --feature native-dock --feature async-video --feature async-video-filter --feature gpu-capture
+  --feature native-dock --feature async-video --feature async-video-filter --feature gpu-capture --feature gpu-worker-filter
 ```
 
 | Feature | Registered type | Behavior |
@@ -209,6 +209,7 @@ python3 scripts/init-plugin.py ../example-plugin --name example-plugin \
 | `async-video` | Asynchronous video input, `<module>.async-video` | Worker-generated animated RGBA pattern, configurable resolution/rate, visibility-aware lifecycle and native status proc |
 | `async-video-filter` | Asynchronous video filter, `<module>.async-video-filter` | Worker desaturation with exact prior-frame identity, bounded raw fallback, zero-strength/unsupported-format bypass |
 | `gpu-capture` | Rendered-video filter, `<module>.gpu-capture` | Delayed GPU staging, owned CPU frames, worker RGBA measurement, SDR passthrough |
+| `gpu-worker-filter` | Rendered-video filter, `<module>.gpu-worker-filter` | Rate-limited GPU capture, owned CPU processing, reusable texture upload and fresh-result presentation |
 | `audio-analysis` | Audio filter, `<module>.audio-analysis` | Non-destructive asynchronous block peak/RMS, bounded latest-block handoff, fresh/invalid diagnostics and optional native proc |
 | `audio-gain` | Audio filter, `<module>.audio-gain` | Planar float gain, default unity, -60 to +24 dB, block-level control publication (not a limiter or smoothed automation) |
 | `solid-source` | Video input, `<module>.solid-source` | Opaque configurable color, dimensions 1–4096, coherent settings, OBS solid effect |
@@ -288,7 +289,7 @@ a custom frame-pool or GPU fence ABI.
 ### Optional Rust SIMD pixel core
 
 The default starter remains C/C++ and does not discover or invoke Rust.
-On native Linux x86_64, generated projects using `gpu-capture` or
+On native Linux x86_64, generated projects using `gpu-capture`, `gpu-worker-filter`, or
 `async-video-filter` can explicitly enable the dependency-free Rust
 pixel library with:
 
@@ -455,6 +456,59 @@ normal OBS program output, and native composition with solid-source,
 video-dim, and async-video. The program-output fixture explicitly uses
 BGRA; the staging texture uses RGBA, and tests assert each separately.
 
+### Rendered-video worker and texture presentation
+
+Generate with `--feature gpu-worker-filter` and attach **Starter GPU
+Worker Filter** to a rendered OBS source. This is a complete native
+SDR capture-to-worker-to-texture demonstration, using full-strength
+byte-domain desaturation with preserved alpha. Choose 0–10 samples
+per second (default 5); zero bypasses. The optional Rust pixel library
+accelerates the CPU kernel when enabled; C++ remains the default.
+
+The graphics lane renders the immediate upstream target into a reusable
+RGBA texrender at the selected sampling cadence, stages it, and maps
+one pending capture on a later render invocation at least 16 ms later.
+It copies active rows into independently owned CPU slots before
+unmapping. The CPU worker polls at 5 ms and publishes processed bytes
+to a second latest-value mailbox. No OBS or graphics call occurs on
+that worker. The graphics lane accepts a compatible fresh result,
+copies active rows into a reusable dynamic RGBA texture using
+map/unmap, and rechecks the capture generation and age before drawing.
+The capture and presentation helpers in `src/runtime/rendered-rgba.hpp`
+also share the capture filter's rendering contract.
+
+A processed frame may be shown repeatedly until a newer one is ready,
+but expires 350 ms after the stage invocation. Missing, expired or
+retired results draw the live upstream source instead. The filter
+retires work on observed geometry, target, control, enable/detach and
+unsupported-color transitions; a transition racing an already
+submitted draw cannot retract that draw. This is a latest-result
+presentation policy, not an exact-frame timeline or A/V sync policy.
+At low sampling rates, live fallback between processed samples is
+expected. Only GS_CS_SRGB and dimensions up to 1920×1080 are supported.
+Alpha representation is the captured premultiplied RGBA bytes.
+
+Two triples of independently allocated CPU slots reserve at most
+47.46 MiB of pixel capacity per instance; the render texture, stage and
+dynamic upload texture add backend-dependent graphics storage. No
+steady-state CPU frame allocation occurs. Unread frames or results may
+be superseded. GPU allocation or observable map failures retire the
+result and back off for one second. Texture allocations, map admission,
+worker completion and draw submissions are distinct observations.
+Portable OBS stage/map/unmap and texture map/unmap do not establish a
+nonblocking GPU transfer or GPU completion fence. Measure the actual
+backend before selecting a latency-sensitive production policy.
+
+The `starter_gpu_worker_v1` procedure reports `available`, `sequence`,
+`width`, `height`, `age_ms`, `staged`, `mapped`, `completed`, `uploads`,
+`allocations`, `draws`, `failures`, `superseded`, `replaced` and `rate`.
+Use it with a strong reference to the filter, outside real-time audio
+callbacks. Availability describes the fresh result submitted by this
+filter, not confirmed display presentation. Counters are independent
+lifetime observations. This demonstration does not run a neural model;
+replace the processing kernel and validate the actual model contract,
+memory budget and output timing for a derived implementation.
+
 ### Asynchronous video processing archetype
 
 Generate with `--feature async-video-filter` and attach **Starter Async
@@ -576,7 +630,7 @@ layout. It uses native widgets and the host Docks menu, never forces itself
 open, and releases its callback and OBS-owned dock at frontend exit.
 It is inert in a headless libobs host.
 
-The Linux feature matrix builds all 256 subsets by default, checks direct Qt and
+The Linux feature matrix builds all 512 subsets by default, checks direct Qt and
 frontend dependency isolation, runs a real Qt widget test for dock
 configurations and exercises the installed libobs module. That matrix is
 not by itself a complete desktop test. For a matching installed Debian-family

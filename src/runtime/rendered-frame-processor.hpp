@@ -1,0 +1,104 @@
+#pragma once
+#include "latest-mailbox.hpp"
+#include "pixel-kernels.hpp"
+#include "worker-state.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <memory>
+
+namespace starter::runtime {
+// One serialized graphics lane offers/consumes, one worker processes.
+// CPU-only payloads. No host resources or borrowed bytes cross lanes.
+template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080> class RenderedFrameProcessor {
+public:
+	using Clock = std::chrono::steady_clock;
+	static constexpr auto freshness = std::chrono::milliseconds(350);
+	static constexpr size_t capacity = size_t(MaxWidth) * MaxHeight * 4;
+	struct Info {
+		Info() noexcept = default;
+		Info(uint64_t e, uint64_t s, uint32_t w, uint32_t h, Clock::time_point t) noexcept
+			: epoch(e),
+			  sequence(s),
+			  width(w),
+			  height(h),
+			  captured(t)
+		{
+		}
+		uint64_t epoch{}, sequence{};
+		uint32_t width{}, height{};
+		Clock::time_point captured{};
+	};
+
+private:
+	struct Frame {
+		std::unique_ptr<uint8_t[]> bytes{new uint8_t[capacity]};
+		Info info{};
+	};
+	LatestMailbox<Frame> input_, output_;
+	GenerationToken epoch_;
+	uint64_t sequence_ = 0;
+	std::atomic<uint64_t> superseded_{0}, completed_{0}, replaced_{0};
+
+public:
+	uint64_t generation() const noexcept { return epoch_.capture(); }
+	void invalidate() noexcept { epoch_.advance(); }
+	std::optional<uint64_t> invalidate_if_current(uint64_t expected) noexcept
+	{
+		return epoch_.advance_if_current(expected);
+	}
+	uint64_t superseded() const noexcept { return superseded_.load(std::memory_order_relaxed); }
+	uint64_t completed() const noexcept { return completed_.load(std::memory_order_relaxed); }
+	uint64_t replaced() const noexcept { return replaced_.load(std::memory_order_relaxed); }
+	bool fresh(const Info &i, uint32_t w, uint32_t h, Clock::time_point now) const noexcept
+	{
+		return i.sequence && epoch_.is_current(i.epoch) && i.width == w && i.height == h && now >= i.captured &&
+		       now - i.captured < freshness;
+	}
+	bool offer(const uint8_t *bytes, size_t stride, uint32_t w, uint32_t h, uint64_t epoch,
+		   Clock::time_point captured) noexcept
+	{
+		if (!bytes || !w || !h || w > MaxWidth || h > MaxHeight || stride < size_t(w) * 4 || stride > 16384 ||
+		    !epoch_.is_current(epoch))
+			return false;
+		const Info info{epoch, ++sequence_, w, h, captured};
+		const size_t row = size_t(w) * 4;
+		if (input_.publish([&](Frame &f) noexcept {
+			    f.info = info;
+			    for (uint32_t y = 0; y < h; ++y)
+				    std::memcpy(f.bytes.get() + y * row, bytes + y * stride, row);
+		    }))
+			superseded_.fetch_add(1, std::memory_order_relaxed);
+		return true;
+	}
+	bool process_one() noexcept
+	{
+		return input_.consume([&](const Frame &f) noexcept {
+			if (!epoch_.is_current(f.info.epoch))
+				return;
+			if (output_.publish([&](Frame &out) noexcept {
+				    out.info = f.info;
+				    pixels::gray(f.bytes.get(), out.bytes.get(), size_t(f.info.width) * f.info.height,
+						 100, false);
+			    }))
+				replaced_.fetch_add(1, std::memory_order_relaxed);
+			completed_.fetch_add(1, std::memory_order_relaxed);
+		});
+	}
+	// The visitor's borrowed CPU pointer is valid only for this call.
+	// Tag is revalidated at the graphics draw boundary after upload.
+	template<class Visit> bool consume(uint32_t w, uint32_t h, Clock::time_point now, Visit visit) noexcept
+	{
+		static_assert(std::is_nothrow_invocable_v<Visit &, const Info &, const uint8_t *>);
+		bool accepted = false;
+		output_.consume([&](const Frame &f) noexcept {
+			if (fresh(f.info, w, h, now)) {
+				visit(f.info, static_cast<const uint8_t *>(f.bytes.get()));
+				accepted = true;
+			}
+		});
+		return accepted;
+	}
+};
+} // namespace starter::runtime

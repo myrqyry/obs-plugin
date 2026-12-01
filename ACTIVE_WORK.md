@@ -732,3 +732,54 @@ exclude OBS capture/upload and model inference. Final Rust crate
 no external deps; no Rust sanitizer instrumentation, non-AVX2 hardware,
 NEON, Windows/macOS or actual model tensor compatibility qualification.
 No live install, migration of other plugins or push.
+
+## Rendered GPU worker round trip
+
+Added optional ninth feature gpu-worker-filter, native SDR rendered
+source -> reusable RGBA capture target -> later stage map -> owned
+CPU input mailbox -> worker desaturation -> owned output mailbox ->
+graphics-lane dynamic RGBA texture map/upload -> actual OBS draw.
+Optional Rust AVX2 or dependency-free C++ kernel. 0–10 samples/s,
+default 5, zero bypass. 1920x1080 limit, premultiplied byte alpha
+preserved. One stage pending, at least 16 ms to map, 5 ms worker
+polling. Two preallocated mailbox triples (47.46 MiB maximum CPU
+pixel capacity), no steady-state CPU allocation. Graphics texture
+reused across compatible frames. Shared rendered-rgba.hpp captures,
+draws and uploads in existing graphics context; gpu-capture uses
+same capture/draw helpers. Worker never calls OBS or graphics.
+Epoch, geometry and capture-age validation before upload and draw;
+350 ms age limit from stage invocation; live upstream fallback.
+Observed target/size/control/enable/detach/unsupported transitions
+retire result; one-second retry backoff on observable graphics
+failure. Generation check cannot retract a racing submitted draw.
+Status starter_gpu_worker_v1 distinguishes fresh draw submission,
+staged/map/complete/upload/allocation/draw/failure counters.
+Latest-result policy repeats processed frame and can alternate live
+fallback at low rate, not exact-frame or A/V synchronization.
+Map/unmap may block or lack completion confirmation; no zero-copy
+or GPU performance claim. No actual model integration.
+
+RED: portable processor header missing, then selected feature source
+missing. Portable tests forced invalid geometry/stride, unread input
+and output supersession, stale and retired result rejection, and
+invalidation during consume visitor. Native tests actual first live
+draw, delayed readback, gray upload and reuse, expiry without draws,
+disable/re-enable, attached resize, translucent alpha, detach/
+reattach, rate zero/resume, oversized passthrough. Native program
+output matches gray pixels from fixture and animated async-video
+source, not just CPU bytes. Existing capture regression also passes
+after shared graphics helper extraction.
+ /tmp/obs-gpu-worker-chain.CxA1Xs/test.log
+Rust-enabled focused matrix 12/12 each actual OBS32 GCC and OBS33
+Clang, including baseline, new feature alone, every pair with new
+feature, old full set, and all nine features; actual installed probe,
+Qt isolation, hidden Rust symbols:
+ /tmp/obs-gpu-worker-matrix.B6Rp4a/{32,33}.log
+C++ all-feature 6/6 CTests each SDK and installed probes, deliberately
+invalid rustup ignored, no Rust archive or symbols. Generator 10/10,
+buildspec 3/3, CPack source privacy 1/1:
+ /tmp/obs-gpu-worker-cpp.YGQCTm
+Default exhaustive matrix now 512 combinations; focused slice run
+rather than entire power set. No new sanitizer qualification,
+hardware GPU, Windows/macOS, inference or A/V timing measurement.
+No live install or push.

@@ -555,7 +555,7 @@ static bool test_async_pipeline(void)
 }
 #endif
 
-#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_GPU_CAPTURE)
+#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_GPU_CAPTURE) || defined(STARTER_GPU_WORKER_FILTER)
 #ifdef STARTER_GPU_CAPTURE
 extern bool starter_test_readback_tensor(const uint8_t *, size_t, uint32_t, uint32_t, size_t, const uint8_t *);
 #endif
@@ -641,7 +641,7 @@ static bool check_pixels(obs_source_t *source, uint32_t width, uint32_t height, 
 }
 #endif
 
-#ifdef STARTER_GPU_CAPTURE
+#if defined(STARTER_GPU_CAPTURE) || defined(STARTER_GPU_WORKER_FILTER)
 struct capture_fixture {
 	_Atomic uint64_t state;
 };
@@ -691,6 +691,36 @@ static void capture_fixture_render(void *data, gs_effect_t *unused)
 		gs_draw_sprite(NULL, 0, (uint32_t)(state >> 32) & 65535, (uint32_t)(state >> 48));
 	gs_enable_framebuffer_srgb(previous);
 }
+struct gpu_update_request {
+	obs_source_t *source;
+	obs_data_t *settings;
+};
+static void gpu_apply_update(void *opaque)
+{
+	struct gpu_update_request *request = opaque;
+	obs_source_update(request->source, request->settings);
+}
+static void gpu_update_on_video_lane(obs_source_t *source, obs_data_t *settings)
+{
+	// The fixture deliberately issues several consecutive updates. Serialize
+	// settings application with the host deferred video update, rather
+	// than merging into its settings object concurrently with that read.
+	struct gpu_update_request request = {source, settings};
+	obs_queue_task(OBS_TASK_GRAPHICS, gpu_apply_update, &request, true);
+}
+static void register_capture_fixture(void)
+{
+	const struct obs_source_info info = {
+		.id = "starter-test-gpu-input", .type = OBS_SOURCE_TYPE_INPUT,
+		.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW | OBS_SOURCE_SRGB,
+		.get_name = capture_fixture_name, .create = capture_fixture_create, .destroy = capture_fixture_destroy,
+		.get_width = capture_width, .get_height = capture_height, .update = capture_fixture_update,
+		.video_render = capture_fixture_render,
+	};
+	obs_register_source(&info);
+}
+#endif
+#ifdef STARTER_GPU_CAPTURE
 struct gpu_reading {
 	bool available;
 	long long sequence, width, height, staged, mapped, failures, rate;
@@ -729,34 +759,9 @@ static bool gpu_sample(obs_source_t *input, obs_source_t *filter, uint32_t w, ui
 	fprintf(stderr, "GPU meter never received fresh sample for %ux%u\n", w, h);
 	return false;
 }
-struct gpu_update_request {
-	obs_source_t *source;
-	obs_data_t *settings;
-};
-static void gpu_apply_update(void *opaque)
-{
-	struct gpu_update_request *request = opaque;
-	obs_source_update(request->source, request->settings);
-}
-static void gpu_update_on_video_lane(obs_source_t *source, obs_data_t *settings)
-{
-	// The fixture deliberately issues several consecutive updates. Serialize
-	// settings application with the host deferred video update, rather
-	// than merging into its settings object concurrently with that read.
-	struct gpu_update_request request = {source, settings};
-	obs_queue_task(OBS_TASK_GRAPHICS, gpu_apply_update, &request, true);
-}
 static bool test_gpu_capture(void)
 {
-	const struct obs_source_info info = {
-		.id = "starter-test-gpu-input", .type = OBS_SOURCE_TYPE_INPUT,
-		.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW | OBS_SOURCE_SRGB,
-		.get_name = capture_fixture_name, .create = capture_fixture_create, .destroy = capture_fixture_destroy,
-		.get_width = capture_width, .get_height = capture_height, .update = capture_fixture_update,
-		.video_render = capture_fixture_render,
-	};
-	obs_register_source(&info);
-	obs_source_t *input = obs_source_create_private(info.id, "Capture input", NULL);
+	obs_source_t *input = obs_source_create_private("starter-test-gpu-input", "Capture input", NULL);
 	obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".gpu-capture", "Capture filter", NULL);
 	struct gpu_reading r = {0};
 	const uint8_t initial[4] = {100, 50, 20, 255}, resized[4] = {10, 80, 160, 255};
@@ -972,6 +977,189 @@ static bool test_gpu_dim_chain(void)
 #endif
 #endif
 
+#ifdef STARTER_GPU_WORKER_FILTER
+struct worker_reading {
+	bool available;
+	long long sequence, uploads, allocations, draws, failures, rate, staged, mapped;
+};
+static bool worker_read(obs_source_t *filter, struct worker_reading *r)
+{
+	calldata_t args={0};
+	bool ok=proc_handler_call(obs_source_get_proc_handler(filter),"starter_gpu_worker_v1",&args) &&
+		calldata_get_bool(&args,"available",&r->available) &&
+		calldata_get_int(&args,"sequence",&r->sequence) &&
+		calldata_get_int(&args,"uploads",&r->uploads) &&
+		calldata_get_int(&args,"allocations",&r->allocations) &&
+		calldata_get_int(&args,"draws",&r->draws) &&
+		calldata_get_int(&args,"failures",&r->failures) &&
+		calldata_get_int(&args,"staged",&r->staged) &&
+		calldata_get_int(&args,"mapped",&r->mapped) &&
+		calldata_get_int(&args,"rate",&r->rate);
+	calldata_free(&args);
+	return ok;
+}
+static bool wait_worker_pixels(obs_source_t *input,obs_source_t *filter,uint32_t w,uint32_t h,
+			       const uint8_t expected[4],long long after,struct worker_reading *r)
+{
+	for (unsigned i=0;i<100;++i) {
+		bool pixel=check_pixels_with_tolerance(input,w,h,expected,1);
+		if (worker_read(filter,r) && r->available && r->sequence>after && pixel)
+			return r->failures==0 && r->uploads>0 && r->draws>0;
+		os_sleep_ms(20);
+	}
+	fprintf(stderr,"GPU worker never presented expected result\n");
+	return false;
+}
+static bool test_gpu_worker_filter(void)
+{
+	obs_source_t *input=obs_source_create_private("starter-test-gpu-input","Worker input",NULL);
+	obs_source_t *filter=obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter","Worker filter",NULL);
+	obs_data_t *settings=obs_data_create(), *control=obs_data_create();
+	struct worker_reading r={0};
+	const uint8_t raw[4]={100,50,20,255}, gray[4]={62,62,62,255};
+	const uint8_t transparent[4]={128,0,0,128}, gray_alpha[4]={39,39,39,128};
+	bool ok=input && filter;
+	if (ok) {
+		obs_source_filter_add(input,filter);
+		ok=worker_read(filter,&r) && !r.available && ok;
+		ok=check_pixels_with_tolerance(input,16,16,raw,1) && ok;
+		ok=worker_read(filter,&r) && !r.available && r.staged==1 && r.uploads==0 && ok;
+		ok=wait_worker_pixels(input,filter,16,16,gray,0,&r) && ok;
+		const long long first=r.sequence, allocations=r.allocations;
+		ok=wait_worker_pixels(input,filter,16,16,gray,first,&r) && ok;
+		ok=r.uploads>=2 && r.allocations==allocations && allocations==1 && ok;
+		// With no render calls, the uploaded result expires. Next draw is live.
+		os_sleep_ms(400);
+		ok=worker_read(filter,&r) && !r.available && ok;
+		ok=check_pixels_with_tolerance(input,16,16,raw,1) && ok;
+		ok=wait_worker_pixels(input,filter,16,16,gray,first,&r) && ok;
+		obs_source_set_enabled(filter,false);
+		ok=worker_read(filter,&r) && !r.available && ok;
+		ok=check_pixels_with_tolerance(input,16,16,raw,1) && ok;
+		obs_source_set_enabled(filter,true);
+		ok=check_pixels_with_tolerance(input,16,16,raw,1) && ok;
+		ok=wait_worker_pixels(input,filter,16,16,gray,first,&r) && ok;
+		// Resize while the old texture is still fresh and attached.
+		obs_data_set_int(settings,"width",24);
+		obs_data_set_int(settings,"height",12);
+		obs_data_set_int(settings,"color",0x800000ff);
+		gpu_update_on_video_lane(input,settings);
+		for (unsigned i=0;i<100 && obs_source_get_width(input)!=24;++i)
+			os_sleep_ms(10);
+		ok=check_pixels_with_tolerance(input,24,12,transparent,1) && ok;
+		ok=wait_worker_pixels(input,filter,24,12,gray_alpha,first,&r) && ok;
+		const long long resized_seq=r.sequence;
+		obs_source_filter_remove(input,filter);
+		ok=worker_read(filter,&r) && !r.available && ok;
+		obs_source_filter_add(input,filter);
+		ok=check_pixels_with_tolerance(input,24,12,transparent,1) && ok;
+		ok=wait_worker_pixels(input,filter,24,12,gray_alpha,resized_seq,&r) && ok;
+		obs_data_set_int(control,"rate",0);
+		gpu_update_on_video_lane(filter,control);
+		for (unsigned i=0;i<100;++i) {
+			if (worker_read(filter,&r) && r.rate==0) break;
+			os_sleep_ms(10);
+		}
+		ok=r.rate==0 && !r.available && check_pixels_with_tolerance(input,24,12,transparent,1) && ok;
+		obs_data_set_int(control,"rate",10);
+		gpu_update_on_video_lane(filter,control);
+		for (unsigned i=0;i<100;++i) {
+			if (worker_read(filter,&r) && r.rate==10) break;
+			os_sleep_ms(10);
+		}
+		ok=wait_worker_pixels(input,filter,24,12,gray_alpha,resized_seq,&r) && ok;
+		const long long staged=r.staged;
+		obs_data_set_int(settings,"width",1921);
+		obs_data_set_int(settings,"height",1);
+		obs_data_set_int(settings,"color",0xff143264);
+		gpu_update_on_video_lane(input,settings);
+		for (unsigned i=0;i<100 && obs_source_get_width(input)!=1921;++i)
+			os_sleep_ms(10);
+		ok=check_pixels_with_tolerance(input,1921,1,raw,1) && ok;
+		ok=worker_read(filter,&r) && !r.available && r.staged==staged && ok;
+		obs_source_filter_remove(input,filter);
+	}
+	obs_data_release(control);
+	obs_data_release(settings);
+	obs_source_release(filter);
+	obs_source_release(input);
+	fprintf(stderr,"Starter GPU worker filter: %s (readback, owned worker, reusable upload, rendered pixels, fallback)\n",ok?"PASS":"FAIL");
+	return ok;
+}
+struct worker_output_probe {
+	atomic_bool matched;
+	uint8_t expected;
+};
+static void capture_worker_output(void *opaque,struct video_data *frame)
+{
+	struct worker_output_probe *probe=opaque;
+	if (!frame->data[0] || frame->linesize[0]<64*4)
+		return;
+	// First row of both the solid fixture and animated source is uniform.
+	for (unsigned x=2;x<14;++x)
+		for (unsigned c=0;c<3;++c)
+			if (abs((int)frame->data[0][x*4+c]-probe->expected)>1)
+				return;
+	atomic_store_explicit(&probe->matched,true,memory_order_release);
+}
+static bool worker_normal_output(obs_source_t *input,uint8_t gray)
+{
+	obs_source_t *filter=obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter","Program worker",NULL);
+	bool ok=input && filter;
+	if (ok) {
+		struct worker_output_probe probe;
+		atomic_init(&probe.matched,false);
+		probe.expected=gray;
+		obs_source_filter_add(input,filter);
+		obs_set_output_source(0,input);
+		const struct video_scale_info conversion={
+			.format=VIDEO_FORMAT_BGRA,.width=64,.height=64,
+			.range=VIDEO_RANGE_FULL,.colorspace=VIDEO_CS_709,
+		};
+		obs_add_raw_video_callback(&conversion,capture_worker_output,&probe);
+		struct worker_reading r={0};
+		ok=false;
+		for (unsigned i=0;i<120;++i) {
+			if (worker_read(filter,&r) && r.available && r.uploads>0 &&
+			    atomic_load_explicit(&probe.matched,memory_order_acquire)) {
+				ok=true;
+				break;
+			}
+			os_sleep_ms(20);
+		}
+		obs_remove_raw_video_callback(capture_worker_output,&probe);
+		obs_set_output_source(0,NULL);
+		obs_source_filter_remove(input,filter);
+	}
+	obs_source_release(filter);
+	return ok;
+}
+static bool test_worker_normal_output(void)
+{
+	obs_source_t *input=obs_source_create_private("starter-test-gpu-input","Worker program input",NULL);
+	bool ok=worker_normal_output(input,62);
+	obs_source_release(input);
+	fprintf(stderr,"Starter GPU worker output: %s (OBS program output)\n",ok?"PASS":"FAIL");
+	return ok;
+}
+#ifdef STARTER_ASYNC_VIDEO
+static bool test_worker_async_chain(void)
+{
+	obs_data_t *settings=obs_data_create();
+	obs_data_set_int(settings,"width",64);
+	obs_data_set_int(settings,"height",32);
+	obs_data_set_int(settings,"fps",30);
+	obs_data_set_int(settings,"color",0x204080);
+	obs_source_t *input=obs_source_create_private(STARTER_MODULE_ID ".async-video","Worker async input",settings);
+	bool ok=worker_normal_output(input,80);
+	obs_source_release(input);
+	obs_data_release(settings);
+	fprintf(stderr,"Starter GPU worker async chain: %s\n",ok?"PASS":"FAIL");
+	return ok;
+}
+#endif
+#endif
+
 #ifdef STARTER_ASYNC_VIDEO_FILTER
 static void capture_rendered_filter(void *opaque, struct video_data *frame)
 {
@@ -1165,7 +1353,7 @@ int test_starter_features(bool missing_effect)
 	if (!matched)
 		return 6;
 #endif
-#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_ASYNC_VIDEO) || defined(STARTER_ASYNC_VIDEO_FILTER) || defined(STARTER_GPU_CAPTURE)
+#if defined(STARTER_SOLID_SOURCE) || defined(STARTER_VIDEO_DIM) || defined(STARTER_ASYNC_VIDEO) || defined(STARTER_ASYNC_VIDEO_FILTER) || defined(STARTER_GPU_CAPTURE) || defined(STARTER_GPU_WORKER_FILTER)
 	struct obs_video_info video = {
 		.graphics_module = "libobs-opengl.so",
 		.fps_num = 30, .fps_den = 1, .base_width = 64, .base_height = 64,
@@ -1191,6 +1379,16 @@ int test_starter_features(bool missing_effect)
 #endif
 #ifdef STARTER_AUDIO_ANALYSIS
 	ok = test_audio_analysis() && ok;
+#endif
+#if defined(STARTER_GPU_CAPTURE) || defined(STARTER_GPU_WORKER_FILTER)
+	register_capture_fixture();
+#endif
+#ifdef STARTER_GPU_WORKER_FILTER
+	ok = test_gpu_worker_filter() && ok;
+	ok = test_worker_normal_output() && ok;
+#ifdef STARTER_ASYNC_VIDEO
+	ok = test_worker_async_chain() && ok;
+#endif
 #endif
 #ifdef STARTER_GPU_CAPTURE
 	ok = test_gpu_capture() && ok;

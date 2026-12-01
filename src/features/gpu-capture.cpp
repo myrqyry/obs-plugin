@@ -1,7 +1,7 @@
 #include <obs-module.h>
 #include <graphics/vec4.h>
 #include "../runtime/captured-frame-meter.hpp"
-#include "../runtime/graphics-scope.hpp"
+#include "../runtime/rendered-rgba.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -166,20 +166,6 @@ enum gs_color_space color_space(void *opaque, size_t count, const enum gs_color_
 	return target ? obs_source_get_color_space(target, count, preferred) : GS_CS_SRGB;
 }
 
-void draw_texture(gs_texture_t *texture, gs_effect_t *effect, uint32_t width, uint32_t height)
-{
-	const bool linear = gs_get_linear_srgb();
-	const starter::runtime::FramebufferSrgbScope srgb(linear);
-	const starter::runtime::BlendScope blend;
-	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-	auto *image = gs_effect_get_param_by_name(effect, "image");
-	if (linear)
-		gs_effect_set_texture_srgb(image, texture);
-	else
-		gs_effect_set_texture(image, texture);
-	while (gs_effect_loop(effect, "Draw"))
-		gs_draw_sprite(texture, 0, width, height);
-}
 void render(void *opaque, gs_effect_t *)
 {
 	auto &state = *static_cast<Capture *>(opaque);
@@ -263,30 +249,13 @@ void render(void *opaque, gs_effect_t *)
 		obs_source_skip_video_filter(state.source);
 		return;
 	}
-	gs_texrender_reset(state.target);
-	if (!gs_texrender_begin(state.target, width, height)) {
-		state.fault(now);
-		obs_source_skip_video_filter(state.source);
-		return;
-	}
-	{
-		const starter::runtime::BlendScope blend;
-		struct vec4 clear;
-		vec4_zero(&clear);
-		gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
-		gs_ortho(0, static_cast<float>(width), 0, static_cast<float>(height), -100, 100);
-		gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-		// Let OBS pick the appropriate immediate upstream rendering path.
-		obs_source_skip_video_filter(state.source);
-	}
-	gs_texrender_end(state.target);
-	auto *texture = gs_texrender_get_texture(state.target);
+	auto *texture = starter::runtime::capture_sdr_rgba(state.source,state.target,width,height);
 	if (!texture) {
 		state.fault(now);
 		obs_source_skip_video_filter(state.source);
 		return;
 	}
-	draw_texture(texture, effect, width, height);
+	starter::runtime::draw_sdr_rgba(texture, effect, width, height);
 	gs_stage_texture(state.surface, texture);
 	state.pending = true;
 	state.pending_epoch = state.epoch;

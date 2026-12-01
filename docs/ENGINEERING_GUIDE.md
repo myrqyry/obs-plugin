@@ -261,6 +261,32 @@ age_ms, RGBA byte means, staged/mapped/failures/superseded and rate.
 Submission counts, mapped copies, actual worker completion and
 presentation are distinct. Test all relevant boundaries separately.
 
+#### Worker result upload and latest-result presentation
+
+The gpu-worker-filter archetype completes the CPU round trip for
+rendered SDR sources. Reuse the capture/draw helpers in rendered-rgba.hpp;
+the dynamic texture upload helper validates the destination geometry and
+format, maps, copies active packed rows and unmaps on the graphics lane.
+A successful mapped write is admission, not verified GPU completion.
+Keep the worker's input/output storage independent of graphics resources.
+The RenderedFrameProcessor uses separate input/output latest mailboxes
+and a capture-time/sequence/epoch/geometry tag. Only the graphics lane
+consumes results; revalidate after upload immediately before drawing.
+A generation check is not a commit lock against a concurrent control
+transition or a means of retracting an already submitted draw.
+
+Reuse the upload texture across compatible frames, retire on observable
+target/geometry/control transitions, and use a bounded age policy:
+350 ms for this example. Draw the actual live source if no fresh result
+is present, including during retry backoff; keep sampling upstream even
+while a processed texture is being shown. This is deliberately not the
+exact-frame asynchronous filter contract: processed images can repeat,
+and the live fallback can alternate with them at low sample rates.
+For neural/codec work choose an explicit quality, latency, memory,
+failure and clock policy. The capture and upload map operations can
+still block on graphics drivers. A model runtime, tensor output format,
+hardware transfer and A/V synchronization must be qualified separately.
+
 #### Exact-frame asynchronous video processing recipe
 
 The async-video-filter archetype demonstrates an attached native

@@ -122,6 +122,7 @@
               "audio-analysis",
               "audio-gain",
               "gpu-capture",
+              "gpu-worker-filter",
               "native-dock",
               "solid-source",
               "video-dim"

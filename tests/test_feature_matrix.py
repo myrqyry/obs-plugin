@@ -80,7 +80,7 @@ class FeatureMatrix(unittest.TestCase):
                 self.assertEqual(compiled, set(features))
                 dynamic = run("readelf", "-d", str(build / f"{module}.so"))
                 rust = os.environ.get("OBS_TEMPLATE_RUST_PIXELS") == "1"
-                consumer = bool(set(features) & {"gpu-capture", "async-video-filter"})
+                consumer = bool(set(features) & {"gpu-capture", "gpu-worker-filter", "async-video-filter"})
                 symbols = run("nm", "--defined-only", str(build / f"{module}.so"))
                 exports = run("nm", "-D", "--defined-only", str(build / f"{module}.so"))
                 self.assertEqual("starter_pixels_backend_v1" in symbols, rust and consumer)
@@ -102,6 +102,7 @@ class FeatureMatrix(unittest.TestCase):
                 self.assertIn("Async concurrent frames: PASS", output)
                 self.assertIn("Captured frame meter: PASS", output)
                 self.assertIn("Pixel preprocessing: PASS", output)
+                self.assertIn("Rendered frame processor: PASS", output)
                 self.assertIn("Runtime OBS audio: PASS", output)
                 self.assertEqual("Starter dock widget: PASS" in output, "native-dock" in features)
                 run("cmake", "--install", str(build), "--prefix", str(installed))
@@ -109,7 +110,8 @@ class FeatureMatrix(unittest.TestCase):
                              str(installed / "lib/obs-plugins" / f"{module}.so"),
                              str(installed / "share/obs/obs-plugins" / module), env=env, cwd=sdk_prefix())
                 self.assertEqual("Rust pixel kernels:" in output, rust and consumer)
-                for feature, marker in (("gpu-capture", "Starter GPU capture: PASS"),
+                for feature, marker in (("gpu-worker-filter", "Starter GPU worker filter: PASS"),
+                                        ("gpu-capture", "Starter GPU capture: PASS"),
                                         ("async-video-filter", "Starter async video filter: PASS"),
                                         ("async-video", "Starter async video: PASS"),
                                         ("audio-analysis", "Starter audio analysis: PASS"),
@@ -117,6 +119,9 @@ class FeatureMatrix(unittest.TestCase):
                                         ("solid-source", "Starter solid source: PASS"),
                                         ("video-dim", "Starter video dim: PASS")):
                     self.assertEqual(marker in output, feature in features)
+                self.assertEqual("Starter GPU worker output: PASS" in output, "gpu-worker-filter" in features)
+                self.assertEqual("Starter GPU worker async chain: PASS" in output,
+                                 "gpu-worker-filter" in features and "async-video" in features)
                 self.assertEqual("Starter GPU tensor readback: PASS" in output, "gpu-capture" in features)
                 if "gpu-capture" in features:
                     self.assertIn("Starter GPU tensor readback: PASS (" + ("Rust" if rust else "C++"), output)
