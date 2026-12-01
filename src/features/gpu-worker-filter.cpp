@@ -4,6 +4,10 @@
 #include "../runtime/realtime-snapshot.hpp"
 #include "../runtime/rendered-rgba.hpp"
 
+#ifdef STARTER_ONNX_EDGE
+#include "../runtime/onnx-edge.hpp"
+#include <cstdlib>
+#endif
 #include <algorithm>
 #include <condition_variable>
 #include <limits>
@@ -29,6 +33,15 @@ struct WorkerFilter {
 	bool stopping = false;
 	std::thread worker;
 
+#ifdef STARTER_ONNX_EDGE
+	// Protected by the control mutex. Only the worker owns the session.
+	std::array<char, 4096> requested_model{};
+	bool requested_cuda = false;
+	std::atomic<uint64_t> revision{0};
+	std::atomic<unsigned> model_state{0}; // demo, loading, CPU, CUDA, error
+	std::atomic<uint64_t> model_runs{0}, model_errors{0};
+#endif
+
 	// Graphics-context lane only. Never transfer a mapped GPU address or
 	// staging surface to the worker. One outstanding stage, one map attempt.
 	gs_texrender_t *target = nullptr;
@@ -41,13 +54,105 @@ struct WorkerFilter {
 	bool pending = false, supported = false;
 	Clock::time_point captured{}, next_stage{};
 
-	WorkerFilter(obs_source_t *s, uint32_t fps) : source(s), rate(fps)
+#ifdef STARTER_ONNX_EDGE
+	// Overlong paths are a rejected model request, never empty/demo.
+	static void set_model_path(std::array<char, 4096> &out, const char *path) noexcept
 	{
+		out.fill(0);
+		if (!path)
+			return;
+		const size_t size = strnlen(path, out.size());
+		if (size == out.size()) {
+			std::memcpy(out.data(), "invalid-overlong-model-path", 27);
+			return;
+		}
+		std::memcpy(out.data(), path, size);
+	}
+#endif
+	WorkerFilter(obs_source_t *s, uint32_t fps, obs_data_t *settings) : source(s), rate(fps)
+	{
+#ifdef STARTER_ONNX_EDGE
+		set_model_path(requested_model, obs_data_get_string(settings, "model"));
+		requested_cuda = obs_data_get_bool(settings, "cuda");
+		model_state.store(requested_model[0] ? 1 : 0);
+#else
+		(void)settings;
+#endif
 		worker = std::thread([this] {
 			std::unique_lock<std::mutex> lock(mutex);
+#ifdef STARTER_ONNX_EDGE
+			std::unique_ptr<starter::runtime::OnnxEdge> model;
+			uint64_t applied = std::numeric_limits<uint64_t>::max();
+			bool demo = true;
+#endif
 			while (!stopping) {
+#ifdef STARTER_ONNX_EDGE
+				const auto request = revision.load(std::memory_order_acquire);
+				if (request != applied) {
+					const auto path = requested_model;
+					const bool cuda = requested_cuda;
+					lock.unlock();
+					model.reset();
+					demo = path[0] == 0;
+					unsigned result = 0;
+					if (!demo) {
+						try {
+							const char *runtime = std::getenv("STARTER_ONNX_RUNTIME");
+							if (!runtime)
+								throw std::runtime_error(
+									"STARTER_ONNX_RUNTIME not configured");
+							model = std::make_unique<starter::runtime::OnnxEdge>(
+								runtime, path.data(), cuda);
+							result = cuda ? 3 : 2;
+						} catch (const std::exception &e) {
+							result = 4;
+							blog(LOG_WARNING, "[%s] ONNX edge setup failed: %s",
+							     STARTER_MODULE_ID, e.what());
+						}
+					}
+					lock.lock();
+					if (stopping)
+						break;
+					applied = request;
+					if (revision.load(std::memory_order_acquire) == request) {
+						model_state.store(result, std::memory_order_release);
+						if (result == 4)
+							model_errors.fetch_add(1, std::memory_order_relaxed);
+					}
+				}
+				lock.unlock();
+				pipe.process_one([&](const Pipe::Info &info, const uint8_t *in, uint8_t *out) noexcept {
+					if (revision.load(std::memory_order_acquire) != applied)
+						return false;
+					if (demo) {
+						starter::runtime::pixels::gray(
+							in, out, size_t(info.width) * info.height, 100, false);
+						return revision.load(std::memory_order_acquire) == applied;
+					}
+					if (!model)
+						return false;
+					try {
+						if (!model->process(in, out, info.width, info.height))
+							throw std::runtime_error("Frame preprocessing rejected");
+						model_runs.fetch_add(1, std::memory_order_relaxed);
+						return revision.load(std::memory_order_acquire) == applied;
+					} catch (const std::exception &e) {
+						blog(LOG_WARNING, "[%s] ONNX edge run failed: %s", STARTER_MODULE_ID,
+						     e.what());
+						model.reset();
+						std::lock_guard<std::mutex> guard(mutex);
+						if (revision.load(std::memory_order_acquire) == applied) {
+							model_state.store(4, std::memory_order_release);
+							model_errors.fetch_add(1, std::memory_order_relaxed);
+							pipe.invalidate();
+						}
+						return false;
+					}
+				});
+#else
 				lock.unlock();
 				pipe.process_one();
+#endif
 				lock.lock();
 				changed.wait_for(lock, 5ms, [this] { return stopping; });
 			}
@@ -138,18 +243,27 @@ void status(void *opaque, calldata_t *args)
 	calldata_set_int(args, "superseded", counter(state.pipe.superseded()));
 	calldata_set_int(args, "replaced", counter(state.pipe.replaced()));
 	calldata_set_int(args, "rate", rate);
+#ifdef STARTER_ONNX_EDGE
+	calldata_set_int(args, "model_state", state.model_state.load(std::memory_order_acquire));
+	calldata_set_int(args, "model_runs", counter(state.model_runs.load(std::memory_order_relaxed)));
+	calldata_set_int(args, "model_errors", counter(state.model_errors.load(std::memory_order_relaxed)));
+#else
+	calldata_set_int(args, "model_state", 0);
+	calldata_set_int(args, "model_runs", 0);
+	calldata_set_int(args, "model_errors", 0);
+#endif
 }
 void *create(obs_data_t *settings, obs_source_t *source)
 {
 	try {
-		auto state = std::make_unique<WorkerFilter>(source, get_rate(settings));
+		auto state = std::make_unique<WorkerFilter>(source, get_rate(settings), settings);
 		signal_handler_connect(obs_source_get_signal_handler(source), "enable", invalidate_signal, state.get());
 		proc_handler_add(
 			obs_source_get_proc_handler(source),
 			"void starter_gpu_worker_v1(out bool available, out int sequence, out int width, "
 			"out int height, out int age_ms, out int staged, out int mapped, out int failures, "
 			"out int uploads, out int allocations, out int draws, out int completed, out int superseded, "
-			"out int replaced, out int rate)",
+			"out int replaced, out int rate, out int model_state, out int model_runs, out int model_errors)",
 			status, state.get());
 		return state.release();
 	} catch (...) {
@@ -166,6 +280,21 @@ void destroy(void *opaque)
 void update(void *opaque, obs_data_t *settings)
 {
 	auto &state = *static_cast<WorkerFilter *>(opaque);
+#ifdef STARTER_ONNX_EDGE
+	{
+		std::lock_guard<std::mutex> guard(state.mutex);
+		std::array<char, 4096> path{};
+		WorkerFilter::set_model_path(path, obs_data_get_string(settings, "model"));
+		const bool cuda = obs_data_get_bool(settings, "cuda");
+		if (state.requested_model != path || state.requested_cuda != cuda) {
+			state.requested_model = path;
+			state.requested_cuda = cuda;
+			state.revision.fetch_add(1, std::memory_order_acq_rel);
+			state.pipe.invalidate();
+			state.model_state.store(path[0] ? 1 : 0, std::memory_order_release);
+		}
+	}
+#endif
 	const auto rate = get_rate(settings);
 	if (state.rate.exchange(rate, std::memory_order_acq_rel) != rate)
 		state.pipe.invalidate();
@@ -182,6 +311,12 @@ obs_properties_t *properties(void *)
 {
 	auto *props = obs_properties_create();
 	obs_properties_add_int_slider(props, "rate", obs_module_text("GpuWorker.Rate"), 0, 10, 1);
+#ifdef STARTER_ONNX_EDGE
+	obs_properties_add_path(props, "model", obs_module_text("GpuWorker.Model"), OBS_PATH_FILE, "ONNX (*.onnx)",
+				nullptr);
+	obs_properties_add_bool(props, "cuda", obs_module_text("GpuWorker.Cuda"));
+	obs_properties_add_text(props, "model_info", obs_module_text("GpuWorker.ModelInfo"), OBS_TEXT_INFO);
+#endif
 	obs_properties_add_text(props, "description", obs_module_text("GpuWorker.Info"), OBS_TEXT_INFO);
 	return props;
 }
@@ -213,6 +348,14 @@ void render(void *opaque, gs_effect_t *)
 		state.supported = false;
 	}
 	auto *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+#ifdef STARTER_ONNX_EDGE
+	const auto mode = state.model_state.load(std::memory_order_acquire);
+	if (mode == 1 || mode == 4) {
+		state.visible.publish({});
+		obs_source_skip_video_filter(state.source);
+		return;
+	}
+#endif
 	if (!rate || !width || !height || width > max_width || height > max_height || space != GS_CS_SRGB ||
 	    gs_get_color_space() != GS_CS_SRGB || !effect || !gs_effect_get_param_by_name(effect, "image") ||
 	    !gs_effect_get_technique(effect, "Draw")) {

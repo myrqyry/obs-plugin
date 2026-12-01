@@ -287,6 +287,32 @@ failure and clock policy. The capture and upload map operations can
 still block on graphics drivers. A model runtime, tensor output format,
 hardware transfer and A/V synchronization must be qualified separately.
 
+#### Native ONNX model profile
+
+The optional gpu-worker-filter ONNX edge mode demonstrates actual
+worker-owned ORT C API inference using a known fixed-shape PiDiNet
+contract. Require explicit trusted local runtime from process
+configuration, not scene-provided library paths. Validate model
+names, type, rank, shape and output values. BGR CHW /255, Q8
+bilinear input, nearest-neighbor edge map and premultiplied alpha
+output are a specific model contract, not generic ONNX semantics.
+Do not infer normalization/order from a tensor shape alone.
+
+Keep model load/run/release off graphics and audio lanes. Bind the
+model configuration revision to frame epoch and only publish a
+complete successful output. In-flight old work cannot authorize new
+configuration presentation. Missing, loading and failed selected
+models bypass live input; demo is a separate explicit selection.
+Explicit CUDA setup failure is not permission to retry CPU;
+provider readiness is not proof that graph kernels ran on GPU.
+Profile kernel placement and test actual program output. ORT
+allocation and execution may block and worker join may wait; no
+hard stop deadline or model memory cap is implied. Linux
+RTLD_NODELETE preserves process-global runtime state across session
+recreation after observed unload/reload crashes. Release sessions
+and buffers nonetheless; qualify repeated load/destroy/reload
+and avoid promising arbitrary-runtime coexistence.
+
 #### Exact-frame asynchronous video processing recipe
 
 The async-video-filter archetype demonstrates an attached native

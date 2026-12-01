@@ -28,7 +28,7 @@ FEATURES = tuple(json.loads((ROOT / "buildspec.schema.json").read_text(encoding=
 RESERVED = {"all", "clean", "help", "install", "test", "package",
             "package_source", "edit_cache", "rebuild_cache", "plugin-support",
             "all_build", "zero_check", "run_tests",
-            "template-logging-test", "template-module-test", "template-dock-test", "template-dock-host-probe", "template-runtime-test", "template-runtime-obs-test",
+            "template-logging-test", "template-module-test", "template-dock-test", "template-dock-host-probe", "template-runtime-test", "template-runtime-obs-test", "template-onnx-test",
             "starter-rust-pixels", "starter-rust-pixels-build", "starter-rust-pixels-test-build"}
 
 

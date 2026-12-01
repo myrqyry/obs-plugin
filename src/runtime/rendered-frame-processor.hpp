@@ -72,20 +72,34 @@ public:
 			superseded_.fetch_add(1, std::memory_order_relaxed);
 		return true;
 	}
-	bool process_one() noexcept
+	// A processor returns true only for a complete valid output. Failed
+	// work replaces any pending result with an invalid tag, never pixels.
+	template<class Process> bool process_one(Process process) noexcept
 	{
+		static_assert(std::is_nothrow_invocable_r_v<bool, Process &, const Info &, const uint8_t *, uint8_t *>);
 		return input_.consume([&](const Frame &f) noexcept {
 			if (!epoch_.is_current(f.info.epoch))
 				return;
+			bool ok = false;
 			if (output_.publish([&](Frame &out) noexcept {
-				    out.info = f.info;
-				    pixels::gray(f.bytes.get(), out.bytes.get(), size_t(f.info.width) * f.info.height,
-						 100, false);
+				    out.info = {};
+				    ok = process(f.info, f.bytes.get(), out.bytes.get());
+				    if (ok && epoch_.is_current(f.info.epoch))
+					    out.info = f.info;
 			    }))
 				replaced_.fetch_add(1, std::memory_order_relaxed);
-			completed_.fetch_add(1, std::memory_order_relaxed);
+			if (ok)
+				completed_.fetch_add(1, std::memory_order_relaxed);
 		});
 	}
+	bool process_one() noexcept
+	{
+		return process_one([](const Info &info, const uint8_t *in, uint8_t *out) noexcept {
+			pixels::gray(in, out, size_t(info.width) * info.height, 100, false);
+			return true;
+		});
+	}
+
 	// The visitor's borrowed CPU pointer is valid only for this call.
 	// Tag is revalidated at the graphics draw boundary after upload.
 	template<class Visit> bool consume(uint32_t w, uint32_t h, Clock::time_point now, Visit visit) noexcept

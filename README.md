@@ -509,6 +509,75 @@ lifetime observations. This demonstration does not run a neural model;
 replace the processing kernel and validate the actual model contract,
 memory budget and output timing for a derived implementation.
 
+### Optional local ONNX edge-model mode
+
+The gpu-worker-filter can execute a real local PiDiNet image-to-edge
+model rather than its demonstration desaturation. This is a deliberately
+narrow, optional native Linux profile, not a general model catalog.
+The default build requires neither ONNX Runtime nor model files.
+
+Select `--feature gpu-worker-filter` when generating, then configure
+with `-DSTARTER_ENABLE_ONNX_EDGE=ON` and
+`-DSTARTER_ONNX_INCLUDE_DIR=/absolute/path/to/ort-1.17.1/include`.
+The integration uses the qualified ONNX Runtime C API 17 header and
+dynamically resolves that API in the explicitly selected runtime.
+It has no hard shared-library dependency on ONNX Runtime. For the
+optional SIMD preprocessing also enable `STARTER_ENABLE_RUST_PIXELS`.
+Before launching OBS set `STARTER_ONNX_RUNTIME` to the absolute path of
+a trusted installed ONNX Runtime shared library; its provider and CUDA
+dependencies must already be resolvable by the process. Runtime code
+paths cannot be selected from scene settings. Use trusted local models;
+ONNX loading is not a sandbox for untrusted graphs or external data.
+
+In the filter properties choose a fixed-shape PiDiNet ONNX model.
+The model contract is exactly one float32 `image` input [1,3,H,W]
+and one float32 `edges` output [1,1,H,W]; fixed H/W multiples of 8
+within 8–384 and 8–640 respectively. The Neural Field Notes exports
+use BGR CHW normalized to [0,1]. Input sampling uses the documented
+half-pixel Q8 bilinear byte-domain resize, including stretch to model
+shape. Output is clamped finite edge probability, nearest-neighbor
+upsampled to source geometry, premultiplied by preserved source alpha.
+This is a grayscale edge visualization, not a segmentation matte.
+
+Check Require CUDA provider to explicitly request CUDA; unchecked
+means explicit CPU mode (two intra-op threads). Failed CUDA provider
+initialization does not retry on CPU. A CUDA session may contain CPU
+partitions; profile the graph to establish actual kernel placement.
+No network/model download or cloud fallback. Model loading and all
+ORT calls, including session release, run on the worker. Model/path
+or provider changes retire prior frames; loading or failed model
+bypasses live video, never silently substitutes the demo. Clear the
+model path to select the original demo. Change the model/provider
+selection to retry after an error. Session construction and Run can
+allocate and block; shutdown joins the worker and therefore may wait
+for an in-progress ORT operation. The 350 ms frame freshness policy
+still applies; this is not a guaranteed real-time inference engine.
+
+The runtime library mapping stays resident for process lifetime
+(`RTLD_NODELETE`); individual sessions, tensors and environments
+are released. This avoids the intermittent CUDA unload/reload crash
+observed during qualification. Restart OBS to replace the selected
+runtime library. No general coexistence guarantee with other ORT
+versions or plugins is established.
+
+The existing `starter_gpu_worker_v1` procedure additionally reports
+`model_state` (0 demo, 1 loading, 2 CPU session ready, 3 CUDA session
+ready, 4 error), `model_runs` and `model_errors`. Session readiness
+does not prove completed or presented work; observe the existing
+freshness and upload/draw fields.
+
+For actual-model qualification set all of:
+`STARTER_TEST_ONNX_RUNTIME`, `STARTER_TEST_ONNX_MODEL`,
+and `STARTER_TEST_ONNX_PROVIDER=cpu` or `cuda` when configuring with
+ENABLE_TESTS. Both file paths must be supplied together. CTest then
+runs real model calls and compares normal OBS program output against
+a separate execution of that model, including invalid-path live
+bypass and reload. Without those paths, the native tests do not
+qualify inference. The test executable `template-onnx-test` accepts
+runtime path, model path, provider, and an optional profiling prefix
+for actual ORT kernel placement inspection. No model or ORT binaries
+are bundled or downloaded by the template.
+
 ### Asynchronous video processing archetype
 
 Generate with `--feature async-video-filter` and attach **Starter Async

@@ -783,3 +783,69 @@ Default exhaustive matrix now 512 combinations; focused slice run
 rather than entire power set. No new sanitizer qualification,
 hardware GPU, Windows/macOS, inference or A/V timing measurement.
 No live install or push.
+
+## Native local ONNX edge model integration
+
+Optional STARTER_ENABLE_ONNX_EDGE, off by default, native Linux with
+gpu-worker-filter and explicitly supplied API17 header. Runtime resolved
+through C API and STARTER_ONNX_RUNTIME trusted absolute path, no hard
+ORT ELF dependency, no runtime code path in scene settings. No bundled
+model or runtime, no downloads. Worker owns load/run/release and model
+revision; changes retire prior frame epoch. Explicit empty model path
+selects demo; selected model loading/failure live bypass, no silent
+CPU/demo/cloud retry. CPU two intra-op threads or explicit required CUDA
+provider (CPU partitions possible); provider inventory checked before
+CUDA API call. Partial failed processor output has invalid tag.
+Model state/run/error proc fields. In-progress ORT call can delay worker
+join; no hard cancellation, model memory cap or universal coexistence claim.
+
+Reused Neural Field Notes 9e9bc87 fixed PiDiNet export
+public/models/pidinet-160x96.onnx, sha256
+01a6095bbf02fa3bf3d71dceea3a7f0793ef870c755dc6212e49b7b9095844ed.
+One float32 image [1,3,H,W] -> edges [1,1,H,W], fixed multiples of
+8, H<=384 W<=640. Existing src/pixels.ts confirms BGR CHW /255.
+Q8 bilinear byte-domain resize, stretch; finite clamped edge output,
+nearest upsample and premultiply by original alpha. Not generic
+ONNX or matte. Rust preprocessing optional, no model-specific cloud.
+No production changes to other repos.
+
+RED missing onnx-edge.hpp; real standalone CPU model transformed
+15344/15360 pixels, gray range 0..251, exact repeated output.
+Actual program output matches separately executed model (16x16
+fixture, RGB tolerance 2); invalid path returns live input, valid
+reload matches new output, empty model returns demo. Portable
+processor failure rejects partially written bytes. CPU runtime
+1.17.1, CUDA runtime 1.23.2 (existing Sound cache), CUDA12.9,
+cuDNN9 existing ComfyUI libraries, RTX2070 SUPER. Profiling recorded
+1608 CUDAExecutionProvider kernel events, no other provider event
+in profiled run, not a general no-CPU-partition guarantee.
+Initial warm mean 13.897ms CPU / 2.597ms CUDA (10 calls including
+pre/postprocessing, excludes OBS staging/presentation). Final
+32 CPU 13.358ms, 33 CPU 14.196ms, 32 CUDA 2.377ms,
+33 CUDA 2.334ms. Isolated measurements not end-to-end FPS.
+ /tmp/obs-onnx-qualified.84TheJ/cuda-profile_2026-11-30_21-53-58.json
+Intermittent CUDA crash on second installed-module run, reproduced
+on repeated unpinned test; gdb run passed, no definitive stack
+root cause. RTLD_NODELETE keeps library mapping process lifetime;
+session/env/tensors release normally. Ten consecutive pinned
+installed tests passed. Initial explicit CUDA call on CPU-only
+runtime also segfaulted; inventory preflight fixed, clean exit 1
+with Required CUDA execution provider unavailable; automated
+regression in actual CPU model test. No suppression.
+ /tmp/obs-onnx-qualified.84TheJ/cuda-repro-2.log
+ /tmp/obs-onnx-qualified.84TheJ/cuda-pin-{1..10}.log
+ /tmp/obs-onnx-qualified.84TheJ/no-cuda-fixed.log
+Exact final Rust-enabled three-feature builds OBS32 GCC and OBS33
+Clang, CPU and CUDA each: 7/7 CTests per build (28/28), four
+installed module probes, no hard ORT dependency; actual reload.
+ /tmp/obs-onnx-qualified.84TheJ/{32-cpu,33-cpu,32-cuda,33-cuda}-verified-test.log
+ONNX enabled without Rust 6/6, incompatible actual AnimeGAN rejected.
+ /tmp/obs-onnx-cpp.ITrZAd/test.log
+Default all-nine feature C++ no-ONNX 6/6, no ORT dependency or ONNX
+test binary, source-package privacy pass; generator 10/10 and
+manifest 3/3 final. Default 512-combination matrix not rerun.
+ /tmp/obs-onnx-default-control.URZqiD/test.log
+OBS graphics tests use llvmpipe; inference CUDA uses actual hardware.
+No live OBS install, push, Windows/macOS, sanitizer or A/V
+synchronization qualification. Runtime and model compatibility
+beyond tested local files is unverified.

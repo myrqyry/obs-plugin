@@ -981,6 +981,7 @@ static bool test_gpu_dim_chain(void)
 struct worker_reading {
 	bool available;
 	long long sequence, uploads, allocations, draws, failures, rate, staged, mapped;
+	long long model_state, model_runs, model_errors;
 };
 static bool worker_read(obs_source_t *filter, struct worker_reading *r)
 {
@@ -994,7 +995,10 @@ static bool worker_read(obs_source_t *filter, struct worker_reading *r)
 		calldata_get_int(&args,"failures",&r->failures) &&
 		calldata_get_int(&args,"staged",&r->staged) &&
 		calldata_get_int(&args,"mapped",&r->mapped) &&
-		calldata_get_int(&args,"rate",&r->rate);
+		calldata_get_int(&args,"rate",&r->rate) &&
+		calldata_get_int(&args,"model_state",&r->model_state) &&
+		calldata_get_int(&args,"model_runs",&r->model_runs) &&
+		calldata_get_int(&args,"model_errors",&r->model_errors);
 	calldata_free(&args);
 	return ok;
 }
@@ -1086,6 +1090,99 @@ static bool test_gpu_worker_filter(void)
 	fprintf(stderr,"Starter GPU worker filter: %s (readback, owned worker, reusable upload, rendered pixels, fallback)\n",ok?"PASS":"FAIL");
 	return ok;
 }
+#ifdef STARTER_TEST_ONNX_EDGE
+extern bool starter_test_onnx_expected(uint8_t *,uint32_t,uint32_t);
+struct model_output_probe {
+	atomic_bool matched;
+	uint8_t expected[16*16*4];
+};
+static void capture_model_output(void *opaque,struct video_data *frame)
+{
+	struct model_output_probe *p=opaque;
+	if (!frame->data[0] || frame->linesize[0]<64*4) return;
+	for (unsigned y=0;y<16;++y)
+		for (unsigned x=0;x<16;++x)
+			for (unsigned c=0;c<3;++c)
+				if (abs((int)frame->data[0][y*frame->linesize[0]+x*4+2-c]-
+					(int)p->expected[(y*16+x)*4+c])>2)
+					return;
+	atomic_store_explicit(&p->matched,true,memory_order_release);
+}
+static bool wait_model_output(obs_source_t *input,obs_source_t *filter,struct model_output_probe *probe,
+			      bool cuda,long long previous,struct worker_reading *r)
+{
+	atomic_store_explicit(&probe->matched,false,memory_order_release);
+	obs_set_output_source(0,input);
+	const struct video_scale_info conversion={
+		.format=VIDEO_FORMAT_BGRA,.width=64,.height=64,
+		.range=VIDEO_RANGE_FULL,.colorspace=VIDEO_CS_709,
+	};
+	obs_add_raw_video_callback(&conversion,capture_model_output,probe);
+	bool ok=false;
+	for (unsigned i=0;i<500;++i) {
+		if (worker_read(filter,r) && r->model_state==(cuda?3:2) && r->model_runs>previous &&
+		    r->available && atomic_load_explicit(&probe->matched,memory_order_acquire)) {
+			ok=true; break;
+		}
+		// A reload request may not have reached the deferred video update yet.
+		if (r->model_state==4 && previous==0) break;
+		os_sleep_ms(20);
+	}
+	obs_remove_raw_video_callback(capture_model_output,probe);
+	obs_set_output_source(0,NULL);
+	fprintf(stderr,"ONNX program pixels matched=%d state=%lld runs=%lld uploads=%lld\n",
+		atomic_load(&probe->matched),r->model_state,r->model_runs,r->uploads);
+	return ok;
+}
+static bool test_worker_model(void)
+{
+	const char *model=getenv("STARTER_TEST_ONNX_MODEL");
+	const char *provider=getenv("STARTER_TEST_ONNX_PROVIDER");
+	if (!model || !provider) return false;
+	const bool cuda=!strcmp(provider,"cuda");
+	struct model_output_probe probe;
+	atomic_init(&probe.matched,false);
+	if (!starter_test_onnx_expected(probe.expected,16,16)) return false;
+	bool distinct=false;
+	for (size_t i=0;i<sizeof(probe.expected);i+=4)
+		if (abs((int)probe.expected[i]-62)>3) distinct=true;
+	obs_source_t *input=obs_source_create_private("starter-test-gpu-input","Model input",NULL);
+	obs_data_t *settings=obs_data_create();
+	obs_data_set_string(settings,"model",model);
+	obs_data_set_bool(settings,"cuda",cuda);
+	obs_data_set_int(settings,"rate",10);
+	obs_source_t *filter=obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter","Model worker",settings);
+	bool ok=distinct && input && filter;
+	struct worker_reading r={0};
+	if (ok) {
+		obs_source_filter_add(input,filter);
+		ok=wait_model_output(input,filter,&probe,cuda,0,&r) && ok;
+		obs_data_set_string(settings,"model","/nonexistent/starter-edge.onnx");
+		gpu_update_on_video_lane(filter,settings);
+		for (unsigned i=0;i<200;++i) {
+			if (worker_read(filter,&r) && r.model_state==4) break;
+			os_sleep_ms(20);
+		}
+		const uint8_t raw[4]={100,50,20,255};
+		ok=r.model_state==4 && r.model_errors>0 && !r.available &&
+		   check_pixels_with_tolerance(input,16,16,raw,1) && ok;
+		const long long previous=r.model_runs;
+		obs_data_set_string(settings,"model",model);
+		gpu_update_on_video_lane(filter,settings);
+		ok=wait_model_output(input,filter,&probe,cuda,previous,&r) && ok;
+		obs_data_set_string(settings,"model","");
+		gpu_update_on_video_lane(filter,settings);
+		const uint8_t gray[4]={62,62,62,255};
+		ok=wait_worker_pixels(input,filter,16,16,gray,0,&r) && r.model_state==0 && ok;
+		obs_source_filter_remove(input,filter);
+	}
+	obs_source_release(filter);
+	obs_source_release(input);
+	obs_data_release(settings);
+	fprintf(stderr,"Starter ONNX model output: %s (%s, exact model pixel reference, invalid-model live bypass, actual reload, demo recovery)\n",ok?"PASS":"FAIL",provider);
+	return ok;
+}
+#endif
 struct worker_output_probe {
 	atomic_bool matched;
 	uint8_t expected;
@@ -1385,6 +1482,9 @@ int test_starter_features(bool missing_effect)
 #endif
 #ifdef STARTER_GPU_WORKER_FILTER
 	ok = test_gpu_worker_filter() && ok;
+#ifdef STARTER_TEST_ONNX_EDGE
+	ok = test_worker_model() && ok;
+#endif
 	ok = test_worker_normal_output() && ok;
 #ifdef STARTER_ASYNC_VIDEO
 	ok = test_worker_async_chain() && ok;

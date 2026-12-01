@@ -479,6 +479,12 @@ static bool rendered_frame_processor()
 		retired=!pipe.fresh(info,2,1,t+490ms);
 	}));
 	CHECK(retired);
+	CHECK(pipe.offer(a,12,2,1,pipe.generation(),t+500ms));
+	CHECK(pipe.process_one([](const auto &,const uint8_t *,uint8_t *out) noexcept {
+		out[0]=42; // partial failure must never publish pixels
+		return false;
+	}));
+	CHECK(!pipe.consume(2,1,t+510ms,[](const auto &,const uint8_t *) noexcept {}));
 	std::puts("Rendered frame processor: PASS (owned pixels, supersession, stale/epoch/geometry rejection)");
 	return true;
 }
