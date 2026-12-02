@@ -291,6 +291,8 @@ public:
 		return result;
 	}
 	bool compact_compatible() const noexcept { return contract_.compact_compatible(); }
+	ModelProfile model_profile() const noexcept { return contract_.profile; }
+	unsigned output_channels() const noexcept { return contract_.output_channels(); }
 	bool direct_gl_compatible() const noexcept { return contract_.direct_gl_compatible(); }
 	bool device_bound() const noexcept { return binding_ != nullptr; }
 	void *compute_stream() const noexcept { return driver_ ? driver_->stream() : nullptr; }

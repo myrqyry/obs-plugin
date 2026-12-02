@@ -1384,6 +1384,67 @@ static bool direct_wait(obs_source_t *input, obs_source_t *filter, struct model_
 		atomic_load(&probe->matched), r.state, r.submitted, r.completed, r.presented, r.retired, r.failures);
 	return ok;
 }
+extern bool starter_test_modnet_expected(uint8_t *);
+extern bool starter_test_animegan_expected(uint8_t *);
+extern bool starter_test_iat_expected(uint8_t *, const char *);
+static bool test_direct_profiles(void)
+{
+	const char *pidinet = getenv("STARTER_TEST_ONNX_MODEL");
+	const char *models[] = {getenv("STARTER_TEST_MODNET_MODEL"), getenv("STARTER_TEST_ANIMEGAN_MODEL"),
+				getenv("STARTER_TEST_IAT_MODEL"), getenv("STARTER_TEST_IAT_EXPOSURE_MODEL")};
+	const int profiles[] = {1, 2, 3, 3};
+	const uint8_t raw[] = {100, 50, 20, 255};
+	bool ok = true;
+	for (unsigned i = 0; i < 4; ++i) {
+		if (!models[i])
+			continue;
+		struct model_output_probe probe;
+		probe.width = probe.height = 16;
+		probe.output_bpp = 0;
+		atomic_init(&probe.matched, false);
+		bool expected = i == 0   ? starter_test_modnet_expected(probe.expected)
+				: i == 1 ? starter_test_animegan_expected(probe.expected)
+					 : starter_test_iat_expected(probe.expected, models[i]);
+		obs_source_t *input = obs_source_create_private("starter-test-gpu-input", "Direct profile input", NULL);
+		obs_data_t *settings = obs_data_create();
+		obs_data_set_string(settings, "model", models[i]);
+		obs_data_set_int(settings, "model_profile", profiles[i]);
+		obs_data_set_int(settings, "rate", 10);
+		obs_source_t *filter =
+			obs_source_create_private(STARTER_MODULE_ID ".cuda-gl-edge", "Direct profile", settings);
+		bool pass = expected && input && filter && pidinet;
+		struct direct_reading r = {0};
+		if (pass) {
+			obs_source_filter_add(input, filter);
+			pass = direct_wait(input, filter, &probe, 0) && direct_read(filter, &r) && r.available &&
+			       r.failures == 0;
+			// Change only profile with the same model path. A stale
+			// result from the former profile must not remain available.
+			obs_data_set_int(settings, "model_profile", 99);
+			gpu_update_on_video_lane(filter, settings);
+			for (unsigned n = 0; n < 250; ++n) {
+				if (direct_read(filter, &r) && r.state == 4)
+					break;
+				os_sleep_ms(20);
+			}
+			pass = r.state == 4 && !r.available && check_pixels_with_tolerance(input, 16, 16, raw, 1) &&
+			       pass;
+			obs_data_set_int(settings, "model_profile", 0);
+			obs_data_set_string(settings, "model", pidinet);
+			gpu_update_on_video_lane(filter, settings);
+			pass = starter_test_onnx_expected(probe.expected, 16, 16) &&
+			       direct_wait(input, filter, &probe, 0) && pass;
+			obs_source_filter_remove(input, filter);
+		}
+		obs_source_release(filter);
+		obs_source_release(input);
+		obs_data_release(settings);
+		fprintf(stderr, "Direct CUDA GL profile %u: %s (program pixels, profile retirement, PiDiNet restore)\n",
+			i, pass ? "PASS" : "FAIL");
+		ok = pass && ok;
+	}
+	return ok;
+}
 static bool test_direct_model(void)
 {
 	const char *model = getenv("STARTER_TEST_ONNX_MODEL");
@@ -2201,6 +2262,8 @@ int test_starter_features(bool missing_effect)
 #ifdef STARTER_CUDA_GL_EDGE
 	if (getenv("STARTER_TEST_DIRECT_GL"))
 		ok = test_direct_model() && ok;
+	if (getenv("STARTER_TEST_DIRECT_GL"))
+		ok = test_direct_profiles() && ok;
 #endif
 #endif
 	ok = test_worker_normal_output() && ok;

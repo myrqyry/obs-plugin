@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Explicit hardware qualification; no downloads, no live plugin install.
 set -euo pipefail
-if [[ $# != 4 ]]; then
-  echo "usage: $0 SDK_PREFIX ORT_API17_INCLUDE ORT_CUDA_LIBRARY MODEL_PATH" >&2
+if [[ $# != 4 && $# != 5 ]]; then
+  echo "usage: $0 SDK_PREFIX ORT_API17_INCLUDE ORT_CUDA_LIBRARY MODEL_PATH [PROFILE_ID]" >&2
   exit 2
 fi
 sdk="$(realpath "$1")"
@@ -22,4 +22,4 @@ cd "$sdk"
 env -u LIBGL_ALWAYS_SOFTWARE HOME="$work" XDG_CONFIG_HOME="$work/config" \
   XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache" \
   LD_LIBRARY_PATH="$sdk/lib:${LD_LIBRARY_PATH:-}" \
-  "$work/probe" "$runtime" "$model" 2>&1 | tee "$work/test.log"
+  "$work/probe" "$runtime" "$model" "${5:-0}" 2>&1 | tee "$work/test.log"

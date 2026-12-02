@@ -104,6 +104,7 @@ struct Filter {
 	std::mutex mutex;
 	WorkerWake wake;
 	std::array<char, 4096> path{};
+	long long profile = 0;
 	bool stopping = false;
 	std::thread worker;
 	// Graphics lane owns resources; Queued release/acquire leases mapping and tag.
@@ -130,7 +131,11 @@ struct Filter {
 	{
 		return uint32_t(std::clamp<long long>(obs_data_get_int(settings, "rate"), 0, 10));
 	}
-	Filter(obs_source_t *s, obs_data_t *settings) : source(s), rate(get_rate(settings)), path(model_path(settings))
+	Filter(obs_source_t *s, obs_data_t *settings)
+		: source(s),
+		  rate(get_rate(settings)),
+		  path(model_path(settings)),
+		  profile(obs_data_get_int(settings, "model_profile"))
 	{
 		state.store(path[0] ? 1 : 0);
 		worker = std::thread([this] { run(); });
@@ -145,6 +150,7 @@ struct Filter {
 			const auto request = revision.load(std::memory_order_acquire);
 			if (request != applied) {
 				const auto wanted = path;
+				const auto wanted_profile = profile;
 				lock.unlock();
 				model.reset();
 				flag.reset();
@@ -154,8 +160,9 @@ struct Filter {
 						const char *runtime = std::getenv("STARTER_ONNX_RUNTIME");
 						if (!runtime)
 							throw std::runtime_error("STARTER_ONNX_RUNTIME not configured");
-						model = std::make_unique<OnnxEdge>(runtime, wanted.data(), true,
-										   nullptr, true);
+						model = std::make_unique<OnnxEdge>(
+							runtime, wanted.data(), true, nullptr, true,
+							ModelContract::from_id(wanted_profile));
 						checked(cudaSetDevice(0));
 						flag = std::make_unique<DeviceFlag>();
 						result = 3;
@@ -360,10 +367,12 @@ void update(void *opaque, obs_data_t *settings)
 {
 	auto &s = *static_cast<Filter *>(opaque);
 	auto path = Filter::model_path(settings);
+	const auto profile = obs_data_get_int(settings, "model_profile");
 	{
 		std::lock_guard<std::mutex> lock(s.mutex);
-		if (s.path != path) {
+		if (s.path != path || s.profile != profile) {
 			s.path = path;
+			s.profile = profile;
 			s.generation.advance();
 			s.revision.fetch_add(1, std::memory_order_release);
 			if (!s.poisoned.load(std::memory_order_acquire))
@@ -388,6 +397,12 @@ obs_properties_t *properties(void *)
 	auto *p = obs_properties_create();
 	obs_properties_add_path(p, "model", obs_module_text("GpuWorker.Model"), OBS_PATH_FILE, "ONNX (*.onnx)",
 				nullptr);
+	auto *profiles = obs_properties_add_list(p, "model_profile", obs_module_text("GpuWorker.Profile"),
+						 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+	obs_property_list_add_int(profiles, obs_module_text("GpuWorker.PiDiNet"), 0);
+	obs_property_list_add_int(profiles, obs_module_text("GpuWorker.MODNet"), 1);
+	obs_property_list_add_int(profiles, obs_module_text("GpuWorker.AnimeGAN"), 2);
+	obs_property_list_add_int(profiles, obs_module_text("GpuWorker.IAT"), 3);
 	obs_properties_add_int_slider(p, "rate", obs_module_text("GpuWorker.Rate"), 0, 10, 1);
 	obs_properties_add_text(p, "info", obs_module_text("CudaGl.Info"), OBS_TEXT_INFO);
 	return p;

@@ -19,6 +19,7 @@
 #include <stdexcept>
 
 using starter::runtime::OnnxEdge;
+using starter::runtime::ModelContract;
 using namespace starter::runtime::cuda_gl;
 struct Graphics {
 	bool held = true;
@@ -108,11 +109,11 @@ class Worker {
 	unsigned w = 0, h = 0;
 
 public:
-	Worker(const char *runtime, const char *model)
+	Worker(const char *runtime, const char *model, ModelContract contract)
 	{
-		thread = std::thread([&, runtime, model] {
+		thread = std::thread([&, runtime, model, contract] {
 			try {
-				OnnxEdge bound(runtime, model, true, nullptr, true);
+				OnnxEdge bound(runtime, model, true, nullptr, true, contract);
 				checked(cudaSetDevice(0));
 				DeviceFlag flag;
 				if (!bound.compute_stream())
@@ -240,7 +241,7 @@ static void check_bound_host(const char *runtime, const char *path)
 	});
 }
 
-static void exercise(Worker &worker, OnnxEdge &reference, unsigned w, unsigned h)
+static void exercise(Worker &worker, OnnxEdge &reference, unsigned w, unsigned h, bool isolate)
 {
 	std::vector<uint8_t> pattern(size_t(w) * h * 4), expected(pattern.size()), captured(pattern.size()),
 		actual(pattern.size());
@@ -311,7 +312,7 @@ static void exercise(Worker &worker, OnnxEdge &reference, unsigned w, unsigned h
 			Mapping map(in, out, interop);
 			graphics.leave();
 			try {
-				if (frame == 1 && w == 127)
+				if (isolate && frame == 1 && w == 127)
 					check_stream_isolation("actual mapped inference",
 							       [&] { worker.run(map, w, h); });
 				else
@@ -325,7 +326,7 @@ static void exercise(Worker &worker, OnnxEdge &reference, unsigned w, unsigned h
 		}
 		auto direct_ms =
 			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-		if (frame > 0 && !(frame == 1 && w == 127)) {
+		if (frame > 0 && !(isolate && frame == 1 && w == 127)) {
 			direct_times.push_back(direct_ms);
 			baseline_times.push_back(baseline_ms);
 		}
@@ -337,7 +338,7 @@ static void exercise(Worker &worker, OnnxEdge &reference, unsigned w, unsigned h
 		unsigned max_diff = 0;
 		for (size_t i = 0; i < actual.size(); ++i)
 			max_diff = std::max(max_diff, unsigned(std::abs(int(actual[i]) - int(expected[i]))));
-		if (max_diff > 1)
+		if (max_diff > (isolate ? 1u : 2u))
 			throw std::runtime_error("GPU texture result differs from CPU reference: " +
 						 std::to_string(max_diff));
 		std::printf("CUDA GL frame %u %ux%u max_byte_diff=%u\n", frame, w, h, max_diff);
@@ -351,7 +352,7 @@ static void exercise(Worker &worker, OnnxEdge &reference, unsigned w, unsigned h
 }
 int main(int argc, char **argv)
 {
-	if (argc != 3)
+	if (argc != 3 && argc != 4)
 		return 2;
 	if (!obs_startup("en-US", nullptr, nullptr))
 		return 3;
@@ -369,12 +370,15 @@ int main(int argc, char **argv)
 		video.scale_type = OBS_SCALE_DISABLE;
 		if (obs_reset_video(&video) != OBS_VIDEO_SUCCESS)
 			throw std::runtime_error("OBS video init failed");
-		check_bound_host(argv[1], argv[2]);
-		OnnxEdge reference(argv[1], argv[2], true);
-		Worker worker(argv[1], argv[2]);
-		exercise(worker, reference, 127, 73);
-		exercise(worker, reference, 160, 96);
-		exercise(worker, reference, 1920, 1080);
+		const auto contract = ModelContract::from_id(argc == 4 ? std::stoll(argv[3]) : 0);
+		if (contract.profile == starter::runtime::ModelProfile::PiDiNet)
+			check_bound_host(argv[1], argv[2]);
+		OnnxEdge reference(argv[1], argv[2], true, nullptr, false, contract);
+		Worker worker(argv[1], argv[2], contract);
+		const bool isolate = contract.profile == starter::runtime::ModelProfile::PiDiNet;
+		exercise(worker, reference, 127, 73, isolate);
+		exercise(worker, reference, 160, 96, isolate);
+		exercise(worker, reference, 1920, 1080, isolate);
 	} catch (const std::exception &e) {
 		std::fprintf(stderr, "CUDA GL probe: %s\n", e.what());
 		result = 1;

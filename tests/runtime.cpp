@@ -50,7 +50,7 @@ static bool model_contract()
 	CHECK(edge.prepare({rgba, 4, 1, 1, 4, false}, {tensor, 3, 1, 1}));
 	CHECK(tensor[0] == 1.f && tensor[2] == 0.f);
 	const auto rgb = ModelContract::animegan();
-	CHECK(rgb.valid() && !rgb.compact_compatible() && !rgb.direct_gl_compatible());
+	CHECK(rgb.valid() && !rgb.compact_compatible() && rgb.direct_gl_compatible());
 	CHECK(rgb.accepts("generator_input:0", "generator/G_MODEL/out_layer/Tanh:0", {1, -1, -1, 3}, {1, -1, -1, 3}));
 	CHECK(!rgb.accepts("generator_input:0", "generator/G_MODEL/out_layer/Tanh:0", {1, 3, -1, -1}, {1, 3, -1, -1}));
 	CHECK((rgb.input_shape(256, 128) == ModelContract::Shape{1, 128, 256, 3}));
@@ -74,7 +74,7 @@ static bool model_contract()
 	CHECK(!rgb.present(colors, 6, two, result, 2, 1, 2, 1, 4));
 	CHECK(result[0] == 77 && result[7] == 77);
 	const auto iat = ModelContract::iat();
-	CHECK(iat.valid() && iat.color_output() && !iat.compact_compatible() && !iat.direct_gl_compatible());
+	CHECK(iat.valid() && iat.color_output() && !iat.compact_compatible() && iat.direct_gl_compatible());
 	CHECK(iat.output_count() == 3 && iat.output_channels() == 3);
 	CHECK(iat.accepts("input", "enhanced", {-1, 3, -1, -1}, {-1, 3, -1, -1}));
 	CHECK(!iat.accepts("input", "mul", {-1, 3, -1, -1}, {-1, 3, -1, -1}));
@@ -91,6 +91,9 @@ static bool model_contract()
 	CHECK(result[0] == 0 && result[1] == 85 && result[2] == 170 && result[3] == 170);
 	CHECK(result[4] == 50 && result[5] == 0 && result[6] == 25 && result[7] == 50);
 	CHECK(!iat.present(chw, 6, two, result, 2, 1, 2, 1, 2));
+	CHECK(matte.direct_gl_compatible());
+	CHECK(!ModelContract::modnet(255, 256).direct_gl_compatible());
+	CHECK(!ModelContract::from_id(99).valid());
 	std::puts("Model contracts: PASS");
 	return true;
 }

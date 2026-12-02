@@ -47,7 +47,10 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
    stream. Establish the interop-to-compute handoff, keep streams alive
    across leases, verify completion before unmap, and quarantine an
    uncertain lease. Test actual output with unrelated stream work pending
-   before claiming independent execution.
+   before claiming independent execution. Validate the entire model
+   output tensor even when presentation samples only part of it.
+   Qualify each profile's device layout, normalization and output
+   conversion independently; never generalize stream isolation across graphs.
 4. Test at the failing boundary: effect compilation, parameter lookup,
    persisted value, final binding after intervening passes, then rendered
    pixels. Use known input and extreme values, simple diagnostic passes and

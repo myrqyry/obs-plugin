@@ -9,7 +9,7 @@ static bool test_modnet(const char *runtime, const char *path, bool cuda)
 	using namespace starter::runtime;
 	const auto contract = ModelContract::modnet();
 	OnnxEdge model(runtime, path, cuda, nullptr, false, contract);
-	if (model.direct_gl_compatible() || model.model_width() != 256 || model.model_height() != 256)
+	if (!model.direct_gl_compatible() || model.model_width() != 256 || model.model_height() != 256)
 		return false;
 	std::vector<uint8_t> input(256 * 256 * 4), out(input.size()), other(input.size()), compact(input.size() / 2);
 	for (unsigned y = 0; y < 256; ++y)
@@ -50,7 +50,7 @@ static bool test_modnet(const char *runtime, const char *path, bool cuda)
 	}
 	if (cuda && std::getenv("STARTER_TEST_CUDA_BINDING")) {
 		OnnxEdge bound(runtime, path, true, nullptr, true, contract);
-		if (!bound.device_bound() || bound.direct_gl_compatible() ||
+		if (!bound.device_bound() || !bound.direct_gl_compatible() ||
 		    !bound.process(input.data(), other.data(), 256, 256))
 			return false;
 		for (size_t i = 0; i < out.size(); ++i)
@@ -74,7 +74,7 @@ static bool test_animegan(const char *runtime, const char *path, bool cuda)
 	using namespace starter::runtime;
 	const auto contract = ModelContract::animegan();
 	OnnxEdge model(runtime, path, cuda, nullptr, false, contract);
-	if (model.direct_gl_compatible() || model.compact_compatible() || model.model_width() != 256 ||
+	if (!model.direct_gl_compatible() || model.compact_compatible() || model.model_width() != 256 ||
 	    model.model_height() != 256)
 		return false;
 	std::vector<uint8_t> input(256 * 256 * 4), out(input.size()), other(input.size());
@@ -116,7 +116,7 @@ static bool test_animegan(const char *runtime, const char *path, bool cuda)
 	}
 	if (cuda && std::getenv("STARTER_TEST_CUDA_BINDING")) {
 		OnnxEdge bound(runtime, path, true, nullptr, true, contract);
-		if (!bound.device_bound() || bound.compact_compatible() || bound.direct_gl_compatible() ||
+		if (!bound.device_bound() || bound.compact_compatible() || !bound.direct_gl_compatible() ||
 		    !bound.process(input.data(), other.data(), 256, 256) ||
 		    bound.host_transfer_bytes() != 256 * 256 * 6 * sizeof(float))
 			return false;
@@ -155,7 +155,7 @@ static bool test_iat(const char *runtime, const char *path, bool cuda, const cha
 	using namespace starter::runtime;
 	const auto contract = ModelContract::iat();
 	OnnxEdge model(runtime, path, cuda, nullptr, false, contract);
-	if (model.direct_gl_compatible() || model.compact_compatible() || model.model_width() != 256 ||
+	if (!model.direct_gl_compatible() || model.compact_compatible() || model.model_width() != 256 ||
 	    model.model_height() != 256)
 		return false;
 	std::vector<uint8_t> input(256 * 256 * 4), out(input.size()), other(input.size());
@@ -197,7 +197,7 @@ static bool test_iat(const char *runtime, const char *path, bool cuda, const cha
 	}
 	if (cuda && std::getenv("STARTER_TEST_CUDA_BINDING")) {
 		OnnxEdge bound(runtime, path, true, nullptr, true, contract);
-		if (!bound.device_bound() || bound.compact_compatible() || bound.direct_gl_compatible() ||
+		if (!bound.device_bound() || bound.compact_compatible() || !bound.direct_gl_compatible() ||
 		    !bound.process(input.data(), other.data(), 256, 256) ||
 		    bound.host_transfer_bytes() != 256 * 256 * 6 * sizeof(float))
 			return false;

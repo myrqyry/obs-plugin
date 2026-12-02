@@ -22,11 +22,12 @@ static __device__ void axis(int i, int src, int dst, int &a, int &b, int &weight
 	b = min(a + 1, src - 1);
 	weight = q % 256;
 }
-static __device__ unsigned channel(uchar4 v, int c)
+static __device__ unsigned channel(uchar4 v, int c, bool bgr)
 {
-	return c == 0 ? v.z : c == 1 ? v.y : v.x;
+	return c == 1 ? v.y : ((c == 0) == bgr ? v.z : v.x);
 }
-static __global__ void prepare(cudaSurfaceObject_t source, float *dest, int sw, int sh, int dw, int dh)
+static __global__ void prepare(cudaSurfaceObject_t source, float *dest, int sw, int sh, int dw, int dh,
+			       ModelProfile profile)
 {
 	int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
 	if (x >= dw || y >= dh)
@@ -39,25 +40,52 @@ static __global__ void prepare(cudaSurfaceObject_t source, float *dest, int sw, 
 	auto r = surf2Dread<uchar4>(source, a * 4, d);
 	auto s = surf2Dread<uchar4>(source, b * 4, d);
 	for (int i = 0; i < 3; ++i) {
-		unsigned top = channel(p, i) * (256 - wx) + channel(q, i) * wx;
-		unsigned bot = channel(r, i) * (256 - wx) + channel(s, i) * wx;
-		dest[i * dw * dh + y * dw + x] = float((top * (256 - wy) + bot * wy + 32768) >> 16) * (1.f / 255.f);
+		unsigned top = channel(p, i, profile == ModelProfile::PiDiNet) * (256 - wx) +
+			       channel(q, i, profile == ModelProfile::PiDiNet) * wx;
+		unsigned bot = channel(r, i, profile == ModelProfile::PiDiNet) * (256 - wx) +
+			       channel(s, i, profile == ModelProfile::PiDiNet) * wx;
+		const float v = float((top * (256 - wy) + bot * wy + 32768) >> 16);
+		const int j = y * dw + x;
+		if (profile == ModelProfile::AnimeGAN)
+			dest[j * 3 + i] = (v / 255.f) * 2.f - 1.f;
+		else
+			dest[i * dw * dh + j] = profile == ModelProfile::MODNet ? v * (2.f / 255.f) - 1.f
+										: v * (1.f / 255.f);
 	}
 }
-static __global__ void finish(cudaSurfaceObject_t source, cudaSurfaceObject_t dest, const float *edges, int sw, int sh,
-			      int mw, int mh, int *invalid)
+// Validate every output element, including pixels that nearest-neighbor
+// presentation may never sample. No partial result is authorized.
+static __global__ void validate_output(const float *values, unsigned count, int *invalid)
+{
+	const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+	if (i < count && !isfinite(values[i]))
+		atomicExch(invalid, 1);
+}
+static __device__ unsigned char premultiply(float v, unsigned char alpha)
+{
+	return (unsigned char)(fminf(1.f, fmaxf(0.f, v)) * alpha + .5f);
+}
+static __global__ void finish(cudaSurfaceObject_t source, cudaSurfaceObject_t dest, const float *values, int sw, int sh,
+			      int mw, int mh, ModelProfile profile)
 {
 	int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
 	if (x >= sw || y >= sh)
 		return;
-	float e = edges[(y * mh / sh) * mw + x * mw / sw];
-	if (!isfinite(e)) {
-		atomicExch(invalid, 1);
-		e = 0;
-	}
+	const int j = (y * mh / sh) * mw + x * mw / sw;
 	auto p = surf2Dread<uchar4>(source, x * 4, y);
-	unsigned char v = (unsigned char)(fminf(1.f, fmaxf(0.f, e)) * p.w + 0.5f);
-	surf2Dwrite(make_uchar4(v, v, v, p.w), dest, x * 4, y);
+	uchar4 out;
+	if (profile == ModelProfile::AnimeGAN)
+		out = make_uchar4(premultiply((values[j * 3] + 1.f) * .5f, p.w),
+				  premultiply((values[j * 3 + 1] + 1.f) * .5f, p.w),
+				  premultiply((values[j * 3 + 2] + 1.f) * .5f, p.w), p.w);
+	else if (profile == ModelProfile::IAT)
+		out = make_uchar4(premultiply(values[j], p.w), premultiply(values[mw * mh + j], p.w),
+				  premultiply(values[2 * mw * mh + j], p.w), p.w);
+	else {
+		const auto v = premultiply(values[j], p.w);
+		out = make_uchar4(v, v, v, p.w);
+	}
+	surf2Dwrite(out, dest, x * 4, y);
 }
 struct Registered {
 	cudaGraphicsResource_t p = nullptr;
@@ -210,11 +238,16 @@ inline void process(OnnxEdge &bound, const Mapping &map, DeviceFlag &invalid, un
 		const unsigned mw = bound.model_width(), mh = bound.model_height();
 		checked(cudaMemsetAsync(invalid.p, 0, sizeof(int), stream));
 		prepare<<<dim3((mw + 15) / 16, (mh + 15) / 16), block, 0, stream>>>(
-			a.p, static_cast<float *>(bound.device_input()), w, h, mw, mh);
+			a.p, static_cast<float *>(bound.device_input()), w, h, mw, mh, bound.model_profile());
 		checked(cudaGetLastError());
 		bound.run_device();
+		const unsigned count = mw * mh * bound.output_channels();
+		validate_output<<<(count + 255) / 256, 256, 0, stream>>>(
+			static_cast<const float *>(bound.device_output()), count, invalid.p);
+		checked(cudaGetLastError());
 		finish<<<dim3((w + 15) / 16, (h + 15) / 16), block, 0, stream>>>(
-			a.p, b.p, static_cast<const float *>(bound.device_output()), w, h, mw, mh, invalid.p);
+			a.p, b.p, static_cast<const float *>(bound.device_output()), w, h, mw, mh,
+			bound.model_profile());
 		checked(cudaGetLastError());
 		checked(cudaMemcpyAsync(invalid.host, invalid.p, sizeof(int), cudaMemcpyDeviceToHost, stream));
 		checked(cudaStreamSynchronize(stream));

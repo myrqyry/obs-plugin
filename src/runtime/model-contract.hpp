@@ -22,6 +22,21 @@ struct ModelContract {
 		return {ModelProfile::AnimeGAN, w, h};
 	}
 	static ModelContract iat(uint32_t w = 256, uint32_t h = 256) noexcept { return {ModelProfile::IAT, w, h}; }
+	static ModelContract from_id(long long id) noexcept
+	{
+		switch (id) {
+		case 0:
+			return pidinet();
+		case 1:
+			return modnet();
+		case 2:
+			return animegan();
+		case 3:
+			return iat();
+		default:
+			return {static_cast<ModelProfile>(255), 0, 0};
+		}
+	}
 	bool nhwc() const noexcept { return profile == ModelProfile::AnimeGAN; }
 	bool color_output() const noexcept { return nhwc() || profile == ModelProfile::IAT; }
 	unsigned output_count() const noexcept { return profile == ModelProfile::IAT ? 3 : 1; }
@@ -139,6 +154,6 @@ struct ModelContract {
 			}
 		return true;
 	}
-	bool direct_gl_compatible() const noexcept { return valid() && profile == ModelProfile::PiDiNet; }
+	bool direct_gl_compatible() const noexcept { return valid(); }
 };
 } // namespace starter::runtime

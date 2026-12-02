@@ -645,8 +645,9 @@ the qualified ORT 1.23.2, in explicit CPU or CUDA mode. The C API 17
 header requirement is unchanged. No graph conversion or automatic
 provider fallback is attempted.
 
-The direct mapped CUDA GL kernel remains PiDiNet-only because its
-preprocessing is specialized; nonmatching profiles are rejected.
+The direct mapped CUDA GL filter supports all four explicit profiles;
+nonmatching model contracts are rejected. Each profile uses its own
+channel order, layout, normalization and output interpretation.
 All profiles require one input and rank-four float32 tensors;
 IAT explicitly requires three named graph outputs, the others one.
 Inference uses the selected output and the declared NCHW or NHWC
@@ -889,12 +890,13 @@ objects. It must not be destroyed or shared with unrelated callers. CUDA readine
 partitions run on CUDA.
 
 The separately compiled `src/runtime/cuda-gl-edge.cuh`
-provides actual OpenGL registration, mapping, CUDA Q8 bilinear BGR
-preprocessing into the bound input, inference, and finite edge-map
-conversion into a mapped output RGBA8 texture. It validates backend,
+provides actual OpenGL registration, mapping, profile-specific CUDA Q8
+bilinear preprocessing into the bound input, inference, whole-tensor
+finite-value validation, and scalar or RGB conversion into a mapped
+output RGBA8 texture. It validates backend,
 matching CUDA device, texture geometry/format, nonaliased resources and
-mapped array extent. Alpha is preserved. No frame or tensor bytes pass
-through host memory in this bridge for the qualified graph; a four-byte
+mapped array extent. Alpha is preserved. No frame or tensor bytes are explicitly copied through host memory by
+this bridge for the qualified graphs (ORT may execute CPU partitions); a four-byte
 finite-output status is copied asynchronously to a persistent pinned host
 flag and checked after compute-stream completion. GPU copies, driver synchronization
 and mapping overhead are not ruled out.
@@ -938,10 +940,15 @@ NVCC=/path/to/nvcc CUDA_GL_ARCH=sm_75 tests/verify-cuda-gl.sh \
 The probe renders real OBS textures, maps them, runs a persistent
 worker outside the graphics context, unmaps, renders the result, and
 compares actual readback with the host-mediated reference over changing
-frames and multiple source geometries. Its isolation check holds a
+frames and multiple source geometries. Append a profile ID (0 PiDiNet,
+1 MODNet, 2 AnimeGAN, 3 IAT) to the probe command with matching model
+weights. The PiDiNet isolation check holds a
 separate nonblocking stream pending while warmed host-mediated and
 mapped inference complete, using a bounded callback gate. A temporary
 negative control reintroducing a device-wide barrier is rejected.
+An exploratory MODNet isolation test failed even though mapped pixels
+matched. No cross-model stream independence claim is made; provider
+operations may synchronize beyond the explicit private stream.
 The benchmark compares serialized
 stage/map/copy + C++ preprocessing/CUDA Run/postprocess + dynamic
 upload submission against direct map/worker inference/unmap, excluding
@@ -950,10 +957,32 @@ a comparison against the optional Rust preprocessing path. It can be
 slower at small source resolutions; measure on the target backend.
 No downloads, live OBS install or new default dependency.
 
-### Direct CUDA/OpenGL edge filter
+On RTX 2070 SUPER with CUDA 12.9 / ORT 1.23.2, the extended
+physical probe qualified all five local model files on OBS 32.2.0
+and 33.0.3, seven changing premultiplied-alpha frames at each of
+127x73, 160x96 and 1920x1080 (210 total). 189 frames were byte-exact,
+21 had a maximum difference of one byte value. Direct sessions
+allocated no pinned host tensor buffers. OBS 33 serialized warm
+1080p medians (same C++ host-mediated CUDA reference; excludes
+capture and validation draw/readback):
+
+| Model | Host-mediated | Direct |
+|---|---:|---:|
+| PiDiNet | 9.076 ms | 4.374 ms |
+| MODNet | 18.635 ms | 11.115 ms |
+| AnimeGAN | 32.643 ms | 24.065 ms |
+| IAT LOL-v2 | 25.310 ms | 16.315 ms |
+| IAT Exposure | 25.590 ms | 18.375 ms |
+
+Not an end-to-end FPS or general latency guarantee. Small-source
+results were mixed. All mapped output remains RGBA, even for scalar
+profiles, retaining source-resolution alpha. No new HDR, larger
+canvas, alternate backend or model quality qualification.
+
+### Direct CUDA/OpenGL model filter
 
 For supported native Linux NVIDIA systems, the optional
-**Starter CUDA GL Edge Filter** (`<module>.cuda-gl-edge`) integrates
+**Starter CUDA GL Model Filter** (`<module>.cuda-gl-edge`) integrates
 the direct texture bridge with a real OBS filter scheduler. It is a
 separate opt-in source type, not an automatic change to the
 CPU-mediated worker filter. Generate with `--feature gpu-worker-filter`
@@ -975,8 +1004,8 @@ Choose the actual GPU architecture (sm_75 is the tested RTX 2070
 SUPER). CUDA toolkit/nvcc and its shared runtime are required only for
 this build option; the CUDA runtime and ORT provider dependencies must
 be resolvable by OBS at runtime. Set `STARTER_ONNX_RUNTIME` before
-launching OBS, attach the filter, select the trusted local PiDiNet
-model and a processing rate from 0–10 samples/s. Empty path or zero
+launching OBS, attach the filter, select a matching trusted local model
+and profile (PiDiNet remains the default), and a processing rate from 0–10 samples/s. Empty path or zero
 rate is live bypass. No automatic CPU or host-mediated fallback.
 
 One capture texrender and two reusable output textures form a
@@ -987,7 +1016,7 @@ drawing. The render callback polls completion and never waits on the
 model worker. Capture is rate-limited; no queue grows under load.
 Unmap completed work before promotion. A generation-tagged result
 expires 350 ms after capture; resize, enable/detach, target and
-model/rate changes retire old work. Stale leases are reclaimed after
+model/profile/rate changes retire old work. Stale leases are reclaimed after
 completion on render/tick or final destruction; resize does not
 destroy mapped resources. Missing, stale, loading, failed or
 unsupported output bypasses live video. Destruction joins the

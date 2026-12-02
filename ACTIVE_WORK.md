@@ -1541,3 +1541,51 @@ quality benchmark, sustained live FPS, model distribution, live
 install, or push. Next: generalize direct GPU preprocessing and
 presentation kernels for validated NCHW and NHWC color/matte
 profiles; qualify real physical-GPU output and lease retirement.
+
+## All validated model profiles on direct CUDA/OpenGL textures
+
+Extend existing opt-in <module>.cuda-gl-edge filter without changing
+source ID. Localized title Starter CUDA GL Model Filter; model_profile
+selector stable IDs 0 PiDiNet, 1 MODNet, 2 AnimeGAN, 3 IAT, default 0.
+Profile changes join the model revision/generation retirement path.
+ModelContract::from_id rejects unknown IDs. OnnxEdge exposes selected
+profile and output channels to device helper. GPU Q8 resize implements
+BGR CHW /255 (PiDiNet), RGB CHW [-1,1] (MODNet), RGB NHWC [-1,1]
+(AnimeGAN), RGB CHW /255 (IAT); presentation implements scalar,
+NHWC tanh RGB and CHW unit RGB output with source alpha preserved.
+Whole output tensor finite scan before result authorization, including
+values not sampled by nearest-neighbor presentation. Existing private
+stream, mapped lease, graphics/worker ownership, quarantine and live
+bypass unchanged. Direct bridge makes no host frame/tensor copies,
+and tests verify no pinned host tensor allocation; provider CPU
+partitions and internal copies are not ruled out. No new backend,
+HDR, canvas or sustained FPS claim.
+
+RED missing contract lookup. Real physical NVIDIA RTX2070 SUPER,
+CUDA12.9/ORT1.23.2, OBS32.2.0 and 33.0.3, all five existing local
+models: 7 changing premultiplied patterned frames each at 127x73,
+160x96, 1920x1080 per model per SDK. 210/210 parity checks pass,
+189 exact, 21 maximum byte difference 1. New-profile tolerance 2;
+PiDiNet retains 1. PiDiNet stream isolation remains tested; initial
+exploratory MODNet isolation failed despite exact first mapped
+frame. Do not generalize independence to other graphs. Probe now
+takes optional profile ID. Physical probe logs
+/tmp/obs-direct-profiles.pUNUMC/{32,33}-{pidinet,modnet,animegan,iat-lol,iat-exposure}.log
+and initial modnet-probe.log. Serialized OBS33 1080p warm medians
+host/direct ms: PiDiNet 9.076/4.374, MODNet 18.635/11.115,
+AnimeGAN 32.643/24.065, IAT LOL-v2 25.310/16.315, exposure
+25.590/18.375. Excludes capture and final validation draw/readback;
+mixed small-source results; not live FPS or comparison to Rust.
+
+Generated all-nine OBS32 and OBS33 CUDA+Rust 8/8 each, both
+installed module probes pass including all four new model-file
+cases, actual normal program pixels, invalid profile on same
+path, live bypass and PiDiNet restore. Original native resize,
+disable/detach/in-flight retirement regressions retained.
+OBS33 dependency-free 6/6, portable runtime, generator 10/10,
+metadata 3/3, formatting 73/73. Evidence
+/tmp/obs-direct-profiles.pUNUMC/{32-cuda,33-cuda,33-default}-test.log
+and {32-cuda,33-cuda}-installed.log. No fresh sanitizer or hosted
+matrix, deliberate nonfinite GPU injection, fatal CUDA failure,
+or actual model quality benchmark. No live install or push.
+README, guide, inherited GPU skill and locale updated.

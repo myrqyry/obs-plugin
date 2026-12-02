@@ -424,6 +424,19 @@ host-mediated and mapped inference and compares actual output.
 Do not generalize this to all graphs, provider versions, concurrent
 encoders, graphics interop calls or GPU scheduling overhead.
 
+The direct helper implements all four validated profiles rather than
+assuming BGR scalar output: PiDiNet BGR CHW, MODNet normalized RGB
+CHW, AnimeGAN normalized RGB NHWC and IAT unit-domain RGB CHW.
+Output conversion follows the selected tensor layout and domain;
+scan the entire output for nonfinite values, including elements not
+sampled by nearest-neighbor presentation, before authorizing the
+mapped result. Keep model profile in the worker revision contract,
+retire leases on profile changes, and compare actual mapped RGB/alpha
+pixels against host-mediated output for each model. A private stream
+does not establish independence for every graph: the exploratory
+MODNet unrelated-stream test failed, while PiDiNet isolation passed.
+Do not remove the established PiDiNet isolation regression.
+
 The CUDA/OpenGL helper uses the actual OBS texture object only with the
 graphics context held and validates the matching CUDA device and mapped
 RGBA8 array extent. Graphics owns registration and map/unmap; compute
