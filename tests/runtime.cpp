@@ -8,6 +8,7 @@
 #include "runtime/latest-mailbox.hpp"
 #include "runtime/worker-state.hpp"
 #include "runtime/asset-worker.hpp"
+#include "runtime/model-contract.hpp"
 #include <condition_variable>
 #include <mutex>
 
@@ -27,6 +28,30 @@ using namespace starter::runtime;
 using namespace std::chrono_literals;
 
 #define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "%s:%d: %s failed\n", __FILE__, __LINE__, #expr); return false; } } while (false)
+
+static bool model_contract()
+{
+	using namespace starter::runtime;
+	const auto edge = ModelContract::pidinet();
+	const auto matte = ModelContract::modnet(256, 256);
+	CHECK(edge.valid() && matte.valid());
+	CHECK(edge.accepts("image", "edges", {1, 3, 96, 160}, {1, 1, 96, 160}));
+	CHECK(!edge.accepts("input", "output", {-1, 3, -1, -1}, {-1, 1, -1, -1}));
+	CHECK(matte.accepts("input", "output", {-1, 3, -1, -1}, {-1, 1, -1, -1}));
+	CHECK(!matte.accepts("input", "output", {1, 3, 256, 128}, {1, 1, 256, 128}));
+	CHECK(!matte.accepts("input", "output", {-1, 3, -1, -1}, {-1, 3, -1, -1}));
+	CHECK(!ModelContract::modnet(255, 256).valid());
+	CHECK(!ModelContract::modnet(4096, 256).valid());
+	CHECK(!edge.accepts("image", "edges", {1, 3, 97, 160}, {1, 1, 97, 160}));
+	uint8_t rgba[] = {0, 128, 255, 170};
+	float tensor[3]{};
+	CHECK(matte.prepare({rgba, 4, 1, 1, 4, false}, {tensor, 3, 1, 1}));
+	CHECK(std::abs(tensor[0] + 1.f) < 1e-6f && std::abs(tensor[2] - 1.f) < 1e-6f);
+	CHECK(edge.prepare({rgba, 4, 1, 1, 4, false}, {tensor, 3, 1, 1}));
+	CHECK(tensor[0] == 1.f && tensor[2] == 0.f);
+	std::puts("Model contracts: PASS");
+	return true;
+}
 
 static bool ring()
 {
@@ -955,10 +980,10 @@ int main()
 	if (!rust_pixels())
 		return 1;
 #endif
-	if (!geometry_storage() || !geometry_failure() || !geometry_leased_resize() || !asset_worker() || !ring() ||
-	    !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() ||
-	    !native_yuv() || !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing() ||
-	    !compact_output() || !rendered_frame_processor())
+	if (!geometry_storage() || !geometry_failure() || !geometry_leased_resize() || !asset_worker() ||
+	    !model_contract() || !ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() ||
+	    !async_frame_processing() || !native_yuv() || !async_frame_concurrent() || !captured_frame_meter() ||
+	    !pixel_preprocessing() || !compact_output() || !rendered_frame_processor())
 		return 1;
 	std::puts(
 		"Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");

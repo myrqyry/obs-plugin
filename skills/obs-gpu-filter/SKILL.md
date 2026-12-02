@@ -32,6 +32,11 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
    the lease, preserve premultiplied bytes, validate the native texture
    format, reconstruct in byte space before existing color-space-aware
    drawing, and test odd strides and alpha. Measure the extra pass.
+   Select explicit model contracts for tensor names/type/rank/layout,
+   channel order, normalization, bounded dynamic canvas and output
+   interpretation. Retire results on profile changes. Reject specialized
+   device kernels for profiles they do not implement. Qualify actual
+   model output against an independent reference.
    For CUDA interop, map/unmap ordering is specific to the supplied
    stream. Establish the interop-to-compute handoff, keep streams alive
    across leases, verify completion before unmap, and quarantine an

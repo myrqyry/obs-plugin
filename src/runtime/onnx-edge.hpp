@@ -1,5 +1,5 @@
 #pragma once
-#include "pixel-preprocess.hpp"
+#include "model-contract.hpp"
 #include "cuda-driver.hpp"
 #include <memory>
 #include <onnxruntime_c_api.h>
@@ -23,6 +23,7 @@ class OnnxEdge {
 	OrtMemoryInfo *memory_ = nullptr;
 	std::vector<float> input_;
 	uint32_t w_ = 0, h_ = 0;
+	const ModelContract contract_;
 	std::string input_name_, output_name_;
 	std::unique_ptr<CudaDriver> driver_;
 	OrtAllocator *device_allocator_ = nullptr;
@@ -156,9 +157,12 @@ class OnnxEdge {
 
 public:
 	OnnxEdge(const std::string &runtime, const std::string &model, bool cuda, const char *profile = nullptr,
-		 bool bound = false)
+		 bool bound = false, ModelContract contract = ModelContract::pidinet())
+		: contract_(contract)
 	{
 		try {
+			if (!contract_.valid())
+				throw std::runtime_error("Invalid model contract");
 			if (bound && !cuda)
 				throw std::runtime_error("CUDA binding requires CUDA provider");
 			if (!std::filesystem::path(runtime).is_absolute() ||
@@ -235,13 +239,11 @@ public:
 			input_name_ = name(true);
 			output_name_ = name(false);
 			const auto in = session_shape(true), out = session_shape(false);
-			// Only the existing fixed-shape PiDiNet export contract.
-			if (input_name_ != "image" || output_name_ != "edges" || in[0] != 1 || in[1] != 3 ||
-			    in[2] < 8 || in[2] > 384 || in[3] < 8 || in[3] > 640 || in[2] % 8 || in[3] % 8 ||
-			    out != std::array<int64_t, 4>{1, 1, in[2], in[3]})
-				throw std::runtime_error("Expected fixed PiDiNet image [1,3,H,W] -> edges [1,1,H,W]");
-			w_ = uint32_t(in[3]);
-			h_ = uint32_t(in[2]);
+			if (!contract_.accepts(input_name_, output_name_, in, out))
+				throw std::runtime_error(
+					"Model tensor names or dimensions incompatible with selected profile");
+			w_ = contract_.width ? contract_.width : uint32_t(in[3]);
+			h_ = contract_.height ? contract_.height : uint32_t(in[2]);
 			if (!bound)
 				input_.resize(size_t(w_) * h_ * 3);
 			check(api_->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory_));
@@ -268,6 +270,7 @@ public:
 		check(api_->AllocatorFree(allocator, path));
 		return result;
 	}
+	bool direct_gl_compatible() const noexcept { return contract_.direct_gl_compatible(); }
 	bool device_bound() const noexcept { return binding_ != nullptr; }
 	void *compute_stream() const noexcept { return driver_ ? driver_->stream() : nullptr; }
 	// Worker-only diagnostic. Direct mapped consumers never allocate
@@ -325,18 +328,15 @@ public:
 	{
 		if ((bpp != 2 && bpp != 4) || !rgba || !output || !w || !h || w > 1920 || h > 1080)
 			return false;
-		const pixels::Norm norm{{1.f / 255, 1.f / 255, 1.f / 255}, {0, 0, 0}};
-		// Captured RGBA bytes interpreted as BGRA by canonical-RGB
-		// helper yield B,G,R planes, matching Neural Field Notes export.
 		const auto plane = size_t(w_) * h_;
-		const pixels::ImageView view{rgba, size_t(w) * h * 4, w, h, size_t(w) * 4, true};
+		const pixels::ImageView view{rgba, size_t(w) * h * 4, w, h, size_t(w) * 4, false};
 		if (binding_) {
 			CudaDriver::Scope scope(*driver_);
 			if (!host_input_)
 				host_input_ = static_cast<float *>(driver_->allocate_host(plane * 3 * sizeof(float)));
 			if (!host_edges_)
 				host_edges_ = static_cast<float *>(driver_->allocate_host(plane * sizeof(float)));
-			if (!pixels::tensor(view, {host_input_, plane * 3, w_, h_}, norm))
+			if (!contract_.prepare(view, {host_input_, plane * 3, w_, h_}))
 				return false;
 			try {
 				driver_->upload(device_input_data_, host_input_, plane * 3 * sizeof(float));
@@ -355,7 +355,7 @@ public:
 			convert_edges(host_edges_, rgba, output, w, h, bpp);
 			return true;
 		}
-		if (!pixels::tensor(view, {input_.data(), input_.size(), w_, h_}, norm))
+		if (!contract_.prepare(view, {input_.data(), input_.size(), w_, h_}))
 			return false;
 		const int64_t dims[] = {1, 3, h_, w_};
 		OrtValue *in = nullptr, *out = nullptr;

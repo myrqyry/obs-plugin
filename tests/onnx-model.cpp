@@ -3,6 +3,72 @@
 #include <chrono>
 #include <cstdlib>
 #include <vector>
+#include <fstream>
+static bool test_modnet(const char *runtime, const char *path, bool cuda)
+{
+	using namespace starter::runtime;
+	const auto contract = ModelContract::modnet();
+	OnnxEdge model(runtime, path, cuda, nullptr, false, contract);
+	if (model.direct_gl_compatible() || model.model_width() != 256 || model.model_height() != 256)
+		return false;
+	std::vector<uint8_t> input(256 * 256 * 4), out(input.size()), other(input.size()), compact(input.size() / 2);
+	for (unsigned y = 0; y < 256; ++y)
+		for (unsigned x = 0; x < 256; ++x) {
+			auto *p = input.data() + (y * 256 + x) * 4;
+			p[0] = uint8_t(x * 3 + y);
+			p[1] = uint8_t(y * 5 + x);
+			p[2] = uint8_t(x + y * 7);
+			p[3] = uint8_t(x + y * 3);
+		}
+	if (!model.process(input.data(), out.data(), 256, 256) ||
+	    !model.process(input.data(), compact.data(), 256, 256, 2))
+		return false;
+	unsigned distinct = 0, peak = 0;
+	for (size_t i = 0; i < out.size(); i += 4) {
+		if (out[i] != out[i + 1] || out[i] != out[i + 2] || out[i + 3] != input[i + 3] || out[i] > out[i + 3] ||
+		    compact[i / 2] != out[i] || compact[i / 2 + 1] != out[i + 3])
+			return false;
+		distinct += out[i] != 0;
+		peak = std::max(peak, unsigned(out[i]));
+	}
+	// A synthetic color pattern contains no portrait; verify nontrivial
+	// response without assuming a large foreground.
+	std::printf("MODNet patterned matte: nonzero=%u peak=%u\n", distinct, peak);
+	if (!distinct || peak < 4)
+		return false;
+	if (const char *ref = std::getenv("STARTER_TEST_MODNET_REFERENCE")) {
+		std::ifstream file(ref, std::ios::binary);
+		file.read(reinterpret_cast<char *>(other.data()), other.size());
+		if (!file || file.peek() != std::ifstream::traits_type::eof())
+			return false;
+		unsigned maxdiff = 0;
+		for (size_t i = 0; i < out.size(); ++i)
+			maxdiff = std::max(maxdiff, unsigned(std::abs(int(out[i]) - int(other[i]))));
+		std::printf("MODNet independent oracle max byte difference: %u\n", maxdiff);
+		if (maxdiff > 2)
+			return false;
+	}
+	if (cuda && std::getenv("STARTER_TEST_CUDA_BINDING")) {
+		OnnxEdge bound(runtime, path, true, nullptr, true, contract);
+		if (!bound.device_bound() || bound.direct_gl_compatible() ||
+		    !bound.process(input.data(), other.data(), 256, 256))
+			return false;
+		for (size_t i = 0; i < out.size(); ++i)
+			if (std::abs(int(out[i]) - int(other[i])) > 2)
+				return false;
+	}
+	bool rejected = false;
+	try {
+		OnnxEdge wrong(runtime, path, false);
+	} catch (const std::exception &) {
+		rejected = true;
+	}
+	if (!rejected)
+		return false;
+	std::puts(
+		"MODNet profile: PASS (actual model, RGB normalization, matte preview, compact parity, wrong-profile rejection)");
+	return true;
+}
 int main(int argc, char **argv)
 {
 	if (argc != 4 && argc != 5)
@@ -103,6 +169,9 @@ int main(int argc, char **argv)
 				return 10;
 			std::puts("ONNX unavailable CUDA: PASS (clean rejection, no CPU substitution)");
 		}
+		if (const char *modnet = std::getenv("STARTER_TEST_MODNET_MODEL"))
+			if (!test_modnet(argv[1], modnet, std::string(argv[3]) == "cuda"))
+				return 18;
 		return 0;
 	} catch (const std::exception &e) {
 		std::fprintf(stderr, "%s\n", e.what());

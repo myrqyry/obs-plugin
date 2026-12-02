@@ -195,8 +195,8 @@ public:
 // compute-stream completion; no guarantee of fence-free execution.
 inline void process(OnnxEdge &bound, const Mapping &map, DeviceFlag &invalid, unsigned w, unsigned h)
 {
-	if (!bound.device_bound() || !w || !h || w > 1920 || h > 1080 || w != map.width || h != map.height ||
-	    !map.mapped || !bound.compute_stream())
+	if (!bound.direct_gl_compatible() || !bound.device_bound() || !w || !h || w > 1920 || h > 1080 ||
+	    w != map.width || h != map.height || !map.mapped || !bound.compute_stream())
 		throw std::runtime_error("Invalid mapped inference request");
 	checked(cudaSetDevice(0));
 	const auto stream = static_cast<cudaStream_t>(bound.compute_stream());

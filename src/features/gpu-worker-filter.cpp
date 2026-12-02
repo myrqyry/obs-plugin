@@ -38,6 +38,7 @@ struct WorkerFilter {
 	// Protected by the control mutex. Only the worker owns the session.
 	std::array<char, 4096> requested_model{};
 	bool requested_cuda = false, requested_binding = false;
+	long long requested_profile = 0;
 	std::atomic<bool> model_bound{false}, reduced{false}, compact{false};
 	std::atomic<uint32_t> model_geometry{0};
 	std::atomic<uint64_t> revision{0};
@@ -81,6 +82,7 @@ struct WorkerFilter {
 		set_model_path(requested_model, obs_data_get_string(settings, "model"));
 		requested_cuda = obs_data_get_bool(settings, "cuda");
 		requested_binding = obs_data_get_bool(settings, "binding");
+		requested_profile = obs_data_get_int(settings, "model_profile");
 		reduced.store(obs_data_get_bool(settings, "reduced"));
 		compact.store(obs_data_get_bool(settings, "compact"));
 		model_state.store(requested_model[0] ? 1 : 0);
@@ -100,6 +102,7 @@ struct WorkerFilter {
 				if (request != applied) {
 					const auto path = requested_model;
 					const bool cuda = requested_cuda, bound = requested_binding;
+					const auto profile = requested_profile;
 					lock.unlock();
 					model.reset();
 					demo = path[0] == 0;
@@ -110,8 +113,14 @@ struct WorkerFilter {
 							if (!runtime)
 								throw std::runtime_error(
 									"STARTER_ONNX_RUNTIME not configured");
+							if (profile != 0 && profile != 1)
+								throw std::runtime_error("Unknown model profile");
+							const auto contract =
+								profile == 0
+									? starter::runtime::ModelContract::pidinet()
+									: starter::runtime::ModelContract::modnet();
 							model = std::make_unique<starter::runtime::OnnxEdge>(
-								runtime, path.data(), cuda, nullptr, bound);
+								runtime, path.data(), cuda, nullptr, bound, contract);
 							result = cuda ? 3 : 2;
 						} catch (const std::exception &e) {
 							result = 4;
@@ -317,12 +326,15 @@ void update(void *opaque, obs_data_t *settings)
 		WorkerFilter::set_model_path(path, obs_data_get_string(settings, "model"));
 		const bool cuda = obs_data_get_bool(settings, "cuda");
 		const bool bound = obs_data_get_bool(settings, "binding");
-		if (state.requested_model != path || state.requested_cuda != cuda || state.requested_binding != bound) {
+		const auto profile = obs_data_get_int(settings, "model_profile");
+		if (state.requested_model != path || state.requested_cuda != cuda || state.requested_binding != bound ||
+		    state.requested_profile != profile) {
 			state.model_state.store(path[0] ? 1 : 0, std::memory_order_release);
 			state.model_geometry.store(0, std::memory_order_release);
 			state.requested_model = path;
 			state.requested_cuda = cuda;
 			state.requested_binding = bound;
+			state.requested_profile = profile;
 			state.model_bound.store(false, std::memory_order_release);
 			state.revision.fetch_add(1, std::memory_order_acq_rel);
 			state.pipe.invalidate();
@@ -355,6 +367,10 @@ obs_properties_t *properties(void *)
 #ifdef STARTER_ONNX_EDGE
 	obs_properties_add_path(props, "model", obs_module_text("GpuWorker.Model"), OBS_PATH_FILE, "ONNX (*.onnx)",
 				nullptr);
+	auto *profile = obs_properties_add_list(props, "model_profile", obs_module_text("GpuWorker.Profile"),
+						OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+	obs_property_list_add_int(profile, obs_module_text("GpuWorker.PiDiNet"), 0);
+	obs_property_list_add_int(profile, obs_module_text("GpuWorker.MODNet"), 1);
 	obs_properties_add_bool(props, "cuda", obs_module_text("GpuWorker.Cuda"));
 	obs_properties_add_bool(props, "binding", obs_module_text("GpuWorker.Binding"));
 	obs_properties_add_bool(props, "reduced", obs_module_text("GpuWorker.Reduced"));

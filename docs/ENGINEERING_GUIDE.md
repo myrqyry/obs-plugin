@@ -290,13 +290,24 @@ hardware transfer and A/V synchronization must be qualified separately.
 #### Native ONNX model profile
 
 The optional gpu-worker-filter ONNX edge mode demonstrates actual
-worker-owned ORT C API inference using a known fixed-shape PiDiNet
-contract. Require explicit trusted local runtime from process
+worker-owned ORT C API inference using explicit ModelContract
+profiles: fixed-shape PiDiNet BGR /255 and dynamic MODNet RGB
+normalized to [-1,1], with a concrete bounded batch-one canvas. Require explicit trusted local runtime from process
 configuration, not scene-provided library paths. Validate model
 names, type, rank, shape and output values. BGR CHW /255, Q8
 bilinear input, nearest-neighbor edge map and premultiplied alpha
 output are a specific model contract, not generic ONNX semantics.
-Do not infer normalization/order from a tensor shape alone.
+Do not infer normalization/order from a tensor shape alone. Check the
+selected contract's actual tensor names/type/rank/shape before binding,
+resolve dynamic dimensions only from an explicit bounded canvas,
+and validate the runtime output shape and finite values. For MODNet,
+the scalar visualization preserves original source alpha; a true
+cutout needs a separately defined matte/compositing policy. Direct
+CUDA kernels must reject profiles whose preprocessing they do not
+implement. Profile changes are model reloads, not just UI toggles.
+Test against an independent reference with unequal RGB channels and
+nonuniform alpha; do not assume a synthetic non-portrait contains
+a large foreground.
 
 Keep model load/run/release off graphics and audio lanes. Bind the
 model configuration revision to frame epoch and only publish a

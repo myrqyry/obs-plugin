@@ -562,11 +562,12 @@ lifetime observations. This demonstration does not run a neural model;
 replace the processing kernel and validate the actual model contract,
 memory budget and output timing for a derived implementation.
 
-### Optional local ONNX edge-model mode
+### Optional local ONNX scalar-image model profiles
 
-The gpu-worker-filter can execute a real local PiDiNet image-to-edge
-model rather than its demonstration desaturation. This is a deliberately
-narrow, optional native Linux profile, not a general model catalog.
+The gpu-worker-filter can execute real local PiDiNet or MODNet models
+rather than its demonstration desaturation. These are explicitly selected,
+validated scalar-image profiles for native Linux, not automatic discovery
+of arbitrary ONNX semantics.
 The default build requires neither ONNX Runtime nor model files.
 
 Select `--feature gpu-worker-filter` when generating, then configure
@@ -582,7 +583,8 @@ dependencies must already be resolvable by the process. Runtime code
 paths cannot be selected from scene settings. Use trusted local models;
 ONNX loading is not a sandbox for untrusted graphs or external data.
 
-In the filter properties choose a fixed-shape PiDiNet ONNX model.
+Choose a trusted ONNX model and its matching **Model profile**.
+PiDiNet (profile 0, default for existing scenes) expects a fixed-shape model.
 The model contract is exactly one float32 `image` input [1,3,H,W]
 and one float32 `edges` output [1,1,H,W]; fixed H/W multiples of 8
 within 8–384 and 8–640 respectively. The Neural Field Notes exports
@@ -592,15 +594,33 @@ shape. Output is clamped finite edge probability, nearest-neighbor
 upsampled to source geometry, premultiplied by preserved source alpha.
 This is a grayscale edge visualization, not a segmentation matte.
 
+MODNet (profile 1) expects the dynamic Xenova-style float32
+`input` [-1,3,-1,-1] and `output` [-1,1,-1,-1] export.
+The OBS preset uses batch 1 and a bounded 256×256 stretched canvas.
+The reusable C++ ModelContract supports explicit MODNet canvas sizes
+32–512 per axis, multiples of 32; other sizes are not qualified here.
+RGB CHW is normalized with `byte * (2/255) - 1`. The same finite
+scalar output validation, nearest-neighbor expansion and original
+source-alpha premultiplication produce a **grayscale matte preview**,
+not a subject cutout or a replacement alpha channel. Compact RG8
+output and optional reduced staging retain their existing contracts.
+The direct mapped CUDA GL kernel remains PiDiNet-only because its
+preprocessing is specialized; nonmatching profiles are rejected.
+Both profiles require one input and one output and rank-four float32
+NCHW tensors. Dynamic model output is validated against the selected
+concrete dimensions at Run, or bound to explicitly sized CUDA tensors.
+Tensor names/shapes cannot prove model provenance or training semantics;
+the user must choose a trusted matching model.
+
 Check Require CUDA provider to explicitly request CUDA; unchecked
 means explicit CPU mode (two intra-op threads). Failed CUDA provider
 initialization does not retry on CPU. A CUDA session may contain CPU
 partitions; profile the graph to establish actual kernel placement.
 No network/model download or cloud fallback. Model loading and all
-ORT calls, including session release, run on the worker. Model/path
+ORT calls, including session release, run on the worker. Model/path, profile
 or provider changes retire prior frames; loading or failed model
 bypasses live video, never silently substitutes the demo. Clear the
-model path to select the original demo. Change the model/provider
+model path to select the original demo. Change the model/profile/provider
 selection to retry after an error. Session construction and Run can
 allocate and block; shutdown joins the worker and therefore may wait
 for an in-progress ORT operation. The 350 ms frame freshness policy
@@ -630,6 +650,23 @@ qualify inference. The test executable `template-onnx-test` accepts
 runtime path, model path, provider, and an optional profiling prefix
 for actual ORT kernel placement inspection. No model or ORT binaries
 are bundled or downloaded by the template.
+
+For a second real model, also configure
+`-DSTARTER_TEST_MODNET_MODEL=/absolute/path/to/modnet-fp32.onnx`.
+This extends the existing PiDiNet qualification rather than replacing
+it. Optionally generate an independent CPU oracle with a local Python
+environment containing NumPy and ONNX Runtime:
+
+```sh
+python tests/modnet-reference.py /absolute/path/to/modnet-fp32.onnx /tmp/modnet-reference.rgba
+# Additional CMake option:
+# -DSTARTER_TEST_MODNET_REFERENCE=/tmp/modnet-reference.rgba
+```
+
+The patterned non-portrait fixture tests actual model response and
+premultiplied output, not portrait segmentation quality. Native tests
+exercise MODNet program pixels, reject a wrong or unknown profile,
+and restore PiDiNet. Models remain external local inputs.
 
 ### Optional model-resolution staging
 

@@ -1370,3 +1370,59 @@ or measured end-to-end A/V latency claim. No push or live
 installation. Next: explicit validated model contracts beyond
 fixed PiDiNet, with model-specific preprocessing, output shape,
 provider and fallback policies.
+
+## Explicit scalar-image model profiles
+
+Added reusable runtime/model-contract.hpp, stable profile IDs 0
+PiDiNet (default/backward compatible) and 1 MODNet. Explicit selected
+contract validates one input/output, float32 rank-four NCHW,
+names and shape. PiDiNet fixed image/edges contract unchanged.
+MODNet dynamic input [-1,3,-1,-1] -> output [-1,1,-1,-1]
+validated; concrete batch-one canvas 256x256 in OBS preset.
+Reusable MODNet contract accepts dimensions 32..512 aligned32
+(other sizes not qualified). Profile chooses BGR /255 or RGB
+byte*(2/255)-1 via existing Q8 preprocessing. Same finite scalar
+clamp/nearest presentation and source-alpha premultiplication,
+compact RG8 output remains possible. MODNet grayscale matte
+preview is not subject cutout. Existing ORT session, private CUDA
+stream, binding, worker and frame ownership reused. Actual
+runtime shape checked on unbound Run, concrete output allocation
+for bound Run. Profile change retires prior work and reloads;
+invalid profile/mismatched model bypasses. Direct mapped CUDA GL
+kernel explicitly rejects non-PiDiNet contract. CPU/CUDA selected
+explicitly, no automatic CPU/cloud substitution; CUDA graph may
+contain CPU partitions. Not arbitrary model detection, NHWC,
+multi-output, recurrent, RGB output or model provenance checking.
+
+Evidence from actual local Sight segmentation_processor.cpp
+MODNet preprocessing/shape validation and ONNX graph metadata.
+Model ~/.cache/sight-realtime-models/modnet-fp32.onnx under
+~/loam, SHA256 07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9.
+RED missing model-contract.hpp, portable tests names, shapes,
+canvas bounds, BGR vs RGB normalization. Added explicit optional
+CMake STARTER_TEST_MODNET_MODEL and STARTER_TEST_MODNET_REFERENCE
+and local NumPy/ORT CPU oracle tests/modnet-reference.py.
+Initial standalone test expected >=100 nonzero gray pixels;
+independent non-portrait pattern oracle had only 35, peak 7.
+Corrected unjustified coverage assumption; require nontrivial
+response and independent per-byte comparison. Actual ORT CPU
+1.17.1 and CUDA 1.23.2 outputs byte-exact against separate
+Python ORT 1.30 CPU oracle for all 262144 RGBA bytes; bound
+CUDA parity within 2 bytes. Compact gray/alpha checked, model
+rejected under wrong PiDiNet profile. Actual native filter
+program pixels, same-path wrong and unknown profile bypass,
+correct PiDiNet recovery tested. No portrait quality claim.
+
+Final generated all-feature OBS32 CPU 7/7, OBS32 CUDA+Rust 8/8,
+OBS33 CUDA+Rust 8/8, OBS33 default 6/6, both installed CUDA
+module probes pass. Existing direct mapped, YUV, reduced and
+compact regressions retained. Generator10/10, metadata3/3,
+planner2/2, profile4/4, adapter7/7, format73/73. Evidence:
+ /tmp/obs-model-profile.UdMS2w/{32-cpu,32-cuda,33-cuda,33-default}-final-test.log
+ /tmp/obs-model-profile.UdMS2w/{32-cuda,33-cuda}-installed.log
+ /tmp/obs-model-profile.UdMS2w/reference.rgba
+Docs, localized properties and inherited GPU skill updated.
+No new full exhaustive/hosted matrix, sanitizer, live install or
+push. Next: broaden beyond scalar NCHW with explicit RGB image
+output and NHWC contract (existing local AnimeGAN), distinct
+output/presentation policy, and separate qualification.

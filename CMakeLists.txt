@@ -166,6 +166,14 @@ if(ENABLE_TESTS)
   if(STARTER_ENABLE_ONNX_EDGE)
     set(STARTER_TEST_ONNX_RUNTIME "" CACHE FILEPATH "Local ONNX Runtime library for actual model test")
     set(STARTER_TEST_ONNX_MODEL "" CACHE FILEPATH "Local fixed-shape PiDiNet ONNX model for actual model test")
+    set(STARTER_TEST_MODNET_MODEL "" CACHE FILEPATH "Optional local MODNet model for profile qualification")
+    set(STARTER_TEST_MODNET_REFERENCE "" CACHE FILEPATH "Optional independent MODNet RGBA oracle")
+    if(STARTER_TEST_MODNET_MODEL AND (NOT STARTER_TEST_ONNX_RUNTIME OR NOT STARTER_TEST_ONNX_MODEL))
+      message(FATAL_ERROR "MODNet tests require the existing PiDiNet/runtime test paths")
+    endif()
+    if(STARTER_TEST_MODNET_REFERENCE AND NOT STARTER_TEST_MODNET_MODEL)
+      message(FATAL_ERROR "MODNet reference requires MODNet model")
+    endif()
     option(STARTER_TEST_DIRECT_GL "Run physical NVIDIA OpenGL direct filter test" OFF)
     option(STARTER_TEST_CUDA_BINDING "Exercise persistent CUDA tensor binding in model tests" OFF)
     set(STARTER_TEST_ONNX_PROVIDER "cpu" CACHE STRING "Explicit ONNX test provider: cpu or cuda")
@@ -209,6 +217,20 @@ if(ENABLE_TESTS)
           message(FATAL_ERROR "CUDA binding test requires CUDA provider")
         endif()
         set_tests_properties(onnx-actual-model PROPERTIES ENVIRONMENT "STARTER_TEST_CUDA_BINDING=1")
+      endif()
+      if(STARTER_TEST_MODNET_MODEL)
+        set_property(
+          TEST onnx-actual-model
+          APPEND
+          PROPERTY ENVIRONMENT "STARTER_TEST_MODNET_MODEL=${STARTER_TEST_MODNET_MODEL}"
+        )
+        if(STARTER_TEST_MODNET_REFERENCE)
+          set_property(
+            TEST onnx-actual-model
+            APPEND
+            PROPERTY ENVIRONMENT "STARTER_TEST_MODNET_REFERENCE=${STARTER_TEST_MODNET_REFERENCE}"
+          )
+        endif()
       endif()
     endif()
   endif()
@@ -277,6 +299,13 @@ if(ENABLE_TESTS OR STARTER_ENABLE_HEADLESS_TESTS)
     endif()
     if(STARTER_ENABLE_ONNX_EDGE AND STARTER_TEST_ONNX_RUNTIME AND STARTER_TEST_ONNX_MODEL AND STARTER_TEST_CUDA_BINDING)
       set_property(TEST module-load APPEND PROPERTY ENVIRONMENT "STARTER_TEST_CUDA_BINDING=1")
+    endif()
+    if(STARTER_ENABLE_ONNX_EDGE AND STARTER_TEST_MODNET_MODEL)
+      set_property(
+        TEST module-load
+        APPEND
+        PROPERTY ENVIRONMENT "STARTER_TEST_MODNET_MODEL=${STARTER_TEST_MODNET_MODEL}"
+      )
     endif()
     if(STARTER_ENABLE_CUDA_GL_EDGE AND STARTER_TEST_DIRECT_GL)
       set_property(TEST module-load APPEND PROPERTY ENVIRONMENT "STARTER_TEST_DIRECT_GL=1")
