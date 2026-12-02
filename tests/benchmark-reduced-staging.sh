@@ -17,4 +17,4 @@ echo "Benchmark evidence: $work"
 cd "$sdk"
 env -u LIBGL_ALWAYS_SOFTWARE HOME="$work" XDG_CONFIG_HOME="$work/config" \
   XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data" \
-  LD_LIBRARY_PATH="$sdk/lib:${LD_LIBRARY_PATH:-}" "$work/probe" "$runtime" "$model" 2>&1 | tee "$work/test.log"
+  LD_LIBRARY_PATH="$sdk/lib:${LD_LIBRARY_PATH:-}" "$work/probe" "$runtime" "$model" "$root/data/effects/starter-edge-unpack.effect" 2>&1 | tee "$work/test.log"

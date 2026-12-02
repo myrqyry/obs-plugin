@@ -57,6 +57,19 @@ int main(int argc, char **argv)
 			std::puts(
 				"ONNX CUDA binding: PASS (private stream, lazy pinned transfers, changing input, alpha, reference parity)");
 		}
+		// Model output format changes storage, not premultiplied pixels.
+		std::vector<uint8_t> compact(w * h * 2);
+		for (size_t i = 0; i < input.size(); i += 4)
+			input[i + 3] = uint8_t(i / 4 % 256);
+		if (!model.process(input.data(), out.data(), w, h) ||
+		    !model.process(input.data(), compact.data(), w, h, 2))
+			return 15;
+		for (size_t i = 0; i < compact.size() / 2; ++i)
+			if (compact[i * 2] != out[i * 4] || compact[i * 2 + 1] != out[i * 4 + 3])
+				return 16;
+		if (model.process(input.data(), compact.data(), w, h, 3))
+			return 17;
+		std::puts("ONNX compact output: PASS (gray and alpha byte parity)");
 		const auto start = std::chrono::steady_clock::now();
 		for (unsigned i = 0; i < 10; ++i)
 			if (!model.process(input.data(), other.data(), w, h))

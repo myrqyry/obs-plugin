@@ -1,5 +1,6 @@
 #include <obs-module.h>
 #include <graphics/vec4.h>
+#include <util/bmem.h>
 #include "../runtime/rendered-frame-processor.hpp"
 #include "../runtime/realtime-snapshot.hpp"
 #include "../runtime/rendered-rgba.hpp"
@@ -37,7 +38,7 @@ struct WorkerFilter {
 	// Protected by the control mutex. Only the worker owns the session.
 	std::array<char, 4096> requested_model{};
 	bool requested_cuda = false, requested_binding = false;
-	std::atomic<bool> model_bound{false}, reduced{false};
+	std::atomic<bool> model_bound{false}, reduced{false}, compact{false};
 	std::atomic<uint32_t> model_geometry{0};
 	std::atomic<uint64_t> revision{0};
 	std::atomic<unsigned> model_state{0}; // demo, loading, CPU, CUDA, error
@@ -49,6 +50,9 @@ struct WorkerFilter {
 	gs_texrender_t *target = nullptr, *reduction = nullptr;
 	gs_stagesurf_t *surface = nullptr;
 	gs_texture_t *uploaded = nullptr;
+	gs_texrender_t *expanded = nullptr;
+	gs_effect_t *unpack_effect = nullptr;
+	uint8_t output_bpp = 4;
 	Pipe::Info uploaded_info{};
 	uintptr_t last_target = 0; // identity only; no borrowed pointer retained
 	uint32_t width = 0, height = 0, sample_width = 0, sample_height = 0;
@@ -78,6 +82,7 @@ struct WorkerFilter {
 		requested_cuda = obs_data_get_bool(settings, "cuda");
 		requested_binding = obs_data_get_bool(settings, "binding");
 		reduced.store(obs_data_get_bool(settings, "reduced"));
+		compact.store(obs_data_get_bool(settings, "compact"));
 		model_state.store(requested_model[0] ? 1 : 0);
 #else
 		(void)settings;
@@ -135,6 +140,8 @@ struct WorkerFilter {
 					if (revision.load(std::memory_order_acquire) != applied)
 						return false;
 					if (demo) {
+						if (info.output_bpp != 4)
+							return false;
 						starter::runtime::pixels::gray(
 							in, out, size_t(info.width) * info.height, 100, false);
 						return revision.load(std::memory_order_acquire) == applied;
@@ -142,7 +149,7 @@ struct WorkerFilter {
 					if (!model)
 						return false;
 					try {
-						if (!model->process(in, out, info.width, info.height))
+						if (!model->process(in, out, info.width, info.height, info.output_bpp))
 							throw std::runtime_error("Frame preprocessing rejected");
 						model_runs.fetch_add(1, std::memory_order_relaxed);
 						return revision.load(std::memory_order_acquire) == applied;
@@ -181,11 +188,17 @@ struct WorkerFilter {
 		worker.join();
 		const starter::runtime::GraphicsScope graphics;
 		reset_graphics();
+		if (unpack_effect)
+			gs_effect_destroy(unpack_effect);
 	}
 	void reset_graphics() noexcept
 	{
 		pending = false;
 		uploaded_info = {};
+		if (expanded) {
+			gs_texrender_destroy(expanded);
+			expanded = nullptr;
+		}
 		if (uploaded) {
 			gs_texture_destroy(uploaded);
 			uploaded = nullptr;
@@ -244,6 +257,7 @@ void status(void *opaque, calldata_t *args)
 	calldata_set_int(args, "height", available ? r.source_height : 0);
 	calldata_set_int(args, "sample_width", available ? r.width : 0);
 	calldata_set_int(args, "sample_height", available ? r.height : 0);
+	calldata_set_int(args, "output_bpp", available ? r.output_bpp : 0);
 	calldata_set_int(args, "age_ms",
 			 available ? std::chrono::duration_cast<std::chrono::milliseconds>(now - r.captured).count()
 				   : -1);
@@ -279,7 +293,7 @@ void *create(obs_data_t *settings, obs_source_t *source)
 			"void starter_gpu_worker_v1(out bool available, out int sequence, out int width, "
 			"out int height, out int age_ms, out int staged, out int mapped, out int failures, "
 			"out int uploads, out int allocations, out int draws, out int completed, out int superseded, "
-			"out int replaced, out int rate, out int model_state, out int model_runs, out int model_errors, out bool model_bound, out int sample_width, out int sample_height)",
+			"out int replaced, out int rate, out int model_state, out int model_runs, out int model_errors, out bool model_bound, out int sample_width, out int sample_height, out int output_bpp)",
 			status, state.get());
 		return state.release();
 	} catch (...) {
@@ -315,6 +329,9 @@ void update(void *opaque, obs_data_t *settings)
 			state.wake.notify();
 		}
 	}
+	const bool compact = obs_data_get_bool(settings, "compact");
+	if (state.compact.exchange(compact, std::memory_order_acq_rel) != compact)
+		state.pipe.invalidate();
 	const bool reduced = obs_data_get_bool(settings, "reduced");
 	if (state.reduced.exchange(reduced, std::memory_order_acq_rel) != reduced)
 		state.pipe.invalidate();
@@ -341,6 +358,7 @@ obs_properties_t *properties(void *)
 	obs_properties_add_bool(props, "cuda", obs_module_text("GpuWorker.Cuda"));
 	obs_properties_add_bool(props, "binding", obs_module_text("GpuWorker.Binding"));
 	obs_properties_add_bool(props, "reduced", obs_module_text("GpuWorker.Reduced"));
+	obs_properties_add_bool(props, "compact", obs_module_text("GpuWorker.Compact"));
 	obs_properties_add_text(props, "model_info", obs_module_text("GpuWorker.ModelInfo"), OBS_TEXT_INFO);
 #endif
 	obs_properties_add_text(props, "description", obs_module_text("GpuWorker.Info"), OBS_TEXT_INFO);
@@ -396,7 +414,10 @@ void render(void *opaque, gs_effect_t *)
 		return;
 	}
 	uint32_t sw = width, sh = height;
+	uint8_t bpp = 4;
 #ifdef STARTER_ONNX_EDGE
+	if ((mode == 2 || mode == 3) && state.compact.load(std::memory_order_acquire))
+		bpp = 2;
 	if ((mode == 2 || mode == 3) && state.reduced.load(std::memory_order_acquire)) {
 		const auto geometry = state.model_geometry.load(std::memory_order_acquire);
 		const uint32_t mw = geometry & 65535, mh = geometry >> 16;
@@ -407,7 +428,8 @@ void render(void *opaque, gs_effect_t *)
 	}
 #endif
 	if (!state.supported || state.width != width || state.height != height || state.sample_width != sw ||
-	    state.sample_height != sh || state.last_target != reinterpret_cast<uintptr_t>(target)) {
+	    state.sample_height != sh || state.output_bpp != bpp ||
+	    state.last_target != reinterpret_cast<uintptr_t>(target)) {
 		// Retire old staging and uploaded results on a geometry transition.
 		const auto backoff = state.next_stage;
 		state.reset_graphics();
@@ -424,6 +446,7 @@ void render(void *opaque, gs_effect_t *)
 		state.height = height;
 		state.sample_width = sw;
 		state.sample_height = sh;
+		state.output_bpp = bpp;
 		state.last_target = reinterpret_cast<uintptr_t>(target);
 	}
 
@@ -436,7 +459,7 @@ void render(void *opaque, gs_effect_t *)
 			uint32_t stride = 0;
 			const bool mapped = gs_stagesurface_map(state.surface, &bytes, &stride);
 			const bool copied = mapped && state.pipe.offer(bytes, stride, sw, sh, state.pending_epoch,
-								       state.captured, width, height);
+								       state.captured, width, height, bpp);
 			if (mapped)
 				gs_stagesurface_unmap(state.surface);
 			if (copied) {
@@ -454,15 +477,27 @@ void render(void *opaque, gs_effect_t *)
 	// lane. The texture mapping reports admission, not GPU completion.
 	bool upload_failed = false;
 	state.pipe.consume(sw, sh, Clock::now(), [&](const Pipe::Info &info, const uint8_t *bytes) noexcept {
-		if (info.source_width != width || info.source_height != height)
+		if (info.source_width != width || info.source_height != height || info.output_bpp != bpp)
 			return;
 		if (!state.uploaded) {
-			state.uploaded = gs_texture_create(sw, sh, GS_RGBA, 1, nullptr, GS_DYNAMIC);
+			state.uploaded =
+				gs_texture_create(sw, sh, bpp == 2 ? GS_R8G8 : GS_RGBA, 1, nullptr, GS_DYNAMIC);
 			if (state.uploaded)
 				state.allocations.fetch_add(1, std::memory_order_relaxed);
 		}
-		const bool valid =
-			starter::runtime::upload_packed_rgba(state.uploaded, bytes, size_t(sw) * sh * 4, sw, sh);
+		bool valid = starter::runtime::upload_packed(state.uploaded, bytes, size_t(sw) * sh * bpp, sw, sh, bpp);
+		if (valid && bpp == 2) {
+			if (!state.unpack_effect) {
+				char *path = obs_module_file("effects/starter-edge-unpack.effect");
+				if (path)
+					state.unpack_effect = gs_effect_create_from_file(path, nullptr);
+				bfree(path);
+			}
+			if (!state.expanded)
+				state.expanded = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+			valid = starter::runtime::unpack_edge_rg(state.uploaded, state.expanded, state.unpack_effect,
+								 sw, sh) != nullptr;
+		}
 		if (valid) {
 			state.uploaded_info = info;
 			state.uploads.fetch_add(1, std::memory_order_relaxed);
@@ -481,8 +516,11 @@ void render(void *opaque, gs_effect_t *)
 	const auto draw = [&](gs_texture_t *live) noexcept {
 		if (state.rate.load(std::memory_order_acquire) && state.uploaded &&
 		    state.uploaded_info.source_width == width && state.uploaded_info.source_height == height &&
+		    state.uploaded_info.output_bpp == bpp &&
 		    state.pipe.fresh(state.uploaded_info, sw, sh, Clock::now())) {
-			starter::runtime::draw_sdr_rgba(state.uploaded, effect, width, height);
+			starter::runtime::draw_sdr_rgba(bpp == 2 ? gs_texrender_get_texture(state.expanded)
+								 : state.uploaded,
+							effect, width, height);
 			state.visible.publish(state.uploaded_info);
 			state.draws.fetch_add(1, std::memory_order_relaxed);
 		} else {

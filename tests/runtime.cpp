@@ -588,6 +588,48 @@ static bool captured_frame_meter()
 	return true;
 }
 
+static bool compact_output()
+{
+	using Pipe = RenderedFrameProcessor<8, 8>;
+	Pipe pipe;
+	const auto t = Pipe::Clock::now();
+	uint8_t input[] = {100, 50, 20, 128, 0, 0, 0, 0};
+	CHECK(!pipe.offer(input, 8, 2, 1, pipe.generation(), t, 0, 0, 3));
+	for (unsigned i = 0; i < 8; ++i) {
+		CHECK(pipe.offer(input, 8, 2, 1, pipe.generation(), t, 0, 0, 2));
+		CHECK(pipe.process_one([](const auto &info, const uint8_t *in, uint8_t *out) noexcept {
+			if (info.output_bpp != 2)
+				return false;
+			out[0] = 40;
+			out[1] = in[3];
+			out[2] = 0;
+			out[3] = in[7];
+			return true;
+		}));
+		bool ok = false;
+		CHECK(pipe.consume(2, 1, t, [&](const auto &info, const uint8_t *out) noexcept {
+			ok = info.output_bpp == 2 && out[0] == 40 && out[1] == 128 && out[2] == 0 && out[3] == 0;
+		}));
+		CHECK(ok);
+	}
+	CHECK(pipe.allocated_bytes_stopped() == 36);
+	CHECK(pipe.offer(input, 8, 2, 1, pipe.generation(), t, 0, 0, 2));
+	CHECK(pipe.process_one()); // default grayscale requires RGBA
+	CHECK(!pipe.consume(2, 1, t, [](const auto &, const uint8_t *) noexcept {}));
+	CHECK(pipe.offer(input, 8, 2, 1, pipe.generation(), t, 0, 0, 2));
+	CHECK(pipe.process_one([](const auto &, const uint8_t *, uint8_t *out) noexcept {
+		out[0] = 1;
+		return true;
+	}));
+	pipe.invalidate();
+	CHECK(!pipe.consume(2, 1, t, [](const auto &, const uint8_t *) noexcept {}));
+	CHECK(pipe.offer(input, 8, 2, 1, pipe.generation(), t));
+	CHECK(pipe.process_one());
+	CHECK(pipe.consume(2, 1, t, [](const auto &, const uint8_t *) noexcept {}));
+	std::puts("Compact output mailbox: PASS");
+	return true;
+}
+
 static bool rendered_frame_processor()
 {
 	using Pipe = RenderedFrameProcessor<8, 8>;
@@ -806,7 +848,7 @@ int main()
 #endif
 	if (!geometry_storage() || !geometry_failure() || !geometry_leased_resize() || !asset_worker() || !ring() ||
 	    !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() ||
-	    !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing() ||
+	    !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing() || !compact_output() ||
 	    !rendered_frame_processor())
 		return 1;
 	std::puts(

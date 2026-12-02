@@ -21,18 +21,20 @@ public:
 	struct Info {
 		Info() noexcept = default;
 		Info(uint64_t e, uint64_t s, uint32_t w, uint32_t h, Clock::time_point t, uint32_t sw = 0,
-		     uint32_t sh = 0) noexcept
+		     uint32_t sh = 0, uint8_t bpp = 4) noexcept
 			: epoch(e),
 			  sequence(s),
 			  width(w),
 			  height(h),
 			  source_width(sw ? sw : w),
 			  source_height(sh ? sh : h),
+			  output_bpp(bpp),
 			  captured(t)
 		{
 		}
 		uint64_t epoch{}, sequence{};
 		uint32_t width{}, height{}, source_width{}, source_height{};
+		uint8_t output_bpp = 4;
 		Clock::time_point captured{};
 	};
 
@@ -70,14 +72,14 @@ public:
 		       now - i.captured < freshness;
 	}
 	bool offer(const uint8_t *bytes, size_t stride, uint32_t w, uint32_t h, uint64_t epoch,
-		   Clock::time_point captured, uint32_t sw = 0, uint32_t sh = 0) noexcept
+		   Clock::time_point captured, uint32_t sw = 0, uint32_t sh = 0, uint8_t bpp = 4) noexcept
 	{
-		if (!bytes || !w || !h || w > MaxWidth || h > MaxHeight ||
+		if ((bpp != 2 && bpp != 4) || !bytes || !w || !h || w > MaxWidth || h > MaxHeight ||
 		    !valid_frame_stride(size_t(w) * 4, stride, h) || stride > 16384 || !epoch_.is_current(epoch))
 			return false;
 		if (((sw == 0) != (sh == 0)) || (sw && (sw < w || sh < h || sw > MaxWidth || sh > MaxHeight)))
 			return false;
-		const Info info{epoch, ++sequence_, w, h, captured, sw, sh};
+		const Info info{epoch, ++sequence_, w, h, captured, sw, sh, bpp};
 		const size_t row = size_t(w) * 4;
 		bool superseded = false;
 		if (!input_.try_publish(
@@ -106,7 +108,7 @@ public:
 			bool ok = false;
 			if (output_.publish([&](Frame &out) noexcept {
 				    out.info = {};
-				    ok = out.bytes.fit(size_t(f.info.width) * f.info.height * 4) &&
+				    ok = out.bytes.fit(size_t(f.info.width) * f.info.height * f.info.output_bpp) &&
 					 process(f.info, f.bytes.get(), out.bytes.get());
 				    if (ok && epoch_.is_current(f.info.epoch))
 					    out.info = f.info;
@@ -119,6 +121,8 @@ public:
 	bool process_one() noexcept
 	{
 		return process_one([](const Info &info, const uint8_t *in, uint8_t *out) noexcept {
+			if (info.output_bpp != 4)
+				return false;
 			pixels::gray(in, out, size_t(info.width) * info.height, 100, false);
 			return true;
 		});

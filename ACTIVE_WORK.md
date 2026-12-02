@@ -1263,3 +1263,58 @@ stream benchmark, no sustained FPS or concurrent NVENC claim.
 README, engineering guide, inherited GPU skill updated.
 No live install, no push. Next: compact model edge-plane transport
 and explicit alpha policy, preserving default output semantics.
+
+## Compact grayscale + alpha transport
+
+Opt-in "compact" ONNX worker mode (default false, independent of
+reduced staging). Output is two interleaved bytes per pixel:
+already premultiplied gray and alpha, not opaque edge intensity.
+Model converts directly to two-byte output; no intermediate
+RGBA host output. RenderedFrameProcessor tags output_bpp (2/4)
+with source/sample geometry/epoch before fitting private output
+slots. Default grayscale processor rejects non-RGBA destination.
+Graphics validates exact byte length and texture format, uploads
+GS_R8G8, point-expands to independent RGBA8 texrender with module
+asset effects/starter-edge-unpack.effect, then uses existing sRGB
+aware draw. Preserves gray/alpha bytes at selected processing
+geometry; reduced-mode sampling still approximate. Format
+transition retires old results; missing effect/failed upload or
+expansion live bypass with existing backoff. output_bpp proc
+reports actual fresh presented payload, zero unavailable.
+No changes to direct CUDA GL, demo semantics, model input or
+CUDA tensor transfers; no D3D/Metal graphics qualification.
+Extra GPU texture/pass means no automatic VRAM or latency gain.
+
+RED missing mailbox format API. Compact mailbox size, format
+validation, default-writer rejection, retirement and RGBA restore
+passed. Actual model gray/alpha byte parity, all alpha values in
+nonuniform model output test. Initial real shader compilation
+failed because 'packed' is reserved in GLSL; renamed edge_alpha.
+Actual odd-width 13x23 RG8 upload and GPU expansion exact all 299
+pixels with alpha 0..255, wrong upload length/format rejected and
+sRGB state restored. Actual OBS normal program output matches
+reduced reference, compact reduced/full/small geometry and RGBA
+restore. OBS32 CPU 7/7, OBS32 and OBS33 CUDA+Rust/direct 8/8
+each, both installed module probes pass, OBS33 default 6/6.
+Portable runtime ASan+UBSan+LSan and TSan passed; generator 10/10,
+manifest 3/3, matrix 2/2, profile 4/4, adapter 7/7, format 71/71.
+ /tmp/obs-compact.hmYddt/{32-cpu-test2,32-cuda-test,33-cuda-test,33-default-test,32-cuda-installed,33-cuda-installed,address,thread}.log
+No actual missing-effect injection, cross-platform GPU, whole
+512-subset or current hosted claim. No live install.
+
+Extended existing physical benchmark to rotate full/reduced and
+RGBA/RG8 (2 warmup + 10 measured cycles each, fixed resources,
+compact expansion submission included, no capture/final draw/
+GPU completion/production scheduling). RTX2070 SUPER/OBS32,
+CUDA12.9/ORT1.23.2 bound private stream PiDiNet160x96, C++:
+640x360 full RGBA 3.759ms, RG8 3.683ms; reduced RGBA 2.353ms,
+RG8 2.565ms. 1920x1080 full RGBA 10.276ms, RG8 10.340ms;
+reduced RGBA 2.901ms, RG8 2.685ms. Output upload bytes halved;
+combined readback+upload and frame slot bytes down 25% at same
+processing resolution. 1080p full RGBA 16588800 -> reduced
+RG8 92160 bytes (180x less, 99.44%). Six warmed CPU slots at
+model resolution 360KiB -> 270KiB. Not consistent latency gain.
+ /tmp/obs-reduced-benchmark.QOUM8g/test.log
+README, guide, inherited GPU skill updated. Next meaningful
+audit slice: native YUV processing with exact plane/stride/range
+contracts, then general model specifications. No push.

@@ -77,23 +77,60 @@ inline gs_texture_t *reduce_sdr_rgba(gs_texture_t *source, gs_texrender_t *targe
 // Caller provides a matching dynamic RGBA texture and initialized,
 // accessible packed bytes. Map/unmap and copy are synchronous with this
 // call; true means the mapped rows were written, not GPU completion.
-inline bool upload_packed_rgba(gs_texture_t *texture, const uint8_t *bytes, size_t length, uint32_t width,
-			       uint32_t height) noexcept
+inline bool upload_packed(gs_texture_t *texture, const uint8_t *bytes, size_t length, uint32_t width, uint32_t height,
+			  uint8_t bpp) noexcept
 {
-	if (!texture || !bytes || !width || !height || width > 1920 || height > 1080 ||
+	if ((bpp != 2 && bpp != 4) || !texture || !bytes || !width || !height || width > 1920 || height > 1080 ||
 	    gs_texture_get_width(texture) != width || gs_texture_get_height(texture) != height ||
-	    gs_texture_get_color_format(texture) != GS_RGBA || length != size_t(width) * height * 4)
+	    gs_texture_get_color_format(texture) != (bpp == 2 ? GS_R8G8 : GS_RGBA) ||
+	    length != size_t(width) * height * bpp)
 		return false;
 	uint8_t *mapped = nullptr;
 	uint32_t stride = 0;
 	if (!gs_texture_map(texture, &mapped, &stride))
 		return false;
-	const size_t row = size_t(width) * 4;
+	const size_t row = size_t(width) * bpp;
 	const bool valid = mapped && stride >= row;
 	if (valid)
 		for (uint32_t y = 0; y < height; ++y)
 			std::memcpy(mapped + size_t(y) * stride, bytes + size_t(y) * row, row);
 	gs_texture_unmap(texture);
 	return valid;
+}
+inline bool upload_packed_rgba(gs_texture_t *texture, const uint8_t *bytes, size_t length, uint32_t w,
+			       uint32_t h) noexcept
+{
+	return upload_packed(texture, bytes, length, w, h, 4);
+}
+
+// Expand RG8 to a normal RGBA8 texture before the original sRGB-aware
+// presentation. Point sampling in byte space preserves every stored byte.
+// The independent RGBA target costs GPU storage, not a host transfer.
+inline gs_texture_t *unpack_edge_rg(gs_texture_t *source, gs_texrender_t *target, gs_effect_t *effect, uint32_t w,
+				    uint32_t h) noexcept
+{
+	if (!source || !target || !effect || !w || !h || gs_texture_get_color_format(source) != GS_R8G8 ||
+	    gs_texture_get_width(source) != w || gs_texture_get_height(source) != h)
+		return nullptr;
+	auto *image = gs_effect_get_param_by_name(effect, "image");
+	if (!image || !gs_effect_get_technique(effect, "Draw"))
+		return nullptr;
+	gs_texrender_reset(target);
+	if (!gs_texrender_begin(target, w, h))
+		return nullptr;
+	{
+		const BlendScope blend;
+		const FramebufferSrgbScope srgb(false);
+		gs_matrix_push();
+		gs_matrix_identity();
+		gs_ortho(0, float(w), 0, float(h), -100, 100);
+		gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
+		gs_effect_set_texture(image, source);
+		while (gs_effect_loop(effect, "Draw"))
+			gs_draw_sprite(source, 0, w, h);
+		gs_matrix_pop();
+	}
+	gs_texrender_end(target);
+	return gs_texrender_get_texture(target);
 }
 } // namespace starter::runtime

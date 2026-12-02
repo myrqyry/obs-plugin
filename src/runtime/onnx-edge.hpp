@@ -297,7 +297,8 @@ public:
 	}
 
 private:
-	void convert_edges(const float *edges, const uint8_t *rgba, uint8_t *output, uint32_t w, uint32_t h)
+	void convert_edges(const float *edges, const uint8_t *rgba, uint8_t *output, uint32_t w, uint32_t h,
+			   uint8_t bpp)
 	{
 		for (size_t i = 0; i < size_t(w_) * h_; ++i)
 			if (!std::isfinite(edges[i]))
@@ -309,15 +310,20 @@ private:
 					std::clamp(edges[(size_t(y) * h_ / h) * w_ + size_t(x) * w_ / w], 0.f, 1.f) *
 						rgba[i + 3] +
 					0.5f);
-				output[i] = output[i + 1] = output[i + 2] = value;
-				output[i + 3] = rgba[i + 3];
+				if (bpp == 2) {
+					output[i / 2] = value;
+					output[i / 2 + 1] = rgba[i + 3];
+				} else {
+					output[i] = output[i + 1] = output[i + 2] = value;
+					output[i + 3] = rgba[i + 3];
+				}
 			}
 	}
 
 public:
-	bool process(const uint8_t *rgba, uint8_t *output, uint32_t w, uint32_t h)
+	bool process(const uint8_t *rgba, uint8_t *output, uint32_t w, uint32_t h, uint8_t bpp = 4)
 	{
-		if (!rgba || !output || !w || !h || w > 1920 || h > 1080)
+		if ((bpp != 2 && bpp != 4) || !rgba || !output || !w || !h || w > 1920 || h > 1080)
 			return false;
 		const pixels::Norm norm{{1.f / 255, 1.f / 255, 1.f / 255}, {0, 0, 0}};
 		// Captured RGBA bytes interpreted as BGRA by canonical-RGB
@@ -346,7 +352,7 @@ public:
 				}
 				throw;
 			}
-			convert_edges(host_edges_, rgba, output, w, h);
+			convert_edges(host_edges_, rgba, output, w, h, bpp);
 			return true;
 		}
 		if (!pixels::tensor(view, {input_.data(), input_.size(), w_, h_}, norm))
@@ -374,7 +380,7 @@ public:
 				throw std::runtime_error("Wrong edge tensor dimensions");
 			void *data = nullptr;
 			check(api_->GetTensorMutableData(out, &data));
-			convert_edges(static_cast<const float *>(data), rgba, output, w, h);
+			convert_edges(static_cast<const float *>(data), rgba, output, w, h, bpp);
 			api_->ReleaseValue(out);
 			api_->ReleaseValue(in);
 			return true;

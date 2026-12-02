@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <vector>
+#include <util/bmem.h>
 extern "C" bool starter_test_onnx_expected(uint8_t *out, uint32_t w, uint32_t h) noexcept
 {
 	try {
@@ -131,4 +132,63 @@ extern "C" bool starter_test_onnx_reduced_expected(uint8_t *out, uint32_t *width
 		std::fprintf(stderr, "Reduced model reference: %s\n", e.what());
 		return false;
 	}
+}
+
+// Exercise real odd-width RG8 upload and point expansion, including
+// transparent pixels and nonuniform alpha. Independent expected bytes.
+extern "C" bool starter_test_gpu_compact() noexcept
+{
+	using namespace starter::runtime;
+	const GraphicsScope graphics;
+	constexpr uint32_t w = 13, h = 23;
+	uint8_t packed[w * h * 2];
+	for (size_t i = 0; i < w * h; ++i) {
+		packed[i * 2 + 1] = uint8_t(i % 256);
+		packed[i * 2] = uint8_t((i * 37) % (unsigned(packed[i * 2 + 1]) + 1));
+	}
+	auto *texture = gs_texture_create(w, h, GS_R8G8, 1, nullptr, GS_DYNAMIC);
+	auto *target = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+	auto *stage = gs_stagesurface_create(w, h, GS_RGBA);
+	char *path = obs_find_module_file(obs_get_module(STARTER_MODULE_ID), "effects/starter-edge-unpack.effect");
+	auto *effect = path ? gs_effect_create_from_file(path, nullptr) : nullptr;
+	bfree(path);
+	bool ok = texture && target && stage && effect;
+	const bool previous = gs_framebuffer_srgb_enabled();
+	if (ok) {
+		ok = !upload_packed(texture, packed, sizeof(packed) - 1, w, h, 2) &&
+		     !upload_packed_rgba(texture, packed, sizeof(packed), w, h) &&
+		     upload_packed(texture, packed, sizeof(packed), w, h, 2);
+		gs_enable_framebuffer_srgb(true);
+		auto *rgba = unpack_edge_rg(texture, target, effect, w, h);
+		ok = rgba && gs_framebuffer_srgb_enabled() && ok;
+		gs_enable_framebuffer_srgb(previous);
+		if (rgba) {
+			gs_stage_texture(stage, rgba);
+			uint8_t *mapped = nullptr;
+			uint32_t pitch = 0;
+			if (gs_stagesurface_map(stage, &mapped, &pitch)) {
+				ok = mapped && pitch >= w * 4 && ok;
+				for (uint32_t y = 0; ok && y < h; ++y)
+					for (uint32_t x = 0; ok && x < w; ++x) {
+						const auto i = (size_t(y) * w + x) * 2;
+						const auto *p = mapped + y * pitch + x * 4;
+						ok = p[0] == packed[i] && p[1] == packed[i] && p[2] == packed[i] &&
+						     p[3] == packed[i + 1];
+					}
+				gs_stagesurface_unmap(stage);
+			} else
+				ok = false;
+		}
+	}
+	if (effect)
+		gs_effect_destroy(effect);
+	if (stage)
+		gs_stagesurface_destroy(stage);
+	if (target)
+		gs_texrender_destroy(target);
+	if (texture)
+		gs_texture_destroy(texture);
+	std::fprintf(stderr, "GPU compact expansion: %s (299 pixels, exact alpha and gray, state restoration)\n",
+		     ok ? "PASS" : "FAIL");
+	return ok;
 }

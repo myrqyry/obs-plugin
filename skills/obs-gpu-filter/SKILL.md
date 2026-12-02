@@ -28,6 +28,10 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
    a full-resolution option, and document interpolation/alpha changes.
    Do not downsample exact meters or claim transfer-byte savings are
    equivalent to measured latency savings.
+   For compact grayscale/alpha transport, tag format and byte size with
+   the lease, preserve premultiplied bytes, validate the native texture
+   format, reconstruct in byte space before existing color-space-aware
+   drawing, and test odd strides and alpha. Measure the extra pass.
    For CUDA interop, map/unmap ordering is specific to the supplied
    stream. Establish the interop-to-compute handoff, keep streams alive
    across leases, verify completion before unmap, and quarantine an

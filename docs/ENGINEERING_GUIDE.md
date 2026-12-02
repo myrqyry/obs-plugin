@@ -339,6 +339,23 @@ reduction, staging, inference, upload admission and presentation.
 The independent benchmark uses the same model and helpers for both
 paths, not a claim about whole-pipeline FPS.
 
+#### Compact grayscale and alpha transport
+
+Do not transfer four repeated RGBA channels when the validated
+model output is premultiplied grayscale with alpha. The opt-in
+worker emits gray and alpha directly in two-byte interleaved form.
+Tag output format together with geometry and generation before
+allocating private mailbox output; default grayscale writers must
+reject a two-byte destination. Validate exact payload length and
+texture format at upload. Expand RG8 by point sampling in byte
+space to an independent RGBA8 target, then reuse normal sRGB
+presentation. This avoids changing alpha or interpolating encoded
+values in a different color space. It is lossless at the selected
+sample geometry, not reconstruction of lost reduced-resolution
+alpha. Preserve the default path and bypass on failed expansion.
+Measure both transfer savings and the added GPU pass; do not claim
+a latency improvement from payload size alone.
+
 #### Persistent device tensors and graphics interop
 
 Separate the ORT device binding contract from graphics interoperability.

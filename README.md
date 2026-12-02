@@ -701,6 +701,58 @@ OpenGL, CUDA 12.9/ORT 1.23.2 and the tested model:
 These are serialized probe measurements, not sustained live-filter
 FPS, a Rust baseline, or a guarantee on other hardware.
 
+### Optional compact grayscale + alpha transport
+
+The ONNX worker filter also offers **Compact grayscale + alpha upload
+(RG8)**, independently of reduced-resolution staging, off by default.
+Each result stores its already premultiplied grayscale byte and its
+alpha byte in an interleaved two-channel payload. The worker emits
+these bytes directly, rather than generating a full RGBA image and
+repacking it. The output mailbox fits the requested two-byte geometry;
+the input remains RGBA. The format is carried with the source/sample
+geometry and generation tag. Toggling it retires old results.
+
+The graphics lane uploads into a dynamic GS_R8G8 texture, point-samples
+it in byte space into a reusable RGBA8 texrender with
+`effects/starter-edge-unpack.effect`, then uses the unchanged sRGB-aware
+presentation path. This retains the exact premultiplied gray and alpha
+bytes at the selected processing resolution; reduced staging still
+has its previously documented sampling/alpha-detail tradeoff. Missing
+shader, unsupported texture allocation or failed upload/expansion
+bypasses live video, with the existing fault backoff. There is no
+implicit conversion to an opaque edge map. The demo and direct CUDA
+GL filter retain their original formats. The proc's `output_bpp`
+reports 2 or 4 for a fresh presented result, zero otherwise.
+
+Nominal packed payloads, excluding driver padding and tensor copies:
+
+| 1080p source / 160x96 model | Readback + upload | CPU frame slots after warmup |
+|---|---:|---:|
+| Full RGBA | 15.82 MiB | 47.46 MiB |
+| Full RG8 output | 11.87 MiB | 35.60 MiB |
+| Reduced RGBA | 120 KiB | 360 KiB |
+| Reduced RG8 output | 90 KiB | 270 KiB |
+
+Output payload and upload bytes are halved, combined frame transfer
+bytes and CPU slot payload fall 25% at the same processing resolution.
+The expansion target adds GPU storage and a draw pass, so this is not
+necessarily a speed or GPU-memory improvement. The benchmark above
+now rotates four variants (two warmup cycles, ten measured cycles
+each) and includes RG8 expansion submission. In a local RTX 2070
+SUPER run with the same model and private-stream CUDA binding:
+
+| Source | Full RGBA | Full RG8 | Reduced RGBA | Reduced RG8 |
+|---|---:|---:|---:|---:|
+| 640x360 | 3.759 ms | 3.683 ms | 2.353 ms | 2.565 ms |
+| 1920x1080 | 10.276 ms | 10.340 ms | 2.901 ms | 2.685 ms |
+
+These are serialized probe medians, not completed GPU presentation,
+sustained FPS or evidence of a consistent RG8 latency gain. Real
+OpenGL tests expand 299 patterned pixels at odd row width with exact
+gray/alpha parity, restore sRGB state, and exercise compact output
+and format transitions with actual ONNX program output on OBS 32/33.
+D3D and Metal compact graphics paths remain unqualified.
+
 ### Persistent CUDA tensors and direct OpenGL interoperability
 
 In the optional ONNX edge mode, choose **Require CUDA provider** and
