@@ -16,3 +16,7 @@ CMakeCache.txt
 CMakeFiles/
 /.meristem/local/
 /src/rust/pixels/target/
+
+# meristem:local-ignore:start
+.meristem/local/
+# meristem:local-ignore:end
