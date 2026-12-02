@@ -291,8 +291,10 @@ hardware transfer and A/V synchronization must be qualified separately.
 
 The optional gpu-worker-filter ONNX edge mode demonstrates actual
 worker-owned ORT C API inference using explicit ModelContract
-profiles: fixed-shape PiDiNet BGR /255 and dynamic MODNet RGB
-normalized to [-1,1], with a concrete bounded batch-one canvas. Require explicit trusted local runtime from process
+profiles: fixed-shape PiDiNet BGR /255, dynamic MODNet RGB
+NCHW normalized to [-1,1], and dynamic AnimeGAN RGB NHWC with
+tanh image output. Dynamic profiles use concrete bounded batch-one
+canvases. Require explicit trusted local runtime from process
 configuration, not scene-provided library paths. Validate model
 names, type, rank, shape and output values. BGR CHW /255, Q8
 bilinear input, nearest-neighbor edge map and premultiplied alpha
@@ -304,7 +306,15 @@ and validate the runtime output shape and finite values. For MODNet,
 the scalar visualization preserves original source alpha; a true
 cutout needs a separately defined matte/compositing policy. Direct
 CUDA kernels must reject profiles whose preprocessing they do not
-implement. Profile changes are model reloads, not just UI toggles.
+implement. NHWC changes the concrete input and output shape, layout,
+and output element count; derive host/device allocation and transfer
+sizes from the selected contract. A scalar output is not a color
+image with fewer bytes: only enable gray+alpha transport for a
+scalar contract. Validate finite values before writing any output,
+map the declared output domain, and preserve explicit premultiplied
+alpha semantics. Test RGB channels independently and compare bound
+device execution to an unbound reference. The NHWC C++ implementation
+does not imply Rust NHWC SIMD support. Profile changes are model reloads, not just UI toggles.
 Test against an independent reference with unequal RGB channels and
 nonuniform alpha; do not assume a synthetic non-portrait contains
 a large foreground.

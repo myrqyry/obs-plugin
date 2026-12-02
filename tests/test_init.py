@@ -57,7 +57,7 @@ class InitPluginTests(unittest.TestCase):
             for name in ("Cargo.toml", "Cargo.lock", "src/lib.rs", "src/preprocess.rs"):
                 rust = Path("src/rust/pixels") / name
                 self.assertEqual((dest / rust).read_bytes(), (ROOT / rust).read_bytes())
-            for name in ("runtime.cpp", "runtime-obs.cpp", "onnx-model.cpp", "onnx-readback.cpp", "cuda-gl-probe.cu", "verify-cuda-gl.sh", "benchmark-reduced-staging.cpp", "benchmark-reduced-staging.sh", "modnet-reference.py"):
+            for name in ("runtime.cpp", "runtime-obs.cpp", "onnx-model.cpp", "onnx-readback.cpp", "cuda-gl-probe.cu", "verify-cuda-gl.sh", "benchmark-reduced-staging.cpp", "benchmark-reduced-staging.sh", "modnet-reference.py", "animegan-reference.py"):
                 test = Path("tests") / name
                 self.assertEqual((dest / test).read_bytes(), (ROOT / test).read_bytes())
             portable = {"obs-module-lifecycle", "obs-gpu-filter", "obs-realtime-worker",

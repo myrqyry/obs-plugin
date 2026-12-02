@@ -39,7 +39,7 @@ struct WorkerFilter {
 	std::array<char, 4096> requested_model{};
 	bool requested_cuda = false, requested_binding = false;
 	long long requested_profile = 0;
-	std::atomic<bool> model_bound{false}, reduced{false}, compact{false};
+	std::atomic<bool> model_compact{false}, model_bound{false}, reduced{false}, compact{false};
 	std::atomic<uint32_t> model_geometry{0};
 	std::atomic<uint64_t> revision{0};
 	std::atomic<unsigned> model_state{0}; // demo, loading, CPU, CUDA, error
@@ -113,12 +113,16 @@ struct WorkerFilter {
 							if (!runtime)
 								throw std::runtime_error(
 									"STARTER_ONNX_RUNTIME not configured");
-							if (profile != 0 && profile != 1)
+							if (profile != 0 && profile != 1 && profile != 2)
 								throw std::runtime_error("Unknown model profile");
 							const auto contract =
 								profile == 0
 									? starter::runtime::ModelContract::pidinet()
-									: starter::runtime::ModelContract::modnet();
+									: (profile == 1
+										   ? starter::runtime::ModelContract::
+											     modnet()
+										   : starter::runtime::ModelContract::
+											     animegan());
 							model = std::make_unique<starter::runtime::OnnxEdge>(
 								runtime, path.data(), cuda, nullptr, bound, contract);
 							result = cuda ? 3 : 2;
@@ -133,6 +137,8 @@ struct WorkerFilter {
 						break;
 					applied = request;
 					if (revision.load(std::memory_order_acquire) == request) {
+						model_compact.store(model && model->compact_compatible(),
+								    std::memory_order_release);
 						model_bound.store(model && model->device_bound(),
 								  std::memory_order_release);
 						model_geometry.store(model ? (model->model_width() |
@@ -371,6 +377,7 @@ obs_properties_t *properties(void *)
 						OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
 	obs_property_list_add_int(profile, obs_module_text("GpuWorker.PiDiNet"), 0);
 	obs_property_list_add_int(profile, obs_module_text("GpuWorker.MODNet"), 1);
+	obs_property_list_add_int(profile, obs_module_text("GpuWorker.AnimeGAN"), 2);
 	obs_properties_add_bool(props, "cuda", obs_module_text("GpuWorker.Cuda"));
 	obs_properties_add_bool(props, "binding", obs_module_text("GpuWorker.Binding"));
 	obs_properties_add_bool(props, "reduced", obs_module_text("GpuWorker.Reduced"));
@@ -432,7 +439,8 @@ void render(void *opaque, gs_effect_t *)
 	uint32_t sw = width, sh = height;
 	uint8_t bpp = 4;
 #ifdef STARTER_ONNX_EDGE
-	if ((mode == 2 || mode == 3) && state.compact.load(std::memory_order_acquire))
+	if ((mode == 2 || mode == 3) && state.model_compact.load(std::memory_order_acquire) &&
+	    state.compact.load(std::memory_order_acquire))
 		bpp = 2;
 	if ((mode == 2 || mode == 3) && state.reduced.load(std::memory_order_acquire)) {
 		const auto geometry = state.model_geometry.load(std::memory_order_acquire);

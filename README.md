@@ -562,12 +562,12 @@ lifetime observations. This demonstration does not run a neural model;
 replace the processing kernel and validate the actual model contract,
 memory budget and output timing for a derived implementation.
 
-### Optional local ONNX scalar-image model profiles
+### Optional local ONNX image model profiles
 
-The gpu-worker-filter can execute real local PiDiNet or MODNet models
-rather than its demonstration desaturation. These are explicitly selected,
-validated scalar-image profiles for native Linux, not automatic discovery
-of arbitrary ONNX semantics.
+The gpu-worker-filter can execute real local PiDiNet, MODNet or
+AnimeGAN models rather than its demonstration desaturation. These are
+explicitly selected, validated image profiles for native Linux, not
+automatic discovery of arbitrary ONNX semantics.
 The default build requires neither ONNX Runtime nor model files.
 
 Select `--feature gpu-worker-filter` when generating, then configure
@@ -604,10 +604,29 @@ scalar output validation, nearest-neighbor expansion and original
 source-alpha premultiplication produce a **grayscale matte preview**,
 not a subject cutout or a replacement alpha channel. Compact RG8
 output and optional reduced staging retain their existing contracts.
+AnimeGAN Hayao (profile 2) expects the actual local dynamic float32
+NHWC export `generator_input:0` [1,-1,-1,3] ->
+`generator/G_MODEL/out_layer/Tanh:0` [1,-1,-1,3].
+The OBS preset stretches captured pixels to a bounded 256×256 canvas,
+using Q8 byte-domain sampling and RGB normalization
+`(byte / 255) * 2 - 1`. NHWC is written directly without an intermediate
+CHW tensor. The selected graph produces three RGB tanh channels;
+clamp each finite channel after mapping (value+1)/2 to [0,1],
+nearest-neighbor expand and premultiply by the original source alpha.
+Inputs are captured premultiplied RGB bytes, not reconstructed straight
+color; translucent edges can therefore influence the model. The model
+does not generate alpha. This is a color stylization, not a scalar map.
+A saved compact RG8 preference is suppressed for this profile and
+restored when returning to a scalar profile. Reduced staging remains
+optional with its existing approximate alpha and interpolation policy.
+The reusable contract permits 32–512 aligned32 canvases, but only
+256×256 was qualified. NHWC preprocessing currently uses C++ even in
+Rust-enabled builds; the existing Rust CHW path is retained.
+
 The direct mapped CUDA GL kernel remains PiDiNet-only because its
 preprocessing is specialized; nonmatching profiles are rejected.
-Both profiles require one input and one output and rank-four float32
-NCHW tensors. Dynamic model output is validated against the selected
+All profiles require one input and one output and rank-four float32
+tensors with the selected NCHW or NHWC layout. Dynamic model output is validated against the selected
 concrete dimensions at Run, or bound to explicitly sized CUDA tensors.
 Tensor names/shapes cannot prove model provenance or training semantics;
 the user must choose a trusted matching model.
@@ -666,7 +685,15 @@ python tests/modnet-reference.py /absolute/path/to/modnet-fp32.onnx /tmp/modnet-
 The patterned non-portrait fixture tests actual model response and
 premultiplied output, not portrait segmentation quality. Native tests
 exercise MODNet program pixels, reject a wrong or unknown profile,
-and restore PiDiNet. Models remain external local inputs.
+and restore PiDiNet. For the AnimeGAN image-output qualification use
+`STARTER_TEST_ANIMEGAN_MODEL` and optionally
+`STARTER_TEST_ANIMEGAN_REFERENCE`, generated with
+`python tests/animegan-reference.py /absolute/path/to/animegan-hayao.onnx /tmp/animegan-reference.rgba`.
+The independent patterned test checks all RGB/alpha bytes; native tests
+check actual program color output, compact-mode suppression, wrong-profile
+live bypass and recovery to scalar compact presentation. Model-specific
+usage terms must be checked independently; the template does not bundle,
+download or redistribute any of the models.
 
 ### Optional model-resolution staging
 
@@ -743,7 +770,7 @@ FPS, a Rust baseline, or a guarantee on other hardware.
 The ONNX worker filter also offers **Compact grayscale + alpha upload
 (RG8)**, independently of reduced-resolution staging, off by default.
 Each result stores its already premultiplied grayscale byte and its
-alpha byte in an interleaved two-channel payload. The worker emits
+alpha byte in an interleaved two-channel payload. For scalar-image profiles, the worker emits
 these bytes directly, rather than generating a full RGBA image and
 repacking it. The output mailbox fits the requested two-byte geometry;
 the input remains RGBA. The format is carried with the source/sample
@@ -757,8 +784,8 @@ bytes at the selected processing resolution; reduced staging still
 has its previously documented sampling/alpha-detail tradeoff. Missing
 shader, unsupported texture allocation or failed upload/expansion
 bypasses live video, with the existing fault backoff. There is no
-implicit conversion to an opaque edge map. The demo and direct CUDA
-GL filter retain their original formats. The proc's `output_bpp`
+implicit conversion to an opaque edge map. Color-image profiles, the demo and direct CUDA GL filter retain
+RGBA output. The proc's `output_bpp`
 reports 2 or 4 for a fresh presented result, zero otherwise.
 
 Nominal packed payloads, excluding driver padding and tensor copies:

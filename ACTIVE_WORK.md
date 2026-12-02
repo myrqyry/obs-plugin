@@ -1426,3 +1426,62 @@ No new full exhaustive/hosted matrix, sanitizer, live install or
 push. Next: broaden beyond scalar NCHW with explicit RGB image
 output and NHWC contract (existing local AnimeGAN), distinct
 output/presentation policy, and separate qualification.
+
+## AnimeGAN NHWC color-image profile
+
+Extended ModelContract with stable profile 2 AnimeGAN Hayao, exact
+local dynamic float32 [1,-1,-1,3] NHWC names generator_input:0 ->
+generator/G_MODEL/out_layer/Tanh:0, bounded aligned32 canvas
+(OBS preset 256x256). Existing profile IDs 0/1 unchanged.
+Source evidence: Sight enhancement_processor.cpp and
+enhancement_conversion.hpp, actual local model SHA256
+5a84ca468f3c4fd891fe8c883a3a507ed3e463f4f059985735f6449dae7590b5.
+Q8 byte-domain RGB sampler writes NHWC directly in C++,
+normalization (byte/255)*2-1. No CHW temporary, no new Rust
+NHWC kernel. Concrete input/output shapes and output channel
+count drive ordinary ORT and persistent CUDA bindings, pinned
+host allocation and copies (6 float planes combined, 1.5 MiB
+at 256x256). Finite output validated before any output write.
+Tanh RGB maps to [0,1], clamp, nearest-neighbor expansion,
+premultiply by source alpha, round to byte. Input is captured
+premultiplied RGB, not straight-color reconstruction; reduced
+staging retains approximate sample/alpha policy. Compact RG8
+rejected by color session, suppressed in graphics admission
+when selected profile is color; stored preference retained and
+restored for scalar profiles. Direct mapped kernel still
+PiDiNet-only; no arbitrary NHWC graph support or new model
+distribution. Existing worker/session/epoch/fallback unchanged.
+
+RED missing AnimeGAN profile API. Portable tests validate
+names/layout, concrete shapes, canvas bounds, direct and compact
+capabilities, distinct NHWC channel ordering, invalid length,
+RGB alpha premultiplication and nonfinite output rejection
+without partial writes. Local independent NumPy/ORT1.30 CPU
+oracle tests/animegan-reference.py with explicit optional
+STARTER_TEST_ANIMEGAN_MODEL and STARTER_TEST_ANIMEGAN_REFERENCE.
+Actual Hayao model 256x256 patterned RGB/nonuniform alpha:
+64578 colored pixels, CPU ORT1.17.1 262144/262144 byte exact;
+CUDA ORT1.23.2 max byte difference 1, 85/86 differing bytes
+on OBS32/33 respectively. Bound CUDA parity within 2 on
+changing inputs, exact pinned allocation size; wrong MODNet
+contract rejected. Native OBS normal RGB program pixels,
+compact preference suppression, wrong-profile bypass, and
+PiDiNet compact recovery passed.
+
+Final generated all-nine-feature OBS32 CPU7/7, OBS32 CUDA+Rust
+8/8, OBS33 CUDA+Rust8/8, OBS33 default6/6, both installed CUDA
+probes pass; existing PiDiNet/MODNet, YUV, reduced, direct GL
+regressions retained. Portable runtime ASan+UBSan+LSan and
+TSan pass. Generator10/10, metadata3/3, planner2/2, profile4/4,
+adapter7/7, format73/73. Evidence:
+ /tmp/obs-anime.mdNWLD/{32-cpu,32-cuda,33-cuda,33-default}-test.log
+ /tmp/obs-anime.mdNWLD/{32-cuda,33-cuda}-installed.log
+ /tmp/obs-anime.mdNWLD/{reference.rgba,address.log,thread.log}
+README, localized profile selection, guide and inherited skill
+updated. No full exhaustive or current hosted matrix, direct
+AnimeGAN CUDA GL, HDR, other model canvas sizes, aesthetic
+quality, sustained FPS, or live installation claim. Model
+weights remain local; verify model-specific usage terms
+before distribution. No push. Next: explicitly validated
+multi-output image profile (local IAT enhancement) or
+direct GPU NHWC kernels, with actual reference qualification.

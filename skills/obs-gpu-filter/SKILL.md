@@ -36,7 +36,10 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
    channel order, normalization, bounded dynamic canvas and output
    interpretation. Retire results on profile changes. Reject specialized
    device kernels for profiles they do not implement. Qualify actual
-   model output against an independent reference.
+   model output against an independent reference. Derive allocation
+   and transfer size from concrete input/output shapes; never reuse
+   a scalar output allocation for NHWC color output. Gate compact
+   transport by output semantics, not merely a stored preference.
    For CUDA interop, map/unmap ordering is specific to the supplied
    stream. Establish the interop-to-compute handoff, keep streams alive
    across leases, verify completion before unmap, and quarantine an

@@ -217,3 +217,28 @@ extern "C" bool starter_test_modnet_expected(uint8_t *out) noexcept
 		return false;
 	}
 }
+
+extern "C" bool starter_test_animegan_expected(uint8_t *out) noexcept
+{
+	try {
+		const char *runtime = std::getenv("STARTER_ONNX_RUNTIME"),
+			   *model = std::getenv("STARTER_TEST_ANIMEGAN_MODEL"),
+			   *provider = std::getenv("STARTER_TEST_ONNX_PROVIDER");
+		if (!runtime || !model || !provider)
+			return false;
+		using namespace starter::runtime;
+		OnnxEdge session(runtime, model, std::string(provider) == "cuda", nullptr, false,
+				 ModelContract::animegan());
+		std::vector<uint8_t> input(16 * 16 * 4);
+		for (size_t i = 0; i < input.size(); i += 4) {
+			input[i] = 100;
+			input[i + 1] = 50;
+			input[i + 2] = 20;
+			input[i + 3] = 255;
+		}
+		return session.process(input.data(), out, 16, 16);
+	} catch (const std::exception &e) {
+		std::fprintf(stderr, "AnimeGAN reference: %s\n", e.what());
+		return false;
+	}
+}

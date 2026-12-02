@@ -174,6 +174,14 @@ if(ENABLE_TESTS)
     if(STARTER_TEST_MODNET_REFERENCE AND NOT STARTER_TEST_MODNET_MODEL)
       message(FATAL_ERROR "MODNet reference requires MODNet model")
     endif()
+    set(STARTER_TEST_ANIMEGAN_MODEL "" CACHE FILEPATH "Optional local AnimeGAN model for profile qualification")
+    set(STARTER_TEST_ANIMEGAN_REFERENCE "" CACHE FILEPATH "Optional independent AnimeGAN RGBA oracle")
+    if(STARTER_TEST_ANIMEGAN_MODEL AND (NOT STARTER_TEST_ONNX_RUNTIME OR NOT STARTER_TEST_ONNX_MODEL))
+      message(FATAL_ERROR "AnimeGAN tests require the existing PiDiNet/runtime test paths")
+    endif()
+    if(STARTER_TEST_ANIMEGAN_REFERENCE AND NOT STARTER_TEST_ANIMEGAN_MODEL)
+      message(FATAL_ERROR "AnimeGAN reference requires AnimeGAN model")
+    endif()
     option(STARTER_TEST_DIRECT_GL "Run physical NVIDIA OpenGL direct filter test" OFF)
     option(STARTER_TEST_CUDA_BINDING "Exercise persistent CUDA tensor binding in model tests" OFF)
     set(STARTER_TEST_ONNX_PROVIDER "cpu" CACHE STRING "Explicit ONNX test provider: cpu or cuda")
@@ -229,6 +237,20 @@ if(ENABLE_TESTS)
             TEST onnx-actual-model
             APPEND
             PROPERTY ENVIRONMENT "STARTER_TEST_MODNET_REFERENCE=${STARTER_TEST_MODNET_REFERENCE}"
+          )
+        endif()
+      endif()
+      if(STARTER_TEST_ANIMEGAN_MODEL)
+        set_property(
+          TEST onnx-actual-model
+          APPEND
+          PROPERTY ENVIRONMENT "STARTER_TEST_ANIMEGAN_MODEL=${STARTER_TEST_ANIMEGAN_MODEL}"
+        )
+        if(STARTER_TEST_ANIMEGAN_REFERENCE)
+          set_property(
+            TEST onnx-actual-model
+            APPEND
+            PROPERTY ENVIRONMENT "STARTER_TEST_ANIMEGAN_REFERENCE=${STARTER_TEST_ANIMEGAN_REFERENCE}"
           )
         endif()
       endif()
@@ -305,6 +327,13 @@ if(ENABLE_TESTS OR STARTER_ENABLE_HEADLESS_TESTS)
         TEST module-load
         APPEND
         PROPERTY ENVIRONMENT "STARTER_TEST_MODNET_MODEL=${STARTER_TEST_MODNET_MODEL}"
+      )
+    endif()
+    if(STARTER_ENABLE_ONNX_EDGE AND STARTER_TEST_ANIMEGAN_MODEL)
+      set_property(
+        TEST module-load
+        APPEND
+        PROPERTY ENVIRONMENT "STARTER_TEST_ANIMEGAN_MODEL=${STARTER_TEST_ANIMEGAN_MODEL}"
       )
     endif()
     if(STARTER_ENABLE_CUDA_GL_EDGE AND STARTER_TEST_DIRECT_GL)
