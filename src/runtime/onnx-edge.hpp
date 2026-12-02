@@ -335,8 +335,8 @@ private:
 public:
 	bool process(const uint8_t *rgba, uint8_t *output, uint32_t w, uint32_t h, uint8_t bpp = 4)
 	{
-		if ((bpp != 4 && (bpp != 2 || !compact_compatible())) || !rgba || !output || !w || !h || w > 1920 ||
-		    h > 1080)
+		if ((bpp != 4 && (bpp != 2 || !compact_compatible())) || !rgba || !output ||
+		    !valid_frame_geometry(w, h))
 			return false;
 		const auto plane = size_t(w_) * h_;
 		const auto output_bytes = plane * contract_.output_channels() * sizeof(float);

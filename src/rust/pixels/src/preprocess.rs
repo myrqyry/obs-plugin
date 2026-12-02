@@ -5,7 +5,8 @@ use std::{
 };
 
 const MAX_W: usize = 1920;
-const MAX_H: usize = 1080;
+const MAX_H: usize = 1920;
+const MAX_PIXELS: usize = 1920 * 1080;
 const MAX_STRIDE: usize = 16384;
 
 #[repr(C)]
@@ -37,6 +38,7 @@ impl Image {
             || h == 0
             || w > MAX_W
             || h > MAX_H
+            || w * h > MAX_PIXELS
             || stride < w * channels
             || stride > MAX_STRIDE
         {
@@ -399,7 +401,7 @@ pub unsafe extern "C" fn starter_pixels_tensor_v1(
         return 0;
     };
     let (w, h) = (dw as usize, dh as usize);
-    if w == 0 || h == 0 || w > MAX_W || h > MAX_H || bgra > 1 || !norm.valid() {
+    if w == 0 || h == 0 || w > MAX_W || h > MAX_H || w * h > MAX_PIXELS || bgra > 1 || !norm.valid() {
         return 0;
     }
     let count = w * h * 3;
@@ -491,6 +493,8 @@ mod tests {
             (17, 19, 35, 21),
             (1920, 1080, 224, 224),
             (1920, 1080, 640, 360),
+            (1080, 1920, 224, 224),
+            (17, 19, 1080, 1920),
         ] {
             let stride = sw * 4 + 5;
             let mut src = vec![0u8; (sh - 1) * stride + sw * 4 + 1];

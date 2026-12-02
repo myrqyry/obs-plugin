@@ -151,7 +151,7 @@ calibrate actual audio/video output before applying offsets.
 
 The optional async-video source demonstrates single-worker CPU frame
 ownership. A reusable vector owns a bounded packed RGBA frame (maximum
-1920×1080, requested 1–60 FPS). It calls obs_source_output_video, whose
+1920 pixels per axis, area at most 2,073,600 pixels, requested 1–60 FPS). It calls obs_source_output_video, whose
 matching libobs copies the frame synchronously before return. Never
 generalize that to another backend, a borrowed capture buffer, or GPU
 zero-copy output. No graphics calls occur on this producer thread.
@@ -729,3 +729,19 @@ matches Colorway's dependency-free JS implementation rather than CSS
 local-MINDE. Reuse its tests and preserve widget-specific hierarchy
 and contrast constraints when adopting it. GPU shader equivalents
 and production plugin integration require their own qualification.
+
+
+### Orientation-independent frame budgets
+
+The portable frame-geometry.hpp contract is shared by the frame mailboxes,
+native YUV layout, pixel preprocessing, model presentation, GPU capture,
+dynamic uploads and CUDA/GL interop. Width and height are independently
+bounded at 1920; the product must not exceed 1920*1080. Geometry checks
+precede byte addressing/allocation; use widened multiplication. Rust's
+pixel C ABI enforces the same area and axis limits. Explicit smaller
+mailbox template limits remain additional bounds. Do not replace the
+memory capacity with 1920 squared when generalizing orientation.
+The test-pattern source clamps width first and then reduces height to
+the remaining pixel budget. Filters bypass over-budget input rather than
+silently resize it. Neural model tensor contracts and their own bounded
+canvas sizes remain independent of source orientation.

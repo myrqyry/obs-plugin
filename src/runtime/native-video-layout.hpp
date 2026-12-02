@@ -1,4 +1,5 @@
 #pragma once
+#include "frame-geometry.hpp"
 #include "frame-storage.hpp"
 #include <array>
 #include <cstdint>
@@ -21,7 +22,7 @@ struct NativeVideoLayout {
 	{
 		NativeVideoLayout l;
 		// Fixed starter bound also makes all packed arithmetic bounded.
-		if (!w || !h || w > 1920 || h > 1080)
+		if (!valid_frame_geometry(w, h))
 			return l;
 		const auto add = [&](size_t row, uint32_t rows) noexcept {
 			l.planes[l.count++] = {row, l.bytes, rows};

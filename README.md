@@ -294,7 +294,7 @@ add tests for any behavior introduced by a derived project.
 
 Generate with `--feature async-video` and add **Starter Async Video** as
 an OBS input. The source emits an opaque moving RGBA stripe pattern with
-a configurable color, width/height (16–1920 / 16–1080), and requested
+a configurable color, width/height (16–1920 each, area capped at 2,073,600 pixels by reducing height), and requested
 rate (1–60 FPS). Defaults are 640×360 at 30 FPS. This is a working CPU
 frame producer, not a camera, decoder, diffusion model, or GPU capture
 implementation.
@@ -411,8 +411,8 @@ existing capture filter does not create tensors for no consumer.
 
 The versioned C ABI (`starter_pixels_resize_rgb_v1` and
 `starter_pixels_tensor_v1`) accepts strided RGBA/BGRA bytes and produces
-canonical RGB24 or packed float32 CHW. Dimensions are 1–1920 by
-1–1080, row stride at most 16384 bytes. Lengths must cover all active
+canonical RGB24 or packed float32 CHW. Each axis is 1–1920, area at most 2,073,600 pixels,
+row stride at most 16384 bytes. Lengths must cover all active
 pixels including intermediate row padding, but need not include
 final row padding. Input bytes within the accessed span must be
 initialized. Output storage may be uninitialized; only active bytes
@@ -459,7 +459,7 @@ For a capture sample, the filter renders its immediate upstream target
 once into a reusable RGBA texrender, draws that texture with
 premultiplied-alpha compositing, then stages it. Other draws bypass
 normally. Only GS_CS_SRGB input/output, nonzero dimensions up to
-1920×1080 and a usable default effect are accepted. Unsupported inputs
+1920 pixels per axis, a 2,073,600-pixel area limit, and a usable default effect are accepted. Unsupported inputs
 bypass rather than being silently converted or downscaled. GPU handles
 are owned by the graphics-context lane, and destruction takes that
 context explicitly. One outstanding staging surface is mapped on a
@@ -538,7 +538,7 @@ unsupported-color transitions; a transition racing an already
 submitted draw cannot retract that draw. This is a latest-result
 presentation policy, not an exact-frame timeline or A/V sync policy.
 At low sampling rates, live fallback between processed samples is
-expected. Only GS_CS_SRGB and dimensions up to 1920×1080 are supported.
+expected. Only GS_CS_SRGB and frames within the full-HD area/axis budget are supported.
 Alpha representation is the captured premultiplied RGBA bytes.
 
 Two triples of independently owned CPU slots allocate to accepted
@@ -1064,7 +1064,7 @@ conversion, or chroma resampling is performed.
 Zero strength, unsupported formats (including YUV with alpha and
 higher bit depths), transfer other than DEFAULT/SRGB, deinterlacing,
 invalid dimensions/plane pointers/stride or frames exceeding
-1920×1080 bypass immediately. Require even width/height for 4:2:0
+the full-HD area/axis budget bypass immediately. Require even width/height for 4:2:0
 and even width for 4:2:2. RGB still requires full range.
 No model or Qt dependency.
 
@@ -1275,7 +1275,8 @@ video deadlines may instead prewarm bounded storage off-callback.
 Allocation failure rejects the input or invalidates the result
 rather than publishing partial pixels; the async filter retains
 its exact prior-frame raw fallback when output allocation fails.
-No automatic 4K support: these archetypes still cap at 1920×1080.
+No automatic 4K support: each axis caps at 1920 and area at 2,073,600 pixels.
+Landscape 1920×1080 and portrait 1080×1920 consume identical payload memory.
 
 Measured requested CPU pixel payload after slot warmup (not RSS,
 allocator overhead, OBS cache, textures or model memory):

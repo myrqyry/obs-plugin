@@ -672,6 +672,15 @@ static bool test_async_video(void)
 		obs_data_set_int(settings, "height", 20);
 		obs_source_update(source, settings);
 		ok = async_frame(source, 16, 20, 0x00ff00, &timestamp, NULL, NULL) && ok;
+		obs_data_set_int(settings, "width", 1080);
+		obs_data_set_int(settings, "height", 1920);
+		obs_source_update(source, settings);
+		ok = async_frame(source, 1080, 1920, 0x00ff00, &timestamp, NULL, NULL) && ok;
+		// Oversized square is clamped to the original area budget.
+		obs_data_set_int(settings, "width", 1920);
+		obs_source_update(source, settings);
+		ok = async_frame(source, 1920, 1080, 0x00ff00, &timestamp, NULL, NULL) && ok;
+
 		// Release while active: destruction must stop and join the worker.
 		// Balance showing refs immediately before releasing the source.
 		obs_source_dec_showing(source);
@@ -994,6 +1003,12 @@ static bool test_gpu_capture(void)
 			os_sleep_ms(10);
 		}
 		ok = gpu_sample(input, filter, 20, 10, transparent, seq, &r) && ok;
+		obs_data_set_int(settings, "width", 1080);
+		obs_data_set_int(settings, "height", 1920);
+		gpu_update_on_video_lane(input, settings);
+		for (unsigned i = 0; i < 100 && obs_source_get_height(input) != 1920; ++i)
+			os_sleep_ms(10);
+		ok = gpu_sample(input, filter, 1080, 1920, transparent, r.sequence, &r) && ok;
 		const long long before_oversize = r.staged;
 		obs_data_set_int(settings, "width", 1921);
 		obs_data_set_int(settings, "height", 1);
@@ -1259,6 +1274,12 @@ static bool test_gpu_worker_filter(void)
 			os_sleep_ms(10);
 		}
 		ok = wait_worker_pixels(input, filter, 24, 12, gray_alpha, resized_seq, &r) && ok;
+		obs_data_set_int(settings, "width", 1080);
+		obs_data_set_int(settings, "height", 1920);
+		gpu_update_on_video_lane(input, settings);
+		for (unsigned i = 0; i < 100 && obs_source_get_height(input) != 1920; ++i)
+			os_sleep_ms(10);
+		ok = wait_worker_pixels(input, filter, 1080, 1920, gray_alpha, r.sequence, &r) && ok;
 		const long long staged = r.staged;
 		obs_data_set_int(settings, "width", 1921);
 		obs_data_set_int(settings, "height", 1);

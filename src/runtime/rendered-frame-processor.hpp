@@ -1,6 +1,7 @@
 #pragma once
 #include "latest-mailbox.hpp"
 #include "frame-storage.hpp"
+#include "frame-geometry.hpp"
 #include "pixel-kernels.hpp"
 #include "worker-state.hpp"
 
@@ -12,12 +13,12 @@
 namespace starter::runtime {
 // One serialized graphics lane offers/consumes, one worker processes.
 // CPU-only payloads. No host resources or borrowed bytes cross lanes.
-template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080, class Allocate = FrameAllocate>
+template<uint32_t MaxWidth = frame_max_axis, uint32_t MaxHeight = frame_max_axis, class Allocate = FrameAllocate>
 class RenderedFrameProcessor {
 public:
 	using Clock = std::chrono::steady_clock;
 	static constexpr auto freshness = std::chrono::milliseconds(350);
-	static constexpr size_t capacity = size_t(MaxWidth) * MaxHeight * 4;
+	static constexpr size_t capacity = frame_capacity<MaxWidth, MaxHeight>;
 	struct Info {
 		Info() noexcept = default;
 		Info(uint64_t e, uint64_t s, uint32_t w, uint32_t h, Clock::time_point t, uint32_t sw = 0,
@@ -74,10 +75,11 @@ public:
 	bool offer(const uint8_t *bytes, size_t stride, uint32_t w, uint32_t h, uint64_t epoch,
 		   Clock::time_point captured, uint32_t sw = 0, uint32_t sh = 0, uint8_t bpp = 4) noexcept
 	{
-		if ((bpp != 2 && bpp != 4) || !bytes || !w || !h || w > MaxWidth || h > MaxHeight ||
+		if ((bpp != 2 && bpp != 4) || !bytes || !valid_frame_geometry(w, h) || w > MaxWidth || h > MaxHeight ||
 		    !valid_frame_stride(size_t(w) * 4, stride, h) || stride > 16384 || !epoch_.is_current(epoch))
 			return false;
-		if (((sw == 0) != (sh == 0)) || (sw && (sw < w || sh < h || sw > MaxWidth || sh > MaxHeight)))
+		if (((sw == 0) != (sh == 0)) ||
+		    (sw && (!valid_frame_geometry(sw, sh) || sw < w || sh < h || sw > MaxWidth || sh > MaxHeight)))
 			return false;
 		const Info info{epoch, ++sequence_, w, h, captured, sw, sh, bpp};
 		const size_t row = size_t(w) * 4;

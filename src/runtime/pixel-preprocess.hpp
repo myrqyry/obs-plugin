@@ -1,4 +1,5 @@
 #pragma once
+#include "frame-geometry.hpp"
 #include "pixel-kernels.h"
 #include <algorithm>
 #include <array>
@@ -29,7 +30,7 @@ using Norm = starter_pixel_norm_v1;
 namespace detail {
 inline size_t span(uint32_t w, uint32_t h, size_t stride, size_t channels) noexcept
 {
-	if (!w || !h || w > 1920 || h > 1080 || stride < size_t(w) * channels || stride > 16384)
+	if (!valid_frame_geometry(w, h) || stride < size_t(w) * channels || stride > 16384)
 		return 0;
 	return size_t(h - 1) * stride + size_t(w) * channels;
 }
@@ -98,7 +99,7 @@ inline bool reference_resize_rgb(ImageView src, RgbView dst) noexcept
 inline bool reference_tensor(ImageView src, TensorView dst, Norm norm) noexcept
 {
 	const auto n = detail::span(src.width, src.height, src.stride, 4);
-	if (!dst.width || !dst.height || dst.width > 1920 || dst.height > 1080)
+	if (!valid_frame_geometry(dst.width, dst.height))
 		return false;
 	const size_t plane = size_t(dst.width) * dst.height, count = 3 * plane;
 	if (n > src.bytes || count > dst.elements || reinterpret_cast<uintptr_t>(dst.data) % alignof(float) ||

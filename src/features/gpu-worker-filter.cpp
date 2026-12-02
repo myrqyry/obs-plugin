@@ -20,7 +20,6 @@ using Pipe = starter::runtime::RenderedFrameProcessor<>;
 using Clock = Pipe::Clock;
 using namespace std::chrono_literals;
 constexpr auto id = STARTER_MODULE_ID ".gpu-worker-filter";
-constexpr uint32_t max_width = 1920, max_height = 1080;
 
 struct WorkerFilter {
 	obs_source_t *const source;
@@ -421,7 +420,7 @@ void render(void *opaque, gs_effect_t *)
 		return;
 	}
 #endif
-	if (!rate || !width || !height || width > max_width || height > max_height || space != GS_CS_SRGB ||
+	if (!rate || !starter::runtime::valid_frame_geometry(width, height) || space != GS_CS_SRGB ||
 	    gs_get_color_space() != GS_CS_SRGB || !effect || !gs_effect_get_param_by_name(effect, "image") ||
 	    !gs_effect_get_technique(effect, "Draw")) {
 		if (state.supported) {

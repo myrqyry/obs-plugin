@@ -16,6 +16,8 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
    Select the actual technique and color-space-aware path when needed.
 3. Define one owner per GPU resource. Create/destroy outside render only
    under the graphics context; video_tick does not imply a held context.
+   Preserve the full-HD area budget (2,073,600 pixels, each axis <=1920)
+   independently of orientation; validate before allocation or addressing.
    Reuse render targets. Reset feedback on applicable resize/config
    discontinuities; bound GPU readback, frame-time allocation and logging.
    A portable stagesurface map can wait on GPU completion; a later

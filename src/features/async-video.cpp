@@ -1,4 +1,5 @@
 #include <obs-module.h>
+#include "../runtime/frame-geometry.hpp"
 #include <util/platform.h>
 
 #include <algorithm>
@@ -25,9 +26,13 @@ struct Config {
 };
 Config config(obs_data_t *settings)
 {
-	return {static_cast<uint32_t>(std::clamp<long long>(obs_data_get_int(settings, "width"), 16, 1920)),
-		static_cast<uint32_t>(std::clamp<long long>(obs_data_get_int(settings, "height"), 16, 1080)),
-		static_cast<uint32_t>(std::clamp<long long>(obs_data_get_int(settings, "fps"), 1, 60)),
+	using namespace starter::runtime;
+	const auto width =
+		static_cast<uint32_t>(std::clamp<long long>(obs_data_get_int(settings, "width"), 16, frame_max_axis));
+	const auto height = static_cast<uint32_t>(
+		std::clamp<long long>(obs_data_get_int(settings, "height"), 16,
+				      std::min<uint64_t>(frame_max_axis, frame_max_pixels / width)));
+	return {width, height, static_cast<uint32_t>(std::clamp<long long>(obs_data_get_int(settings, "fps"), 1, 60)),
 		static_cast<uint32_t>(obs_data_get_int(settings, "color")) & 0x00ffffffU};
 }
 
@@ -260,7 +265,8 @@ obs_properties_t *properties(void *)
 {
 	auto *props = obs_properties_create();
 	obs_properties_add_int(props, "width", obs_module_text("AsyncVideo.Width"), 16, 1920, 1);
-	obs_properties_add_int(props, "height", obs_module_text("AsyncVideo.Height"), 16, 1080, 1);
+	obs_properties_add_int(props, "height", obs_module_text("AsyncVideo.Height"), 16,
+			       starter::runtime::frame_max_axis, 1);
 	obs_properties_add_int(props, "fps", obs_module_text("AsyncVideo.FPS"), 1, 60, 1);
 	obs_properties_add_color(props, "color", obs_module_text("AsyncVideo.Color"));
 	return props;

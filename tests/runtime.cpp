@@ -353,9 +353,21 @@ static bool geometry_storage()
 	CHECK(meter.allocated_bytes_stopped() == 0);
 	CHECK(render.allocated_bytes_stopped() == 0);
 	CHECK(async.allocated_bytes_stopped() == 0);
+	static_assert(Meter::capacity == 1920 * 1080 * 4 && Render::capacity == Meter::capacity &&
+		      Async::capacity == Meter::capacity);
+	CHECK(valid_frame_geometry(1080, 1920) && valid_frame_geometry(1440, 1440));
+	CHECK(!valid_frame_geometry(1920, 1081) && !valid_frame_geometry(1081, 1920) &&
+	      !valid_frame_geometry(1920, 1920) && !valid_frame_geometry(UINT32_MAX, UINT32_MAX));
+	CHECK(NativeVideoLayout::make(NativeVideoFormat::NV12, 1080, 1920).bytes == 1080u * 1920 * 3 / 2);
+	CHECK(!NativeVideoLayout::make(NativeVideoFormat::RGBA, 1920, 1081).count);
+	uint8_t tiny[4]{};
+	CHECK(!meter.offer(tiny, 1920 * 4, 1920, 1081, meter.generation(), {}));
+	CHECK(!render.offer(tiny, 1920 * 4, 1920, 1081, render.generation(), {}));
+	CHECK(!render.offer(tiny, 4, 1, 1, render.generation(), {}, 1920, 1081));
+	CHECK(async.submit(tiny, 1920 * 4, 1920, 1081, false, 100, 1, 1, {}).kind == Async::Kind::Bypass);
 	const auto t = Meter::Clock::time_point{};
-	for (const auto width : {640u, 1920u, 320u}) {
-		const uint32_t height = width * 9 / 16;
+	for (const auto shape : {std::array<uint32_t, 2>{640, 360}, {1920, 1080}, {1080, 1920}, {320, 180}}) {
+		const auto width = shape[0], height = shape[1];
 		const size_t bytes = size_t(width) * height * 4;
 		std::vector<uint8_t> frame(bytes, 73);
 		meter.invalidate();
@@ -934,7 +946,9 @@ static bool pixel_preprocessing()
 			   {31, 17, 9, 8},
 			   {17, 19, 35, 21},
 			   {1920, 1080, 224, 224},
-			   {1920, 1080, 640, 360}}) {
+			   {1920, 1080, 640, 360},
+			   {1080, 1920, 224, 224},
+			   {17, 19, 1080, 1920}}) {
 		const auto sw = shape[0], sh = shape[1], dw = shape[2], dh = shape[3];
 		const size_t stride = sw * 4 + 5, count = size_t(dw) * dh * 3, out_stride = dw * 3 + 7;
 		std::vector<uint8_t> input((sh - 1) * stride + sw * 4 + 1), a((dh - 1) * out_stride + dw * 3 + 1, 99),

@@ -379,6 +379,7 @@ int main(int argc, char **argv)
 		exercise(worker, reference, 127, 73, isolate);
 		exercise(worker, reference, 160, 96, isolate);
 		exercise(worker, reference, 1920, 1080, isolate);
+		exercise(worker, reference, 1080, 1920, isolate);
 	} catch (const std::exception &e) {
 		std::fprintf(stderr, "CUDA GL probe: %s\n", e.what());
 		result = 1;

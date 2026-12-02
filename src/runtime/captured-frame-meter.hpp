@@ -1,6 +1,7 @@
 #pragma once
 #include "latest-mailbox.hpp"
 #include "frame-storage.hpp"
+#include "frame-geometry.hpp"
 #include "pixel-kernels.hpp"
 #include "realtime-snapshot.hpp"
 #include "worker-state.hpp"
@@ -24,11 +25,12 @@ struct CapturedFrameReading {
 
 // One graphics-context producer, one worker, independent diagnostic readers.
 // No graphics pointer escapes offer; no worker waits on the graphics lane.
-template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080, class Allocate = FrameAllocate> class CapturedFrameMeter {
+template<uint32_t MaxWidth = frame_max_axis, uint32_t MaxHeight = frame_max_axis, class Allocate = FrameAllocate>
+class CapturedFrameMeter {
 public:
 	using Clock = std::chrono::steady_clock;
 	using Reading = CapturedFrameReading;
-	static constexpr size_t capacity = size_t(MaxWidth) * MaxHeight * 4;
+	static constexpr size_t capacity = frame_capacity<MaxWidth, MaxHeight>;
 	static constexpr auto freshness = std::chrono::milliseconds(1500);
 
 private:
@@ -64,7 +66,7 @@ public:
 		   Clock::time_point captured) noexcept
 	{
 		const size_t row = size_t(width) * 4;
-		if (!bytes || !width || !height || width > MaxWidth || height > MaxHeight ||
+		if (!bytes || !valid_frame_geometry(width, height) || width > MaxWidth || height > MaxHeight ||
 		    !valid_frame_stride(row, stride, height) || !epoch_.is_current(epoch)) {
 			rejected_.fetch_add(1, std::memory_order_relaxed);
 			return false;

@@ -438,7 +438,7 @@ void render(void *opaque, gs_effect_t *)
 	const gs_color_space spaces[] = {GS_CS_SRGB, GS_CS_SRGB_16F, GS_CS_709_EXTENDED, GS_CS_709_SCRGB};
 	const auto rate = s.rate.load();
 	auto *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
-	const bool supported = target && obs_filter_get_parent(s.source) && w && h && w <= 1920 && h <= 1080 && rate &&
+	const bool supported = target && obs_filter_get_parent(s.source) && valid_frame_geometry(w, h) && rate &&
 			       color(opaque, 4, spaces) == GS_CS_SRGB && gs_get_color_space() == GS_CS_SRGB && effect &&
 			       gs_effect_get_param_by_name(effect, "image") &&
 			       gs_effect_get_technique(effect, "Draw") && s.state.load() == 3;

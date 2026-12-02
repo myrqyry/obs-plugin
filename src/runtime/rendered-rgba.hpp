@@ -1,4 +1,5 @@
 #pragma once
+#include "frame-geometry.hpp"
 #include "graphics-scope.hpp"
 #include <graphics/vec4.h>
 
@@ -80,7 +81,7 @@ inline gs_texture_t *reduce_sdr_rgba(gs_texture_t *source, gs_texrender_t *targe
 inline bool upload_packed(gs_texture_t *texture, const uint8_t *bytes, size_t length, uint32_t width, uint32_t height,
 			  uint8_t bpp) noexcept
 {
-	if ((bpp != 2 && bpp != 4) || !texture || !bytes || !width || !height || width > 1920 || height > 1080 ||
+	if ((bpp != 2 && bpp != 4) || !texture || !bytes || !valid_frame_geometry(width, height) ||
 	    gs_texture_get_width(texture) != width || gs_texture_get_height(texture) != height ||
 	    gs_texture_get_color_format(texture) != (bpp == 2 ? GS_R8G8 : GS_RGBA) ||
 	    length != size_t(width) * height * bpp)

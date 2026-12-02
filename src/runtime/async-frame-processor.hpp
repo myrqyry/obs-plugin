@@ -1,6 +1,7 @@
 #pragma once
 #include "latest-mailbox.hpp"
 #include "frame-storage.hpp"
+#include "frame-geometry.hpp"
 #include "native-video-layout.hpp"
 #include "pixel-kernels.hpp"
 
@@ -15,7 +16,7 @@ namespace starter::runtime {
 // Preserve exact frame identity using a one-frame owned raw fallback.
 // No host pointers cross callbacks. Private slots allocate on first use
 // or geometry change; stable geometry reuses each slot.
-template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080, class Allocate = FrameAllocate>
+template<uint32_t MaxWidth = frame_max_axis, uint32_t MaxHeight = frame_max_axis, class Allocate = FrameAllocate>
 class AsyncFrameProcessor {
 public:
 	using Format = NativeVideoFormat;
@@ -25,7 +26,7 @@ public:
 		Kind kind;
 		uint64_t timestamp;
 	};
-	static constexpr size_t capacity = size_t(MaxWidth) * MaxHeight * 4;
+	static constexpr size_t capacity = frame_capacity<MaxWidth, MaxHeight>;
 	static constexpr auto freshness = std::chrono::milliseconds(250);
 
 private:

@@ -1602,3 +1602,31 @@ video-dim, audio-gain OBS33.0.3 Linux software GL CTest5/5, real
 module load. Evidence /tmp/starter-color-parity.jmkvFB/.
 No native GPU shader implementation or live plugin migration implied.
 No install/push. Guide documents units, alpha and hot-path limits.
+
+
+## Orientation-independent Full HD (2026-12-01)
+
+Shared frame-geometry contract caps both axes at 1920 and area at
+2,073,600 pixels, keeping the previous maximum payload per slot.
+Portrait now works through native layout, mailbox, preprocessing,
+ONNX presentation, dynamic upload and CUDA/GL checks; Rust ABI
+bounds match. The test-pattern source clamps width then height;
+filters bypass over-budget frames. Model canvas limits unchanged.
+RED: 1080x1920 frame-meter offer rejected. GREEN: identical warmed
+landscape/portrait payloads (24883200, 49766400, 58060800 bytes
+meter/render/async); over-area and metadata-only source rejection,
+portrait RGB/CHW parity and NV12 layout checks. Native generated
+all-nine OBS33.0.3 default 6/6, CUDA+Rust 8/8, actual portrait
+async generation, meter and grayscale worker; generator10/10,
+portable ASan/UBSan/LSan pass. Physical RTX2070 SUPER CUDA12.9
+ORT1.23.2 mapped probe: 35 portrait frames across five model files
+(PiDiNet, MODNet, AnimeGAN, both IAT variants), 28 byte-exact,
+7 max difference 1 (AnimeGAN); other existing probe geometries pass.
+PiDiNet serialized portrait median host/direct 7.692/3.383 ms,
+not live FPS; no new model quality or universal stream isolation
+claim. Native generated CUDA filter integration exercised PiDiNet,
+other profiles qualified through separate mapped probe. Portrait YUV
+layout only, not a native full-size YUV camera capture. No new
+Windows/macOS, OBS32, hosted CI, live install or publication.
+Evidence /tmp/starter-portrait.8LajE4/. Next: deterministic synthetic
+ONNX fixtures with negative/nonfinite output qualification.

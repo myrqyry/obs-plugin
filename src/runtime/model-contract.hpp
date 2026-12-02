@@ -95,7 +95,7 @@ struct ModelContract {
 			// Direct NHWC write using the same validated byte-domain Q8
 			// sampler. No intermediate CHW tensor or RGB image.
 			const auto n = pixels::detail::span(source.width, source.height, source.stride, 4);
-			if (!target.width || !target.height || target.width > 1920 || target.height > 1080)
+			if (!valid_frame_geometry(target.width, target.height))
 				return false;
 			const size_t count = size_t(target.width) * target.height * 3;
 			if (n > source.bytes || count > target.elements ||
@@ -122,8 +122,8 @@ struct ModelContract {
 	bool present(const float *values, size_t count, const uint8_t *rgba, uint8_t *out, uint32_t mw, uint32_t mh,
 		     uint32_t w, uint32_t h, uint8_t bpp) const noexcept
 	{
-		if (!valid() || !values || !rgba || !out || !mw || !mh || mw > 640 || mh > 512 || !w || !h ||
-		    w > 1920 || h > 1080 || (bpp != 4 && (bpp != 2 || !compact_compatible())) ||
+		if (!valid() || !values || !rgba || !out || !mw || !mh || mw > 640 || mh > 512 ||
+		    !valid_frame_geometry(w, h) || (bpp != 4 && (bpp != 2 || !compact_compatible())) ||
 		    count != size_t(mw) * mh * output_channels())
 			return false;
 		for (size_t i = 0; i < count; ++i)

@@ -97,7 +97,7 @@ struct Registered {
 			throw std::runtime_error("Expected OBS OpenGL 2D RGBA texture");
 		width = gs_texture_get_width(texture);
 		height = gs_texture_get_height(texture);
-		if (!width || !height || width > 1920 || height > 1080)
+		if (!valid_frame_geometry(width, height))
 			throw std::runtime_error("CUDA GL texture geometry outside supported bounds");
 		auto *gl = static_cast<unsigned *>(gs_texture_get_obj(texture));
 		if (!gl || !*gl)
@@ -223,8 +223,8 @@ public:
 // compute-stream completion; no guarantee of fence-free execution.
 inline void process(OnnxEdge &bound, const Mapping &map, DeviceFlag &invalid, unsigned w, unsigned h)
 {
-	if (!bound.direct_gl_compatible() || !bound.device_bound() || !w || !h || w > 1920 || h > 1080 ||
-	    w != map.width || h != map.height || !map.mapped || !bound.compute_stream())
+	if (!bound.direct_gl_compatible() || !bound.device_bound() || !valid_frame_geometry(w, h) || w != map.width ||
+	    h != map.height || !map.mapped || !bound.compute_stream())
 		throw std::runtime_error("Invalid mapped inference request");
 	checked(cudaSetDevice(0));
 	const auto stream = static_cast<cudaStream_t>(bound.compute_stream());

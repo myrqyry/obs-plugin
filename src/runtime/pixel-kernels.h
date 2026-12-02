@@ -22,7 +22,7 @@ uint32_t starter_pixels_gray_v1(const uint8_t *input, size_t len, uint8_t *outpu
 				uint32_t bgra);
 
 /* Strided SDR byte-domain preprocessing, not YUV/color-management.
- * Geometry: 1..1920 x 1..1080, stride <=16384; lengths cover through
+ * Geometry: each axis 1..1920, area <=1920*1080, stride <=16384; lengths cover through
  * the last active pixel, not necessarily final row padding. Input padding
  * inside that span must be initialized. Destinations may be uninitialized;
  * output row padding and any trailing capacity are untouched.
