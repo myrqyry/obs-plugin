@@ -920,15 +920,33 @@ recovery are not qualified.
 Generate with `--feature async-video-filter` and attach **Starter Async
 Video Filter** to an asynchronous video source. It performs adjustable
 0–100% byte-domain desaturation of full-range SDR RGBA/BGRA frames,
-preserving alpha. Zero strength, unsupported formats, non-SDR transfer,
-deinterlacing, invalid dimensions/stride or frames exceeding 1920×1080
-bypass immediately. No model or Qt dependency.
+preserving alpha, and native 8-bit SDR Y'CbCr in full or limited range.
+Supported YUV formats are I420, NV12, I422, I444, YUY2, YVYU and UYVY.
+For YUV, preserve encoded luma exactly and move each chroma byte toward
+neutral 128 using integer rounding:
+`(chroma * (100 - strength) + 128 * strength + 50) / 100`.
+This avoids a conversion to/from RGB, preserves the declared range
+and color matrix, and does not claim equality to the separate RGB
+desaturation formula. No clipping of out-of-range codes, color-space
+conversion, or chroma resampling is performed.
+
+Zero strength, unsupported formats (including YUV with alpha and
+higher bit depths), transfer other than DEFAULT/SRGB, deinterlacing,
+invalid dimensions/plane pointers/stride or frames exceeding
+1920×1080 bypass immediately. Require even width/height for 4:2:0
+and even width for 4:2:2. RGB still requires full range.
+No model or Qt dependency.
 
 The callback/worker lanes use two three-slot LatestMailbox instances
 and one owned raw fallback buffer (seven geometry-fitted CPU buffers;
 55.37 MiB maximum raw pixel capacity per instance, not total host
 memory). Each slot has exact sequence, control revision, frame timestamp,
-dimensions, strength and channel order. The worker processes the newest
+dimensions, strength and native format. Input, output and fallback
+fit the sum of active plane rows, not padded host strides. For 1080p
+I420/NV12 the seven warmed slots total 20.76 MiB, for 4:2:2 27.69 MiB,
+and for I444 41.53 MiB (compared to 55.37 MiB RGBA). These are
+requested CPU pixel payload bytes, not total RSS, and older slots
+shrink when recycled. The worker processes the newest
 input, and the callback accepts a result only for the exact prior frame.
 At a missed deadline it outputs that prior frame's original pixels.
 The output uses the prior input timestamp, not the newer frame's
@@ -959,11 +977,16 @@ The strength value reflects the applied control setting. Call from a
 non-real-time consumer retaining a strong reference to the filter.
 Missing proc means no provider.
 
-Native tests consume exact timestamped RGBA/BGRA frames through the
-actual attached filter, check alpha and settings/format/cache changes,
-compose both worker archetypes, and read back real OBS rendered pixels.
-Portable tests force missed deadlines, epoch and timestamp changes and
-concurrent production with exact raw/processed output checks.
+Native tests consume exact timestamped RGBA/BGRA and all seven YUV
+layouts through the actual attached filter, check full/limited range,
+color metadata, changes in range, format, settings and cache, and
+read back real OBS program pixels. Native tests compose both worker
+archetypes as well. Portable tests force missed deadlines, reject
+short plane arrays, null planes, odd subsampled dimensions and bad
+strides, check padding and native allocated bytes, and verify
+same-byte-size format transitions. Existing concurrent RGB production
+and exact raw/processed output tests remain. Camera/decoder capture,
+10-bit/HDR processing and end-to-end A/V timing are not qualified.
 
 For a fast explicit local compatibility slice use
 `OBS_TEMPLATE_MATRIX_FOCUS=async-video-filter python3 tests/test_feature_matrix.py`
@@ -1085,6 +1108,7 @@ framework. Choose the ownership policy that matches the actual caller.
 | `spsc-ring.hpp` | Fixed power-of-two usable capacity; one producer/consumer, drop new, partial or exact write, consumer-only discard, reset while stopped |
 | `realtime-snapshot.hpp` | Three pinned slots, one serialized publisher and concurrent readers; bounded attempts may skip publication or read |
 | `latest-mailbox.hpp` | Three independently owned slots, one producer/consumer; supersede unread work, never overwrite an in-flight lease; optional preallocated payload factory and fallible private-slot fill |
+| `native-video-layout.hpp` | Bounded SDR RGB/YUV active plane layout, stride validation, owned row copy and direct chroma desaturation |
 | `frame-storage.hpp` | Bounded lazy pixel allocation on the owning lane; resize only private slots, fail without publishing invalid bytes |
 | `worker-wake.hpp` | libobs-backed coalesced semaphore wake for video/control workers; no callback mutex, may enter the OS, stop/join before destruction |
 | `asset-worker.hpp` | Bounded latest-wins CPU asset decoding slots with generation retirement and joined shutdown |

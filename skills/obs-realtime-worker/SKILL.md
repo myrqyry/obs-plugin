@@ -27,6 +27,12 @@ mutation owner rather than assuming all OBS callbacks share a thread.
    try_publish to reject allocation failures; test growth and shrink
    during a blocked lease. First-use/resize allocation can stall;
    keep hard real-time audio storage preallocated.
+   For native multi-plane video, carry format/geometry and compatible
+   range/transfer/color metadata with the exact-frame ticket. Validate
+   plane array length, pointer and stride; copy only active rows. Test
+   native planar, semiplanar and packed layouts plus same-size format
+   changes and exact missed-deadline fallback. Avoid RGB conversion
+   only where the operation has a valid native-plane interpretation.
    Do not treat triple buffering or a mutex-protected index alone as proof.
 3. Keep controls and result generations coherent; reject obsolete outputs
    after seek/model/config changes. Reset an SPSC queue only with both lanes

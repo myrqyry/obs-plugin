@@ -131,6 +131,40 @@ void update(void *opaque, obs_data_t *settings)
 {
 	static_cast<Filter *>(opaque)->set_strength(strength(settings));
 }
+bool native_format(enum video_format format, Pipe::Format &out) noexcept
+{
+	switch (format) {
+	case VIDEO_FORMAT_RGBA:
+		out = Pipe::Format::RGBA;
+		return true;
+	case VIDEO_FORMAT_BGRA:
+		out = Pipe::Format::BGRA;
+		return true;
+	case VIDEO_FORMAT_I420:
+		out = Pipe::Format::I420;
+		return true;
+	case VIDEO_FORMAT_NV12:
+		out = Pipe::Format::NV12;
+		return true;
+	case VIDEO_FORMAT_I422:
+		out = Pipe::Format::I422;
+		return true;
+	case VIDEO_FORMAT_I444:
+		out = Pipe::Format::I444;
+		return true;
+	case VIDEO_FORMAT_YUY2:
+		out = Pipe::Format::YUY2;
+		return true;
+	case VIDEO_FORMAT_YVYU:
+		out = Pipe::Format::YVYU;
+		return true;
+	case VIDEO_FORMAT_UYVY:
+		out = Pipe::Format::UYVY;
+		return true;
+	default:
+		return false;
+	}
+}
 obs_source_frame *filter(void *opaque, obs_source_frame *frame)
 {
 	auto &f = *static_cast<Filter *>(opaque);
@@ -138,8 +172,10 @@ obs_source_frame *filter(void *opaque, obs_source_frame *frame)
 		return frame;
 	auto *parent = obs_filter_get_parent(f.source);
 	const auto control = f.control.load(std::memory_order_acquire);
+	Pipe::Format format{};
 	if (!parent || obs_source_get_deinterlace_mode(parent) != OBS_DEINTERLACE_MODE_DISABLE ||
-	    (frame->format != VIDEO_FORMAT_RGBA && frame->format != VIDEO_FORMAT_BGRA) || !frame->full_range ||
+	    !native_format(frame->format, format) ||
+	    ((format == Pipe::Format::RGBA || format == Pipe::Format::BGRA) && !frame->full_range) ||
 	    (frame->trc != VIDEO_TRC_DEFAULT && frame->trc != VIDEO_TRC_SRGB)) {
 		f.reset();
 		f.bypassed.fetch_add(1, std::memory_order_relaxed);
@@ -148,10 +184,12 @@ obs_source_frame *filter(void *opaque, obs_source_frame *frame)
 	if (!f.compatible(*frame))
 		f.pipe.reset();
 	f.remember(*frame);
-	const auto result = f.pipe.submit(frame->data[0], frame->linesize[0], frame->width, frame->height,
-					  frame->format == VIDEO_FORMAT_BGRA,
-					  static_cast<uint32_t>(control & strength_mask), control, frame->timestamp,
-					  Pipe::Clock::now());
+	size_t strides[MAX_AV_PLANES];
+	for (unsigned i = 0; i < MAX_AV_PLANES; ++i)
+		strides[i] = frame->linesize[i];
+	const auto result = f.pipe.submit_planes(frame->data, strides, frame->width, frame->height, format,
+						 static_cast<uint32_t>(control & strength_mask), control,
+						 frame->timestamp, Pipe::Clock::now());
 	if (result.kind != Pipe::Kind::Bypass)
 		f.wake.notify();
 	switch (result.kind) {

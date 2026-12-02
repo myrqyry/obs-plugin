@@ -346,6 +346,136 @@ static bool receive_filter_frame(obs_source_t *source, uint64_t timestamp, enum 
 	fprintf(stderr, "No filter output for timestamp %llu\n", (unsigned long long)timestamp);
 	return false;
 }
+// Independent fixture dimensions and layout, not the production helper.
+struct yuv_case {
+	enum video_format format;
+	const char *name;
+	unsigned planes, row[3], rows[3];
+};
+static const struct yuv_case yuv_cases[] = {
+	{VIDEO_FORMAT_I420, "I420", 3, {16, 8, 8}, {16, 8, 8}},
+	{VIDEO_FORMAT_NV12, "NV12", 2, {16, 16, 0}, {16, 8, 0}},
+	{VIDEO_FORMAT_I422, "I422", 3, {16, 8, 8}, {16, 16, 16}},
+	{VIDEO_FORMAT_I444, "I444", 3, {16, 16, 16}, {16, 16, 16}},
+	{VIDEO_FORMAT_YUY2, "YUY2", 1, {32, 0, 0}, {16, 0, 0}},
+	{VIDEO_FORMAT_YVYU, "YVYU", 1, {32, 0, 0}, {16, 0, 0}},
+	{VIDEO_FORMAT_UYVY, "UYVY", 1, {32, 0, 0}, {16, 0, 0}},
+};
+static bool yuv_chroma(const struct yuv_case *c, unsigned plane, unsigned x)
+{
+	return c->planes > 1 ? plane > 0 : (x % 2 == (c->format == VIDEO_FORMAT_UYVY ? 0 : 1));
+}
+static uint8_t yuv_value(const struct yuv_case *c, unsigned p, unsigned x, unsigned y, unsigned variant, bool uniform)
+{
+	if (uniform)
+		return yuv_chroma(c, p, x) ? (x % 2 ? 200 : 48) : 126;
+	return (uint8_t)(16 + (p * 41 + x * 7 + y * 3 + variant * 53) % 224);
+}
+static bool output_yuv_frame(obs_source_t *input, const struct yuv_case *c, uint64_t ts, bool full, unsigned variant,
+			     bool uniform)
+{
+	uint8_t storage[3][40 * 16];
+	struct obs_source_frame frame = {0};
+	frame.width = frame.height = 16;
+	frame.timestamp = ts;
+	frame.format = c->format;
+	frame.full_range = full;
+	if (!video_format_get_parameters_for_format(VIDEO_CS_709, full ? VIDEO_RANGE_FULL : VIDEO_RANGE_PARTIAL,
+						    c->format, frame.color_matrix, frame.color_range_min,
+						    frame.color_range_max))
+		return false;
+	memset(storage, 99, sizeof(storage));
+	for (unsigned p = 0; p < c->planes; ++p) {
+		frame.data[p] = storage[p];
+		frame.linesize[p] = 40 - p;
+		for (unsigned y = 0; y < c->rows[p]; ++y)
+			for (unsigned x = 0; x < c->row[p]; ++x)
+				storage[p][y * frame.linesize[p] + x] = yuv_value(c, p, x, y, variant, uniform);
+	}
+	obs_source_output_video(input, &frame);
+	return true;
+}
+static bool receive_yuv_frame(obs_source_t *input, const struct yuv_case *c, uint64_t ts, bool full, unsigned variant,
+			      unsigned strength)
+{
+	for (unsigned i = 0; i < 200; ++i) {
+		struct obs_source_frame *f = obs_source_get_frame(input);
+		if (!f) {
+			os_sleep_ms(5);
+			continue;
+		}
+		float matrix[16], lo[3], hi[3];
+		bool ok = video_format_get_parameters_for_format(
+			VIDEO_CS_709, full ? VIDEO_RANGE_FULL : VIDEO_RANGE_PARTIAL, c->format, matrix, lo, hi);
+		ok = ok && f->timestamp == ts && f->format == c->format && f->width == 16 && f->height == 16 &&
+		     f->full_range == full && f->trc == VIDEO_TRC_DEFAULT &&
+		     !memcmp(f->color_matrix, matrix, sizeof(matrix)) &&
+		     (full ||
+		      (!memcmp(f->color_range_min, lo, sizeof(lo)) && !memcmp(f->color_range_max, hi, sizeof(hi))));
+		for (unsigned p = 0; ok && p < c->planes; ++p) {
+			ok = f->data[p] && f->linesize[p] >= c->row[p];
+			for (unsigned y = 0; ok && y < c->rows[p]; ++y)
+				for (unsigned x = 0; ok && x < c->row[p]; ++x) {
+					unsigned v = yuv_value(c, p, x, y, variant, false);
+					if (yuv_chroma(c, p, x))
+						v = (v * (100 - strength) + 128 * strength + 50) / 100;
+					ok = f->data[p][y * f->linesize[p] + x] == v;
+				}
+		}
+		if (!ok)
+			fprintf(stderr, "YUV native mismatch %s full=%d ts=%llu expected=%llu first=%u\n", c->name,
+				full, (unsigned long long)f->timestamp, (unsigned long long)ts, f->data[0][0]);
+		obs_source_release_frame(input, f);
+		return ok;
+	}
+	fprintf(stderr, "YUV frame missing %s\n", c->name);
+	return false;
+}
+static bool test_native_yuv(void)
+{
+	bool ok = true;
+	for (unsigned i = 0; i < sizeof(yuv_cases) / sizeof(yuv_cases[0]); ++i) {
+		const struct yuv_case *c = &yuv_cases[i];
+		for (unsigned full = 0; full < 2; ++full) {
+			obs_source_t *input =
+				obs_source_create_private("starter-test-async-filter-input", "YUV fixture", NULL);
+			obs_data_t *settings = obs_data_create();
+			obs_data_set_int(settings, "strength", 50);
+			obs_source_t *filter = obs_source_create_private(STARTER_MODULE_ID ".async-video-filter",
+									 "YUV filter", settings);
+			bool pass = input && filter;
+			if (pass) {
+				obs_source_set_async_unbuffered(input, true);
+				obs_source_filter_add(input, filter);
+				uint64_t ts = os_gettime_ns();
+				pass = output_yuv_frame(input, c, ts, full, 0, false) && wait_filter_queue(filter, 1);
+				os_sleep_ms(30);
+				pass = output_yuv_frame(input, c, ts + 33333333, full, 1, false) &&
+				       receive_yuv_frame(input, c, ts, full, 0, 50) && pass;
+				os_sleep_ms(30);
+				pass = output_yuv_frame(input, c, ts + 66666666, full, 2, false) &&
+				       receive_yuv_frame(input, c, ts + 33333333, full, 1, 50) && pass;
+				// Change range without changing format: retire pending pixels.
+				pass = output_yuv_frame(input, c, ts + 100000000, !full, 3, false) &&
+				       wait_filter_queue(filter, 4) && pass;
+				os_sleep_ms(30);
+				pass = output_yuv_frame(input, c, ts + 133333333, !full, 4, false) &&
+				       receive_yuv_frame(input, c, ts + 100000000, !full, 3, 50) && pass;
+				obs_source_set_enabled(filter, false);
+				pass = output_yuv_frame(input, c, ts + 166666666, !full, 5, false) &&
+				       receive_yuv_frame(input, c, ts + 166666666, !full, 5, 0) && pass;
+				obs_source_filter_remove(input, filter);
+			}
+			obs_source_release(filter);
+			obs_source_release(input);
+			obs_data_release(settings);
+			fprintf(stderr, "Native YUV %s %s: %s\n", c->name, full ? "full" : "limited",
+				pass ? "PASS" : "FAIL");
+			ok = pass && ok;
+		}
+	}
+	return ok;
+}
 static bool test_async_video_filter(void)
 {
 	struct obs_source_info info = {
@@ -1593,6 +1723,58 @@ static void capture_rendered_filter(void *opaque, struct video_data *frame)
 		}
 	atomic_store_explicit(matched, true, memory_order_release);
 }
+static void capture_yuv_render(void *opaque, struct video_data *frame)
+{
+	atomic_bool *matched = opaque;
+	if (!frame->data[0] || frame->linesize[0] < 64 * 4)
+		return;
+	for (unsigned y = 2; y < 14; ++y)
+		for (unsigned x = 2; x < 14; ++x) {
+			const uint8_t *p = frame->data[0] + y * frame->linesize[0] + x * 4;
+			for (unsigned c = 0; c < 3; ++c)
+				if (abs((int)p[c] - 128) > 3)
+					return;
+		}
+	atomic_store_explicit(matched, true, memory_order_release);
+}
+static bool test_yuv_render(void)
+{
+	bool ok = true;
+	for (unsigned i = 0; i < sizeof(yuv_cases) / sizeof(yuv_cases[0]); ++i) {
+		obs_source_t *input =
+			obs_source_create_private("starter-test-async-filter-input", "YUV render input", NULL);
+		obs_source_t *filter =
+			obs_source_create_private(STARTER_MODULE_ID ".async-video-filter", "YUV render filter", NULL);
+		bool pass = input && filter;
+		if (pass) {
+			atomic_bool matched;
+			atomic_init(&matched, false);
+			obs_source_set_async_unbuffered(input, true);
+			obs_source_filter_add(input, filter);
+			obs_set_output_source(0, input);
+			const struct video_scale_info conversion = {.format = VIDEO_FORMAT_RGBA,
+								    .width = 64,
+								    .height = 64,
+								    .range = VIDEO_RANGE_FULL,
+								    .colorspace = VIDEO_CS_709};
+			obs_add_raw_video_callback(&conversion, capture_yuv_render, &matched);
+			for (unsigned n = 0; n < 60 && !atomic_load(&matched); ++n) {
+				if (!output_yuv_frame(input, &yuv_cases[i], os_gettime_ns(), false, 0, true))
+					break;
+				os_sleep_ms(50);
+			}
+			obs_remove_raw_video_callback(capture_yuv_render, &matched);
+			pass = atomic_load(&matched);
+			obs_set_output_source(0, NULL);
+			obs_source_filter_remove(input, filter);
+		}
+		obs_source_release(filter);
+		obs_source_release(input);
+		fprintf(stderr, "Native YUV program %s: %s\n", yuv_cases[i].name, pass ? "PASS" : "FAIL");
+		ok = pass && ok;
+	}
+	return ok;
+}
 static bool test_async_filter_render(void)
 {
 	obs_source_t *input = obs_source_create_private("starter-test-async-filter-input", "Render filter input", NULL);
@@ -1806,6 +1988,8 @@ int test_starter_features(bool missing_effect)
 #endif
 #ifdef STARTER_ASYNC_VIDEO_FILTER
 	ok = test_async_video_filter() && ok;
+	ok = test_native_yuv() && ok;
+	ok = test_yuv_render() && ok;
 	ok = test_async_filter_render() && ok;
 #endif
 #ifdef STARTER_ASYNC_VIDEO

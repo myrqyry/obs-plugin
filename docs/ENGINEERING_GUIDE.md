@@ -435,8 +435,23 @@ frame without a successor is not emitted. A cache flush with no visible
 discontinuity is not detectable solely from the filter callback.
 
 The worker processes bounded full-range SDR RGBA/BGRA desaturation,
-preserving alpha and row padding. Use independently owned bounded
-CPU buffers; never wait for the worker under host callback locks.
+preserving alpha and row padding, or native SDR 8-bit I420, NV12,
+I422, I444, YUY2, YVYU and UYVY desaturation with luma unchanged.
+Choose an operation that is meaningful in native encoded Y'CbCr;
+chroma interpolation toward 128 does not require converting through
+RGB or changing range or chroma subsampling. It is not the same
+numeric operation as the RGB weighted-gray recipe. Keep color
+matrix, range, transfer, flip and flags compatible with the delayed
+pixels. Do not reinterpret an equally sized frame of another format.
+Compute each plane's active row bytes, row count and packed offset;
+validate actual pointer/stride array lengths, nonnull planes, bounded
+dimensions and row arithmetic before copying. Caller still owns
+readability and nonoverlap of the host planes. Only active bytes
+are copied/swapped; current host row padding is left untouched.
+Require even subsampled dimensions, reject unsupported alpha,
+higher bit depths, transfer functions and deinterlaced inputs.
+Use independently owned bounded CPU buffers; never wait for the
+worker under host callback locks.
 Geometry-fitted slots allocate on first use or size change, and
 only the owning lane can resize its private slot.
 A more expensive model needs its own measured latency and fallback

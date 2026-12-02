@@ -1,6 +1,7 @@
 #pragma once
 #include "latest-mailbox.hpp"
 #include "frame-storage.hpp"
+#include "native-video-layout.hpp"
 #include "pixel-kernels.hpp"
 
 #include <algorithm>
@@ -17,6 +18,7 @@ namespace starter::runtime {
 template<uint32_t MaxWidth = 1920, uint32_t MaxHeight = 1080, class Allocate = FrameAllocate>
 class AsyncFrameProcessor {
 public:
+	using Format = NativeVideoFormat;
 	using Clock = std::chrono::steady_clock;
 	enum class Kind { Bypass, Deferred, Raw, Processed };
 	struct Result {
@@ -30,7 +32,7 @@ private:
 	struct Ticket {
 		uint64_t sequence{}, epoch{}, timestamp{};
 		uint32_t width{}, height{}, strength{};
-		bool bgra{};
+		Format format{};
 		Clock::time_point captured{};
 	};
 	struct Frame {
@@ -41,10 +43,9 @@ private:
 	Frame previous_;
 	bool pending_ = false;
 	uint64_t sequence_ = 0;
-	static size_t row_bytes(uint32_t width) noexcept { return size_t(width) * 4; }
 	static bool compatible(const Ticket &a, const Ticket &b) noexcept
 	{
-		return a.epoch == b.epoch && a.width == b.width && a.height == b.height && a.bgra == b.bgra &&
+		return a.epoch == b.epoch && a.width == b.width && a.height == b.height && a.format == b.format &&
 		       a.strength == b.strength && b.timestamp > a.timestamp &&
 		       b.timestamp - a.timestamp <= 1000000000ULL && b.captured >= a.captured &&
 		       b.captured - a.captured < freshness;
@@ -65,14 +66,24 @@ public:
 	Result submit(uint8_t *bytes, size_t stride, uint32_t width, uint32_t height, bool bgra, uint32_t strength,
 		      uint64_t epoch, uint64_t timestamp, Clock::time_point now) noexcept
 	{
-		if (!bytes || !width || !height || width > MaxWidth || height > MaxHeight ||
-		    !valid_frame_stride(row_bytes(width), stride, height) || !strength || strength > 100) {
+		uint8_t *planes[] = {bytes};
+		const size_t strides[] = {stride};
+		return submit_planes(planes, strides, width, height, bgra ? Format::BGRA : Format::RGBA, strength,
+				     epoch, timestamp, now);
+	}
+	template<size_t N, size_t M>
+	Result submit_planes(uint8_t *const (&planes)[N], const size_t (&strides)[M], uint32_t width, uint32_t height,
+			     Format format, uint32_t strength, uint64_t epoch, uint64_t timestamp,
+			     Clock::time_point now) noexcept
+	{
+		const auto layout = NativeVideoLayout::make(format, width, height);
+		if (width > MaxWidth || height > MaxHeight || !layout.valid(planes, strides, N, M) || !strength ||
+		    strength > 100) {
 			reset();
 			return {Kind::Bypass, timestamp};
 		}
-		const Ticket current{++sequence_, epoch, timestamp, width, height, strength, bgra, now};
-		const size_t row = row_bytes(width);
-		const size_t size = row * height;
+		const Ticket current{++sequence_, epoch, timestamp, width, height, strength, format, now};
+		const size_t size = layout.bytes;
 		if (!previous_.bytes.fit(size)) {
 			reset();
 			return {Kind::Bypass, timestamp};
@@ -83,8 +94,7 @@ public:
 				    if (!frame.bytes.fit(size))
 					    return false;
 				    frame.ticket = current;
-				    for (uint32_t y = 0; y < height; ++y)
-					    std::memcpy(frame.bytes.get() + y * row, bytes + y * stride, row);
+				    layout.copy_from(frame.bytes.get(), planes, strides);
 				    return true;
 			    },
 			    superseded)) {
@@ -92,8 +102,7 @@ public:
 			return {Kind::Bypass, timestamp};
 		}
 		if (!pending_ || !compatible(previous_.ticket, current)) {
-			for (uint32_t y = 0; y < height; ++y)
-				std::memcpy(previous_.bytes.get() + y * row, bytes + y * stride, row);
+			layout.copy_from(previous_.bytes.get(), planes, strides);
 			previous_.ticket = current;
 			pending_ = true;
 			return {Kind::Deferred, timestamp};
@@ -103,17 +112,17 @@ public:
 		output_.consume([&](const Frame &frame) noexcept {
 			if (frame.ticket.sequence != old.sequence || frame.ticket.epoch != old.epoch)
 				return;
-			for (uint32_t y = 0; y < height; ++y) {
-				auto *dest = bytes + y * stride;
-				std::memcpy(previous_.bytes.get() + y * row, dest, row);
-				std::memcpy(dest, frame.bytes.get() + y * row, row);
-			}
+			layout.visit_rows(planes, strides, [&](uint8_t *dest, size_t offset, size_t n) noexcept {
+				std::memcpy(previous_.bytes.get() + offset, dest, n);
+				std::memcpy(dest, frame.bytes.get() + offset, n);
+			});
 			processed = true;
 		});
 		if (!processed)
-			for (uint32_t y = 0; y < height; ++y)
-				std::swap_ranges(previous_.bytes.get() + y * row, previous_.bytes.get() + (y + 1) * row,
-						 bytes + y * stride);
+			layout.visit_rows(planes, strides, [&](uint8_t *dest, size_t offset, size_t n) noexcept {
+				std::swap_ranges(previous_.bytes.get() + offset, previous_.bytes.get() + offset + n,
+						 dest);
+			});
 		previous_.ticket = current;
 		return {processed ? Kind::Processed : Kind::Raw, old.timestamp};
 	}
@@ -124,11 +133,15 @@ public:
 			output_.publish([&](Frame &out) noexcept {
 				out.ticket = {};
 				const auto &t = in.ticket;
-				if (!out.bytes.fit(size_t(t.width) * t.height * 4))
+				const auto layout = NativeVideoLayout::make(t.format, t.width, t.height);
+				if (!out.bytes.fit(layout.bytes))
 					return;
 				out.ticket = t;
-				pixels::gray(in.bytes.get(), out.bytes.get(), size_t(t.width) * t.height, t.strength,
-					     t.bgra);
+				if (t.format == Format::RGBA || t.format == Format::BGRA)
+					pixels::gray(in.bytes.get(), out.bytes.get(), size_t(t.width) * t.height,
+						     t.strength, t.format == Format::BGRA);
+				else
+					layout.desaturate_yuv(t.format, in.bytes.get(), out.bytes.get(), t.strength);
 			});
 		});
 	}

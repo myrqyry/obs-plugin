@@ -497,6 +497,115 @@ static bool async_frame_processing()
 	return true;
 }
 
+static bool native_yuv()
+{
+	using Pipe = AsyncFrameProcessor<8, 8>;
+	using Format = Pipe::Format;
+	struct Case {
+		Format format;
+		unsigned planes;
+		unsigned row[3], rows[3];
+	};
+	const Case cases[] = {
+		{Format::I420, 3, {4, 2, 2}, {4, 2, 2}}, {Format::NV12, 2, {4, 4, 0}, {4, 2, 0}},
+		{Format::I422, 3, {4, 2, 2}, {4, 4, 4}}, {Format::I444, 3, {4, 4, 4}, {4, 4, 4}},
+		{Format::YUY2, 1, {8, 0, 0}, {4, 0, 0}}, {Format::YVYU, 1, {8, 0, 0}, {4, 0, 0}},
+		{Format::UYVY, 1, {8, 0, 0}, {4, 0, 0}},
+	};
+	const auto t = Pipe::Clock::time_point{};
+	for (const auto &c : cases) {
+		Pipe pipe;
+		uint8_t first[3][48], second[3][48], third[3][48];
+		uint8_t *a[] = {first[0], first[1], first[2]}, *b[] = {second[0], second[1], second[2]},
+			*d[] = {third[0], third[1], third[2]};
+		size_t pitch[] = {12, 11, 10};
+		memset(first, 77, sizeof(first));
+		memset(second, 88, sizeof(second));
+		memset(third, 99, sizeof(third));
+		size_t payload = 0;
+		for (unsigned p = 0; p < c.planes; ++p) {
+			payload += c.row[p] * c.rows[p];
+			for (unsigned y = 0; y < c.rows[p]; ++y)
+				for (unsigned x = 0; x < c.row[p]; ++x) {
+					first[p][y * pitch[p] + x] = uint8_t(16 + 19 * p + 11 * y + 7 * x);
+					second[p][y * pitch[p] + x] = uint8_t(230 - 13 * p - 5 * y - 9 * x);
+				}
+		}
+		const auto submit = [&](uint8_t *(&planes)[3], uint32_t strength, uint64_t ts) {
+			return pipe.submit_planes(planes, pitch, 4, 4, c.format, strength, 1, ts,
+						  t + std::chrono::milliseconds(ts));
+		};
+		CHECK(submit(a, 50, 1).kind == Pipe::Kind::Deferred);
+		CHECK(pipe.process_one());
+		const auto r = submit(b, 50, 2);
+		CHECK(r.kind == Pipe::Kind::Processed && r.timestamp == 1);
+		for (unsigned p = 0; p < c.planes; ++p)
+			for (unsigned y = 0; y < c.rows[p]; ++y) {
+				for (unsigned x = 0; x < c.row[p]; ++x) {
+					const bool chroma =
+						c.planes > 1 ? p > 0 : ((x % 2) == (c.format == Format::UYVY ? 0 : 1));
+					const unsigned original = first[p][y * pitch[p] + x];
+					CHECK(second[p][y * pitch[p] + x] ==
+					      (chroma ? (original + 129) / 2 : original));
+				}
+				for (unsigned x = c.row[p]; x < pitch[p]; ++x)
+					CHECK(second[p][y * pitch[p] + x] == 88);
+			}
+		const auto miss = submit(d, 50, 3);
+		CHECK(miss.kind == Pipe::Kind::Raw && miss.timestamp == 2);
+		for (unsigned p = 0; p < c.planes; ++p)
+			for (unsigned y = 0; y < c.rows[p]; ++y) {
+				for (unsigned x = 0; x < c.row[p]; ++x)
+					CHECK(third[p][y * pitch[p] + x] == 230 - 13 * p - 5 * y - 9 * x);
+				for (unsigned x = c.row[p]; x < pitch[p]; ++x)
+					CHECK(third[p][y * pitch[p] + x] == 99);
+			}
+		// Warm all slots. Native payload is not inflated to RGBA.
+		for (unsigned i = 4; i < 16; ++i) {
+			CHECK(submit(a, 100, i).kind != Pipe::Kind::Bypass);
+			CHECK(pipe.process_one());
+		}
+		CHECK(pipe.allocated_bytes_stopped() == 7 * payload);
+		if (c.planes > 1) {
+			auto *saved = a[1];
+			a[1] = nullptr;
+			CHECK(submit(a, 100, 16).kind == Pipe::Kind::Bypass);
+			a[1] = saved;
+		}
+		pitch[0] = 1;
+		CHECK(submit(a, 100, 17).kind == Pipe::Kind::Bypass);
+		pitch[0] = 12;
+		CHECK(pipe.submit_planes(a, pitch, 4, 4, c.format, 0, 1, 18, t).kind == Pipe::Kind::Bypass);
+	}
+	Pipe pipe;
+	uint8_t pixels[64]{}, chroma[32]{};
+	uint8_t *planes[] = {pixels, chroma, chroma};
+	size_t stride[] = {8, 8, 8};
+	CHECK(pipe.submit_planes(planes, stride, 3, 4, Format::NV12, 100, 1, 1, t).kind == Pipe::Kind::Bypass);
+	CHECK(pipe.submit_planes(planes, stride, 4, 3, Format::I420, 100, 1, 1, t).kind == Pipe::Kind::Bypass);
+	CHECK(pipe.submit_planes(planes, stride, 3, 4, Format::YUY2, 100, 1, 1, t).kind == Pipe::Kind::Bypass);
+	CHECK(pipe.submit_planes(planes, stride, 4, 4, static_cast<Format>(255), 100, 1, 1, t).kind ==
+	      Pipe::Kind::Bypass);
+	uint8_t *short_planes[] = {pixels};
+	const size_t short_stride[] = {8};
+	CHECK(pipe.submit_planes(short_planes, stride, 4, 4, Format::I420, 100, 1, 1, t).kind == Pipe::Kind::Bypass);
+	CHECK(pipe.submit_planes(planes, short_stride, 4, 4, Format::NV12, 100, 1, 1, t).kind == Pipe::Kind::Bypass);
+	// Format change despite identical packed size: old planar output
+	// must not be interpreted as semiplanar chroma.
+	uint8_t u[8] = {}, v[8] = {};
+	uint8_t *separate[] = {pixels, u, v};
+	CHECK(pipe.submit_planes(separate, stride, 4, 2, Format::I420, 100, 1, 1, t).kind == Pipe::Kind::Deferred);
+	CHECK(pipe.process_one());
+	CHECK(pipe.submit_planes(separate, stride, 4, 2, Format::NV12, 100, 1, 2, t + 1ms).kind ==
+	      Pipe::Kind::Deferred);
+	CHECK(pipe.process_one());
+	CHECK(pipe.submit_planes(separate, stride, 4, 2, Format::NV12, 100, 1, 3, t + 2ms).kind ==
+	      Pipe::Kind::Processed);
+	CHECK(u[0] == 128 && u[1] == 128 && u[2] == 128 && u[3] == 128);
+	std::puts("Native YUV: PASS (7 layouts, chroma, luma, padding, exact fallback, bounds, fitted slots)");
+	return true;
+}
+
 static bool async_frame_concurrent()
 {
 	using Pipe = AsyncFrameProcessor<8, 8>;
@@ -848,8 +957,8 @@ int main()
 #endif
 	if (!geometry_storage() || !geometry_failure() || !geometry_leased_resize() || !asset_worker() || !ring() ||
 	    !snapshots() || !mailbox() || !worker_state() || !audio_analysis() || !async_frame_processing() ||
-	    !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing() || !compact_output() ||
-	    !rendered_frame_processor())
+	    !native_yuv() || !async_frame_concurrent() || !captured_frame_meter() || !pixel_preprocessing() ||
+	    !compact_output() || !rendered_frame_processor())
 		return 1;
 	std::puts(
 		"Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");

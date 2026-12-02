@@ -1318,3 +1318,55 @@ model resolution 360KiB -> 270KiB. Not consistent latency gain.
 README, guide, inherited GPU skill updated. Next meaningful
 audit slice: native YUV processing with exact plane/stride/range
 contracts, then general model specifications. No push.
+
+## Native 8-bit YUV exact-frame processing
+
+Extended existing async-video-filter (same registered ID) rather
+than adding another feature. Portable NativeVideoLayout describes
+active plane rows/offsets for RGBA/BGRA, I420, NV12, I422, I444,
+YUY2, YVYU and UYVY. Fixed 1920x1080 bound, 16384 stride bound,
+even width/height 420 and even width 422; rejects unknown format,
+short plane/stride arrays, null planes, invalid strides. Host
+readability and nonoverlap remain caller obligations. Only active
+rows copied, padding untouched. Exact-frame pipeline tickets now
+carry native format, not BGRA bool; original single-plane API
+retained. Same-size format and metadata changes retire previous
+work. Native Y'CbCr desaturation preserves Y' and moves Cb/Cr
+toward 128 with integer rounding, no RGB conversion, clipping,
+range conversion or chroma resampling. Both full and limited
+range accepted for 8-bit YUV; RGB remains full-range only.
+DEFAULT/SRGB transfer only; unsupported bit depths, alpha YUV,
+deinterlace and invalid/zero settings bypass. This is not the
+RGB grayscale numeric formula. No changes to model inference,
+CUDA interop or rendered GPU filters.
+
+RED missing native format API. Portable tests seven layouts
+with distinct padded planes, partial strength, exact timestamp,
+forced raw fallback and all active bytes, zero/invalid bypass,
+short pointer/stride arrays, same-payload I420/NV12 switch.
+Warmed storage exactly seven times active native bytes. At
+1080p I420/NV12 20.76MiB vs 55.37MiB RGBA, 62.5% lower
+derived pixel capacity (not RSS or FPS claim). Portable full
+runtime ASan+UBSan+LSan and TSan passed.
+
+Final generated OBS32 async source+filter 5/5, OBS33 all-feature
+default 6/6, OBS32 and OBS33 all-feature CUDA+Rust/direct 8/8
+each, both installed CUDA probes pass. Each native run includes
+14 format/range actual frame cases (padded input, 50% strength,
+exact planes/timestamps/color matrix/range, change range,
+disable bypass), and 7 actual OBS program-output checks at
+100% desaturation, limited-range BT.709. 21 native YUV cases
+per installed probe. Hardware CUDA builds retain existing
+model, compact transport, direct GL regressions. Generator
+10/10, metadata 3/3, planner 2/2, profile 4/4, adapter 7/7,
+format 72/72. Evidence:
+ /tmp/obs-yuv.7dvqPY/{32,33-default,32-cuda,33-cuda}-final-test.log
+ /tmp/obs-yuv.7dvqPY/{32-cuda,33-cuda}-final-installed.log
+ /tmp/obs-yuv.7dvqPY/{runtime-final,address,thread}.log
+Docs, localized info and inherited worker skill updated.
+No actual camera/decoder device integration, HDR/10-bit,
+Windows/macOS graphics, new hosted/full exhaustive matrix,
+or measured end-to-end A/V latency claim. No push or live
+installation. Next: explicit validated model contracts beyond
+fixed PiDiNet, with model-specific preprocessing, output shape,
+provider and fallback policies.
