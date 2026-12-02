@@ -1589,3 +1589,16 @@ and {32-cuda,33-cuda}-installed.log. No fresh sanitizer or hosted
 matrix, deliberate nonfinite GPU injection, fatal CUDA failure,
 or actual model quality benchmark. No live install or push.
 README, guide, inherited GPU skill and locale updated.
+
+Perceptual SDR color utility (2026-12-01): extracted a portable
+C++17 normalized RGB/straight RGBA, OKLab/OKLCH, constant hue/lightness
+chroma fit, explicit encoded/linear/OKLab mix, alpha-safe source-over,
+distance and contrast header compatible with Colorway bdb6445.
+RED missing header, portable runtime passes 216 RGB roundtrips,
+reference primary, six gamut cases, invalid inputs and blend cases.
+Compared 6144 deterministic gamut/mix/over cases with actual JS
+module: byte-exact all. Generator 10/10; generated solid-source,
+video-dim, audio-gain OBS33.0.3 Linux software GL CTest5/5, real
+module load. Evidence /tmp/starter-color-parity.jmkvFB/.
+No native GPU shader implementation or live plugin migration implied.
+No install/push. Guide documents units, alpha and hot-path limits.

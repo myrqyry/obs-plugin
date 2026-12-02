@@ -708,3 +708,24 @@ A source-text assertion can protect a narrow structural invariant; it does
 not prove UI behavior, pixels, audio, provider performance or lifetime.
 Do not promote mocked installer tests or synthetic packages into runtime
 claims. Record revisions, environment, artifacts and remaining gaps.
+
+### Perceptual SDR color helpers
+
+`src/runtime/perceptual-color.hpp` is a dependency-free C++17
+control-lane helper. Use normalized encoded sRGB RGB, explicit straight
+alpha RGBA and OKLab/OKLCH (hue degrees). It provides constant-lightness
+and hue chroma reduction into sRGB, explicit encoded/linear/OKLab
+interpolation, source-over in encoded or linear light, perceptual
+distance and WCAG-style relative luminance/contrast. Validated fitting,
+mixing and compositing return optional results; low-level conversions
+require finite normalized input. Do not pass Qt ARGB packing, HDR,
+premultiplied channels or linear RGB to the encoded input API.
+Fully transparent source-over returns transparent black. Do not
+silently change the transfer function of existing effects or apply
+this iterative gamut fit per video pixel on a render/audio callback.
+
+The matrices follow Björn Ottosson's OKLab reference; the gamut fit
+matches Colorway's dependency-free JS implementation rather than CSS
+local-MINDE. Reuse its tests and preserve widget-specific hierarchy
+and contrast constraints when adopting it. GPU shader equivalents
+and production plugin integration require their own qualification.

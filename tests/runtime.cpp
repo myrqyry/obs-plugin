@@ -9,6 +9,7 @@
 #include "runtime/worker-state.hpp"
 #include "runtime/asset-worker.hpp"
 #include "runtime/model-contract.hpp"
+#include "runtime/perceptual-color.hpp"
 #include <condition_variable>
 #include <mutex>
 
@@ -28,6 +29,48 @@ using namespace starter::runtime;
 using namespace std::chrono_literals;
 
 #define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "%s:%d: %s failed\n", __FILE__, __LINE__, #expr); return false; } } while (false)
+
+static bool perceptual_color()
+{
+	namespace c = starter::runtime::color;
+	const auto red = c::to_lab({1, 0, 0});
+	CHECK(std::abs(red.l - .62795536) < 1e-6);
+	CHECK(std::abs(red.a - .22486306) < 1e-6);
+	for (int r : {0, 17, 64, 128, 192, 255})
+		for (int g : {0, 17, 64, 128, 192, 255})
+			for (int b : {0, 17, 64, 128, 192, 255}) {
+				const c::Rgb rgb{r / 255., g / 255., b / 255.};
+				auto fit = c::fit(c::to_lch(c::to_lab(rgb)));
+				CHECK(fit);
+				CHECK(c::byte(fit->r) == r && c::byte(fit->g) == g && c::byte(fit->b) == b);
+			}
+	for (double hue : {15., 60., 130., 195., 260., 320.}) {
+		auto fitted = c::fit({.72, .4, hue});
+		CHECK(fitted && c::valid(*fitted));
+		const auto lch = c::to_lch(c::to_lab(*fitted));
+		CHECK(std::abs(lch.l - .72) < 1e-6);
+		CHECK(std::abs(std::remainder(lch.h - hue, 360.)) < .001);
+		CHECK(lch.c > 0 && lch.c < .4);
+	}
+	CHECK(!c::fit({.5, std::numeric_limits<double>::infinity(), 0}));
+	CHECK(!c::mix({0, 0, 0}, {1, 1, 1}, std::numeric_limits<double>::quiet_NaN()));
+	for (const auto space : {c::Space::srgb, c::Space::linear, c::Space::oklab}) {
+		const auto middle = c::mix({0, 0, 0}, {1, 1, 1}, .5, space);
+		CHECK(middle);
+		const int expected = space == c::Space::srgb ? 128 : space == c::Space::linear ? 188 : 99;
+		CHECK(c::byte(middle->r) == expected && c::byte(middle->g) == expected &&
+		      c::byte(middle->b) == expected);
+	}
+	const auto clear = c::over({{1, 0, 0}, 0}, {{0, 1, 0}, 0});
+	CHECK(clear && clear->a == 0 && clear->rgb.r == 0 && clear->rgb.g == 0);
+	const auto blended = c::over({{1, 0, 0}, 128 / 255.}, {{0, 0, 1}, 1}, c::Space::srgb);
+	CHECK(blended && c::byte(blended->rgb.r) == 128 && c::byte(blended->rgb.b) == 127 && blended->a == 1);
+	CHECK(!c::over({{1, 0, 0}, -1}, {{0, 0, 1}, 1}));
+	CHECK(!c::over({{1, 0, 0}, .5}, {{0, 0, 1}, 1}, c::Space::oklab));
+	CHECK(std::abs(c::contrast({0, 0, 0}, {1, 1, 1}) - 21) < 1e-10);
+	std::puts("Perceptual color: PASS (216 roundtrips, gamut, interpolation, straight alpha)");
+	return true;
+}
 
 static bool model_contract()
 {
@@ -1025,10 +1068,10 @@ int main()
 	if (!rust_pixels())
 		return 1;
 #endif
-	if (!geometry_storage() || !geometry_failure() || !geometry_leased_resize() || !asset_worker() ||
-	    !model_contract() || !ring() || !snapshots() || !mailbox() || !worker_state() || !audio_analysis() ||
-	    !async_frame_processing() || !native_yuv() || !async_frame_concurrent() || !captured_frame_meter() ||
-	    !pixel_preprocessing() || !compact_output() || !rendered_frame_processor())
+	if (!perceptual_color() || !geometry_storage() || !geometry_failure() || !geometry_leased_resize() ||
+	    !asset_worker() || !model_contract() || !ring() || !snapshots() || !mailbox() || !worker_state() ||
+	    !audio_analysis() || !async_frame_processing() || !native_yuv() || !async_frame_concurrent() ||
+	    !captured_frame_meter() || !pixel_preprocessing() || !compact_output() || !rendered_frame_processor())
 		return 1;
 	std::puts(
 		"Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");
