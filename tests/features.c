@@ -1693,6 +1693,66 @@ static bool test_animegan_profile(void)
 		ok ? "PASS" : "FAIL");
 	return ok;
 }
+extern bool starter_test_iat_expected(uint8_t *, const char *);
+static bool test_iat_profile(const char *iat)
+{
+	const char *pidinet = getenv("STARTER_TEST_ONNX_MODEL"), *provider = getenv("STARTER_TEST_ONNX_PROVIDER");
+	if (!iat)
+		return true;
+	if (!pidinet || !provider)
+		return false;
+	const bool cuda = !strcmp(provider, "cuda"), bound = cuda && getenv("STARTER_TEST_CUDA_BINDING");
+	struct model_output_probe probe;
+	probe.width = probe.height = 16;
+	probe.output_bpp = 4;
+	atomic_init(&probe.matched, false);
+	if (!starter_test_iat_expected(probe.expected, iat))
+		return false;
+	bool colored = false;
+	for (unsigned i = 0; i < sizeof(probe.expected); i += 4)
+		colored |= probe.expected[i] != probe.expected[i + 1] || probe.expected[i + 1] != probe.expected[i + 2];
+	obs_source_t *input = obs_source_create_private("starter-test-gpu-input", "IAT input", NULL);
+	obs_data_t *settings = obs_data_create();
+	obs_data_set_string(settings, "model", iat);
+	obs_data_set_int(settings, "model_profile", 3);
+	obs_data_set_bool(settings, "cuda", cuda);
+	obs_data_set_bool(settings, "binding", bound);
+	// Stored scalar-only compact preference must not affect color output.
+	obs_data_set_bool(settings, "compact", true);
+	obs_data_set_int(settings, "rate", 10);
+	obs_source_t *filter =
+		obs_source_create_private(STARTER_MODULE_ID ".gpu-worker-filter", "IAT worker", settings);
+	bool ok = colored && input && filter;
+	struct worker_reading r = {0};
+	if (input && filter) {
+		obs_source_filter_add(input, filter);
+		ok = wait_model_output(input, filter, &probe, cuda, 0, &r) && r.model_bound == bound &&
+		     r.output_bpp == 4 && ok;
+		obs_data_set_int(settings, "model_profile", 1);
+		gpu_update_on_video_lane(filter, settings);
+		for (unsigned i = 0; i < 250; ++i) {
+			if (worker_read(filter, &r) && r.model_state == 4)
+				break;
+			os_sleep_ms(20);
+		}
+		const uint8_t raw[] = {100, 50, 20, 255};
+		ok = r.model_state == 4 && !r.available && check_pixels_with_tolerance(input, 16, 16, raw, 1) && ok;
+		obs_data_set_int(settings, "model_profile", 0);
+		obs_data_set_string(settings, "model", pidinet);
+		gpu_update_on_video_lane(filter, settings);
+		probe.output_bpp = 2;
+		ok = starter_test_onnx_expected(probe.expected, 16, 16) && ok;
+		ok = wait_model_output(input, filter, &probe, cuda, r.model_runs, &r) && ok;
+		obs_source_filter_remove(input, filter);
+	}
+	obs_source_release(filter);
+	obs_source_release(input);
+	obs_data_release(settings);
+	fprintf(stderr,
+		"Starter IAT profile: %s (RGB program pixels, compact suppressed, wrong profile bypass, scalar restore)\n",
+		ok ? "PASS" : "FAIL");
+	return ok;
+}
 static bool test_worker_model(void)
 {
 	const char *model = getenv("STARTER_TEST_ONNX_MODEL");
@@ -2135,6 +2195,8 @@ int test_starter_features(bool missing_effect)
 	ok = test_worker_model() && ok;
 	ok = test_model_profiles() && ok;
 	ok = test_animegan_profile() && ok;
+	ok = test_iat_profile(getenv("STARTER_TEST_IAT_MODEL")) && ok;
+	ok = test_iat_profile(getenv("STARTER_TEST_IAT_EXPOSURE_MODEL")) && ok;
 	ok = test_reduced_model() && ok;
 #ifdef STARTER_CUDA_GL_EDGE
 	if (getenv("STARTER_TEST_DIRECT_GL"))

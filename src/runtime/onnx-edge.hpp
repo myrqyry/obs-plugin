@@ -113,13 +113,13 @@ class OnnxEdge {
 		check(api_->ReleaseAvailableProviders(providers, count));
 		return available;
 	}
-	std::string name(bool input)
+	std::string name(bool input, size_t index = 0)
 	{
 		OrtAllocator *allocator = nullptr;
 		check(api_->GetAllocatorWithDefaultOptions(&allocator));
 		char *text = nullptr;
-		check(input ? api_->SessionGetInputName(session_, 0, allocator, &text)
-			    : api_->SessionGetOutputName(session_, 0, allocator, &text));
+		check(input ? api_->SessionGetInputName(session_, index, allocator, &text)
+			    : api_->SessionGetOutputName(session_, index, allocator, &text));
 		std::string result(text);
 		check(api_->AllocatorFree(allocator, text));
 		return result;
@@ -138,11 +138,11 @@ class OnnxEdge {
 		check(api_->GetDimensions(info, dims.data(), dims.size()));
 		return dims;
 	}
-	std::array<int64_t, 4> session_shape(bool input)
+	std::array<int64_t, 4> session_shape(bool input, size_t index = 0)
 	{
 		OrtTypeInfo *type = nullptr;
-		check(input ? api_->SessionGetInputTypeInfo(session_, 0, &type)
-			    : api_->SessionGetOutputTypeInfo(session_, 0, &type));
+		check(input ? api_->SessionGetInputTypeInfo(session_, index, &type)
+			    : api_->SessionGetOutputTypeInfo(session_, index, &type));
 		try {
 			const OrtTensorTypeAndShapeInfo *info = nullptr;
 			check(api_->CastTypeInfoToTensorInfo(type, &info));
@@ -234,11 +234,31 @@ public:
 			size_t inputs = 0, outputs = 0;
 			check(api_->SessionGetInputCount(session_, &inputs));
 			check(api_->SessionGetOutputCount(session_, &outputs));
-			if (inputs != 1 || outputs != 1)
-				throw std::runtime_error("Expected one image input and one output");
+			if (inputs != 1 || outputs != contract_.output_count())
+				throw std::runtime_error("Unexpected model input/output count");
 			input_name_ = name(true);
-			output_name_ = name(false);
-			const auto in = session_shape(true), out = session_shape(false);
+			const auto in = session_shape(true);
+			ModelContract::Shape out{};
+			if (contract_.profile == ModelProfile::IAT) {
+				unsigned seen = 0;
+				for (size_t i = 0; i < outputs; ++i) {
+					const auto n = name(false, i);
+					const auto dims = session_shape(false, i);
+					const int slot = contract_.output_slot(n, dims);
+					if (slot < 0 || (seen & (1u << slot)))
+						throw std::runtime_error("Invalid or duplicate IAT output");
+					seen |= 1u << slot;
+					if (slot == 2) {
+						output_name_ = n;
+						out = dims;
+					}
+				}
+				if (seen != 7)
+					throw std::runtime_error("Incomplete IAT output contract");
+			} else {
+				output_name_ = name(false);
+				out = session_shape(false);
+			}
 			if (!contract_.accepts(input_name_, output_name_, in, out))
 				throw std::runtime_error(
 					"Model tensor names or dimensions incompatible with selected profile");

@@ -150,6 +150,87 @@ static bool test_animegan(const char *runtime, const char *path, bool cuda)
 		colored);
 	return true;
 }
+static bool test_iat(const char *runtime, const char *path, bool cuda, const char *ref)
+{
+	using namespace starter::runtime;
+	const auto contract = ModelContract::iat();
+	OnnxEdge model(runtime, path, cuda, nullptr, false, contract);
+	if (model.direct_gl_compatible() || model.compact_compatible() || model.model_width() != 256 ||
+	    model.model_height() != 256)
+		return false;
+	std::vector<uint8_t> input(256 * 256 * 4), out(input.size()), other(input.size());
+	for (unsigned y = 0; y < 256; ++y)
+		for (unsigned x = 0; x < 256; ++x) {
+			auto *p = input.data() + (y * 256 + x) * 4;
+			p[0] = uint8_t(x * 3 + y);
+			p[1] = uint8_t(y * 5 + x);
+			p[2] = uint8_t(x + y * 7);
+			p[3] = uint8_t(x + y * 3);
+		}
+	if (!model.process(input.data(), out.data(), 256, 256) ||
+	    model.process(input.data(), other.data(), 256, 256, 2))
+		return false;
+	size_t colored = 0;
+	for (size_t i = 0; i < out.size(); i += 4) {
+		if (out[i + 3] != input[i + 3] || out[i] > out[i + 3] || out[i + 1] > out[i + 3] ||
+		    out[i + 2] > out[i + 3])
+			return false;
+		colored += out[i] != out[i + 1] || out[i + 1] != out[i + 2];
+	}
+	if (colored < 100)
+		return false;
+	if (ref) {
+		std::ifstream file(ref, std::ios::binary);
+		file.read(reinterpret_cast<char *>(other.data()), other.size());
+		if (!file || file.peek() != std::ifstream::traits_type::eof())
+			return false;
+		unsigned maxdiff = 0;
+		size_t different = 0;
+		for (size_t i = 0; i < out.size(); ++i) {
+			maxdiff = std::max(maxdiff, unsigned(std::abs(int(out[i]) - int(other[i]))));
+			different += out[i] != other[i];
+		}
+		std::printf("IAT independent oracle max byte difference: %u, differing bytes: %zu\n", maxdiff,
+			    different);
+		if (maxdiff > 2)
+			return false;
+	}
+	if (cuda && std::getenv("STARTER_TEST_CUDA_BINDING")) {
+		OnnxEdge bound(runtime, path, true, nullptr, true, contract);
+		if (!bound.device_bound() || bound.compact_compatible() || bound.direct_gl_compatible() ||
+		    !bound.process(input.data(), other.data(), 256, 256) ||
+		    bound.host_transfer_bytes() != 256 * 256 * 6 * sizeof(float))
+			return false;
+		for (size_t i = 0; i < out.size(); ++i)
+			if (std::abs(int(out[i]) - int(other[i])) > 2)
+				return false;
+		// Change actual input and repeat: resident buffers must not
+		// retain stale color output.
+		input[0] = 255 - input[0];
+		for (size_t i = 0; i < input.size(); i += 4) {
+			input[i] = 255 - input[i];
+			input[i + 3] = 255 - input[i + 3];
+		}
+		if (!model.process(input.data(), out.data(), 256, 256) ||
+		    !bound.process(input.data(), other.data(), 256, 256))
+			return false;
+		for (size_t i = 0; i < out.size(); ++i)
+			if (std::abs(int(out[i]) - int(other[i])) > 2)
+				return false;
+	}
+	bool rejected = false;
+	try {
+		OnnxEdge wrong(runtime, path, false, nullptr, false, ModelContract::modnet());
+	} catch (const std::exception &) {
+		rejected = true;
+	}
+	if (!rejected)
+		return false;
+	std::printf(
+		"IAT profile: PASS (actual named enhanced NCHW output, %zu colored pixels, preserved alpha, compact rejection)\n",
+		colored);
+	return true;
+}
 int main(int argc, char **argv)
 {
 	if (argc != 4 && argc != 5)
@@ -256,6 +337,14 @@ int main(int argc, char **argv)
 		if (const char *animegan = std::getenv("STARTER_TEST_ANIMEGAN_MODEL"))
 			if (!test_animegan(argv[1], animegan, std::string(argv[3]) == "cuda"))
 				return 19;
+		for (const auto &paths :
+		     {std::pair{"STARTER_TEST_IAT_MODEL", "STARTER_TEST_IAT_REFERENCE"},
+		      std::pair{"STARTER_TEST_IAT_EXPOSURE_MODEL", "STARTER_TEST_IAT_EXPOSURE_REFERENCE"}})
+			if (const char *iat = std::getenv(paths.first)) {
+				std::printf("IAT fixture: %s\n", paths.first);
+				if (!test_iat(argv[1], iat, std::string(argv[3]) == "cuda", std::getenv(paths.second)))
+					return 20;
+			}
 		return 0;
 	} catch (const std::exception &e) {
 		std::fprintf(stderr, "%s\n", e.what());

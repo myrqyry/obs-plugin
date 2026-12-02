@@ -242,3 +242,27 @@ extern "C" bool starter_test_animegan_expected(uint8_t *out) noexcept
 		return false;
 	}
 }
+
+extern "C" bool starter_test_iat_expected(uint8_t *out, const char *model) noexcept
+{
+	try {
+		const char *runtime = std::getenv("STARTER_ONNX_RUNTIME"),
+
+			   *provider = std::getenv("STARTER_TEST_ONNX_PROVIDER");
+		if (!runtime || !model || !provider)
+			return false;
+		using namespace starter::runtime;
+		OnnxEdge session(runtime, model, std::string(provider) == "cuda", nullptr, false, ModelContract::iat());
+		std::vector<uint8_t> input(16 * 16 * 4);
+		for (size_t i = 0; i < input.size(); i += 4) {
+			input[i] = 100;
+			input[i + 1] = 50;
+			input[i + 2] = 20;
+			input[i + 3] = 255;
+		}
+		return session.process(input.data(), out, 16, 16);
+	} catch (const std::exception &e) {
+		std::fprintf(stderr, "IAT reference: %s\n", e.what());
+		return false;
+	}
+}

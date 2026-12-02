@@ -182,6 +182,22 @@ if(ENABLE_TESTS)
     if(STARTER_TEST_ANIMEGAN_REFERENCE AND NOT STARTER_TEST_ANIMEGAN_MODEL)
       message(FATAL_ERROR "AnimeGAN reference requires AnimeGAN model")
     endif()
+    set(STARTER_TEST_IAT_MODEL "" CACHE FILEPATH "Optional local IAT model for profile qualification")
+    set(STARTER_TEST_IAT_REFERENCE "" CACHE FILEPATH "Optional independent IAT RGBA oracle")
+    if(STARTER_TEST_IAT_MODEL AND (NOT STARTER_TEST_ONNX_RUNTIME OR NOT STARTER_TEST_ONNX_MODEL))
+      message(FATAL_ERROR "IAT tests require the existing PiDiNet/runtime test paths")
+    endif()
+    if(STARTER_TEST_IAT_REFERENCE AND NOT STARTER_TEST_IAT_MODEL)
+      message(FATAL_ERROR "IAT reference requires IAT model")
+    endif()
+    set(STARTER_TEST_IAT_EXPOSURE_MODEL "" CACHE FILEPATH "Optional local IAT exposure model for profile qualification")
+    set(STARTER_TEST_IAT_EXPOSURE_REFERENCE "" CACHE FILEPATH "Optional independent IAT exposure RGBA oracle")
+    if(STARTER_TEST_IAT_EXPOSURE_MODEL AND (NOT STARTER_TEST_ONNX_RUNTIME OR NOT STARTER_TEST_ONNX_MODEL))
+      message(FATAL_ERROR "IAT exposure tests require the existing PiDiNet/runtime test paths")
+    endif()
+    if(STARTER_TEST_IAT_EXPOSURE_REFERENCE AND NOT STARTER_TEST_IAT_EXPOSURE_MODEL)
+      message(FATAL_ERROR "IAT exposure reference requires IAT exposure model")
+    endif()
     option(STARTER_TEST_DIRECT_GL "Run physical NVIDIA OpenGL direct filter test" OFF)
     option(STARTER_TEST_CUDA_BINDING "Exercise persistent CUDA tensor binding in model tests" OFF)
     set(STARTER_TEST_ONNX_PROVIDER "cpu" CACHE STRING "Explicit ONNX test provider: cpu or cuda")
@@ -251,6 +267,34 @@ if(ENABLE_TESTS)
             TEST onnx-actual-model
             APPEND
             PROPERTY ENVIRONMENT "STARTER_TEST_ANIMEGAN_REFERENCE=${STARTER_TEST_ANIMEGAN_REFERENCE}"
+          )
+        endif()
+      endif()
+      if(STARTER_TEST_IAT_MODEL)
+        set_property(
+          TEST onnx-actual-model
+          APPEND
+          PROPERTY ENVIRONMENT "STARTER_TEST_IAT_MODEL=${STARTER_TEST_IAT_MODEL}"
+        )
+        if(STARTER_TEST_IAT_REFERENCE)
+          set_property(
+            TEST onnx-actual-model
+            APPEND
+            PROPERTY ENVIRONMENT "STARTER_TEST_IAT_REFERENCE=${STARTER_TEST_IAT_REFERENCE}"
+          )
+        endif()
+      endif()
+      if(STARTER_TEST_IAT_EXPOSURE_MODEL)
+        set_property(
+          TEST onnx-actual-model
+          APPEND
+          PROPERTY ENVIRONMENT "STARTER_TEST_IAT_EXPOSURE_MODEL=${STARTER_TEST_IAT_EXPOSURE_MODEL}"
+        )
+        if(STARTER_TEST_IAT_EXPOSURE_REFERENCE)
+          set_property(
+            TEST onnx-actual-model
+            APPEND
+            PROPERTY ENVIRONMENT "STARTER_TEST_IAT_EXPOSURE_REFERENCE=${STARTER_TEST_IAT_EXPOSURE_REFERENCE}"
           )
         endif()
       endif()
@@ -334,6 +378,16 @@ if(ENABLE_TESTS OR STARTER_ENABLE_HEADLESS_TESTS)
         TEST module-load
         APPEND
         PROPERTY ENVIRONMENT "STARTER_TEST_ANIMEGAN_MODEL=${STARTER_TEST_ANIMEGAN_MODEL}"
+      )
+    endif()
+    if(STARTER_ENABLE_ONNX_EDGE AND STARTER_TEST_IAT_MODEL)
+      set_property(TEST module-load APPEND PROPERTY ENVIRONMENT "STARTER_TEST_IAT_MODEL=${STARTER_TEST_IAT_MODEL}")
+    endif()
+    if(STARTER_ENABLE_ONNX_EDGE AND STARTER_TEST_IAT_EXPOSURE_MODEL)
+      set_property(
+        TEST module-load
+        APPEND
+        PROPERTY ENVIRONMENT "STARTER_TEST_IAT_EXPOSURE_MODEL=${STARTER_TEST_IAT_EXPOSURE_MODEL}"
       )
     endif()
     if(STARTER_ENABLE_CUDA_GL_EDGE AND STARTER_TEST_DIRECT_GL)

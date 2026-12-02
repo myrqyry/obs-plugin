@@ -113,16 +113,13 @@ struct WorkerFilter {
 							if (!runtime)
 								throw std::runtime_error(
 									"STARTER_ONNX_RUNTIME not configured");
-							if (profile != 0 && profile != 1 && profile != 2)
+							if (profile < 0 || profile > 3)
 								throw std::runtime_error("Unknown model profile");
-							const auto contract =
-								profile == 0
-									? starter::runtime::ModelContract::pidinet()
-									: (profile == 1
-										   ? starter::runtime::ModelContract::
-											     modnet()
-										   : starter::runtime::ModelContract::
-											     animegan());
+							using Contract = starter::runtime::ModelContract;
+							const auto contract = profile == 0   ? Contract::pidinet()
+									      : profile == 1 ? Contract::modnet()
+									      : profile == 2 ? Contract::animegan()
+											     : Contract::iat();
 							model = std::make_unique<starter::runtime::OnnxEdge>(
 								runtime, path.data(), cuda, nullptr, bound, contract);
 							result = cuda ? 3 : 2;
@@ -378,6 +375,7 @@ obs_properties_t *properties(void *)
 	obs_property_list_add_int(profile, obs_module_text("GpuWorker.PiDiNet"), 0);
 	obs_property_list_add_int(profile, obs_module_text("GpuWorker.MODNet"), 1);
 	obs_property_list_add_int(profile, obs_module_text("GpuWorker.AnimeGAN"), 2);
+	obs_property_list_add_int(profile, obs_module_text("GpuWorker.IAT"), 3);
 	obs_properties_add_bool(props, "cuda", obs_module_text("GpuWorker.Cuda"));
 	obs_properties_add_bool(props, "binding", obs_module_text("GpuWorker.Binding"));
 	obs_properties_add_bool(props, "reduced", obs_module_text("GpuWorker.Reduced"));

@@ -73,6 +73,24 @@ static bool model_contract()
 	std::memset(result, 77, sizeof(result));
 	CHECK(!rgb.present(colors, 6, two, result, 2, 1, 2, 1, 4));
 	CHECK(result[0] == 77 && result[7] == 77);
+	const auto iat = ModelContract::iat();
+	CHECK(iat.valid() && iat.color_output() && !iat.compact_compatible() && !iat.direct_gl_compatible());
+	CHECK(iat.output_count() == 3 && iat.output_channels() == 3);
+	CHECK(iat.accepts("input", "enhanced", {-1, 3, -1, -1}, {-1, 3, -1, -1}));
+	CHECK(!iat.accepts("input", "mul", {-1, 3, -1, -1}, {-1, 3, -1, -1}));
+	CHECK(iat.output_slot("mul", {-1, 3, -1, -1}) == 0);
+	CHECK(iat.output_slot("add", {-1, 3, -1, -1}) == 1);
+	CHECK(iat.output_slot("enhanced", {-1, 3, -1, -1}) == 2);
+	CHECK(iat.output_slot("enhanced", {-1, 1, -1, -1}) == -1);
+	CHECK(iat.output_slot("unknown", {-1, 3, -1, -1}) == -1);
+	CHECK((iat.output_shape(256, 128) == ModelContract::Shape{1, 3, 128, 256}));
+	CHECK(iat.prepare({two, 8, 2, 1, 8, false}, {nhwc, 6, 2, 1}));
+	CHECK(nhwc[0] == 0.f && nhwc[1] == 1.f && nhwc[4] == 1.f);
+	const float chw[] = {0.f, 1.f, .5f, 0.f, 1.f, .5f};
+	CHECK(iat.present(chw, 6, two, result, 2, 1, 2, 1, 4));
+	CHECK(result[0] == 0 && result[1] == 85 && result[2] == 170 && result[3] == 170);
+	CHECK(result[4] == 50 && result[5] == 0 && result[6] == 25 && result[7] == 50);
+	CHECK(!iat.present(chw, 6, two, result, 2, 1, 2, 1, 2));
 	std::puts("Model contracts: PASS");
 	return true;
 }

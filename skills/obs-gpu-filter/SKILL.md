@@ -40,6 +40,9 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
    and transfer size from concrete input/output shapes; never reuse
    a scalar output allocation for NHWC color output. Gate compact
    transport by output semantics, not merely a stored preference.
+   Validate multi-output graph metadata and select the intended tensor
+   by name; test reordered and missing/unknown outputs. Separate
+   runtime API and model IR/opset compatibility.
    For CUDA interop, map/unmap ordering is specific to the supplied
    stream. Establish the interop-to-compute handoff, keep streams alive
    across leases, verify completion before unmap, and quarantine an

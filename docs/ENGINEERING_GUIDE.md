@@ -293,7 +293,8 @@ The optional gpu-worker-filter ONNX edge mode demonstrates actual
 worker-owned ORT C API inference using explicit ModelContract
 profiles: fixed-shape PiDiNet BGR /255, dynamic MODNet RGB
 NCHW normalized to [-1,1], and dynamic AnimeGAN RGB NHWC with
-tanh image output. Dynamic profiles use concrete bounded batch-one
+tanh image output, and dynamic IAT RGB NCHW unit-domain enhancement
+with three declared outputs. Dynamic profiles use concrete bounded batch-one
 canvases. Require explicit trusted local runtime from process
 configuration, not scene-provided library paths. Validate model
 names, type, rank, shape and output values. BGR CHW /255, Q8
@@ -318,6 +319,17 @@ does not imply Rust NHWC SIMD support. Profile changes are model reloads, not ju
 Test against an independent reference with unequal RGB channels and
 nonuniform alpha; do not assume a synthetic non-portrait contains
 a large foreground.
+
+Multi-output models require explicit output identity and metadata.
+For IAT, require exactly mul/add/enhanced with their declared shapes
+and type; select enhanced by name, not array index or matching shape.
+Request and bind only the presented tensor. This reduces host-side
+transfer/storage requirements relative to copying all outputs, not
+necessarily graph computation. Test permutations and malformed
+contracts with real local graph variants. Separate runtime API
+compatibility from model IR/opset compatibility: an API17 runtime
+may still reject a newer graph. Do not rewrite a model or silently
+switch providers to make a qualification pass.
 
 Keep model load/run/release off graphics and audio lanes. Bind the
 model configuration revision to frame epoch and only publish a

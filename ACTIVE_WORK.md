@@ -1485,3 +1485,59 @@ weights remain local; verify model-specific usage terms
 before distribution. No push. Next: explicitly validated
 multi-output image profile (local IAT enhancement) or
 direct GPU NHWC kernels, with actual reference qualification.
+
+## IAT multi-output enhancement profile
+
+Stable ModelContract profile 3 accepts two local IAT exports (LOL-v2
+low-light and exposure correction); existing 0/1/2 IDs unchanged.
+Actual local graph metadata: float32 input [-1,3,-1,-1], exactly
+three named outputs mul/add/enhanced with the same dynamic shape.
+Validate all three names/type/rank/shape, reject duplicate or
+unexpected entries, select enhanced by name regardless of order.
+Both ordinary Run and CUDA binding request only enhanced; intermediate
+maps can still be computed by the graph. No separate host allocations
+or transfers for unrequested maps. Explicit RGB CHW /255, same Q8
+sampling (Rust path eligible) and bounded batch-one 256x256 OBS canvas;
+other aligned32 sizes unqualified. Output unit-domain RGB, finite
+validation, clamp, nearest-neighbor expand, source-alpha premultiplication.
+Color output suppresses compact RG8; direct GL still PiDiNet-only.
+Reduced staging retains approximate alpha/interpolation semantics.
+Upstream normalization evidence:
+https://github.com/cuiziteng/Illumination-Adaptive-Transformer/blob/main/IAT_enhance/img_demo.py
+Local model digests:
+iat_lol_v2.onnx 139d90e61bd8ae71dc7ac00c93a27c242f97876351f288713bc158cb5d04d3e5
+iat_exposure.onnx bd16c959a336b99ff15bef071ad6e9b081017241e5575d9e391653b676f2a5c6
+
+RED missing IAT contract API. Portable tests CHW layout, names,
+output count/slots, normalization and alpha presentation. Actual
+initial OBS32 CPU run failed because local IAT IR10 is unsupported
+by ORT1.17.1 (max IR9); did not alter graphs or fall back to CUDA.
+Qualified with existing ORT1.23.2 in explicit CPU and CUDA modes
+using API17 headers. Independent NumPy/ORT1.30 CPU oracle:
+262144 RGBA bytes each; CPU LOL-v2/exposure 1/1 differing
+bytes; CUDA 1/7 differing bytes on both SDKs, max absolute
+difference 1. Persistent bound parity within 2 with changed
+input, selected output pinned payload 1.5MiB combined input/output.
+Native program RGB, compact suppression, wrong-profile rejection,
+PiDiNet compact restore passed for both models. New optional
+test inputs STARTER_TEST_IAT_MODEL/REFERENCE and
+STARTER_TEST_IAT_EXPOSURE_MODEL/REFERENCE. Reusable
+verify-iat-output-order.py creates temporary actual graph variants:
+enhanced first and middle both pass, missing and renamed auxiliary
+outputs correctly rejected; original models unchanged.
+
+Final all-nine generated builds: OBS32 CPU7/7, OBS32 CUDA+Rust8/8,
+OBS33 CUDA+Rust8/8, OBS33 default6/6, both installed CUDA module
+probes pass (both IAT variants each). Existing three profiles and
+YUV/direct/reduced/compact regressions retained. Portable runtime
+ASan+UBSan+LSan and TSan pass. Generator10/10, metadata3/3,
+planner2/2, CI profile4/4, adapter7/7, formatting73/73.
+Evidence /tmp/obs-iat.19mlNl/{32-cpu,32-cuda,33-cuda,33-default}-final-test.log,
+{32-cuda,33-cuda}-installed.log, output-order.log, address.log,
+thread.log, and original 32-cpu-test.log (IR incompatibility).
+README, engineering guide, inherited GPU skill and locale updated.
+No new hosted/exhaustive matrix, direct IAT GL, actual low-light
+quality benchmark, sustained live FPS, model distribution, live
+install, or push. Next: generalize direct GPU preprocessing and
+presentation kernels for validated NCHW and NHWC color/matte
+profiles; qualify real physical-GPU output and lease retirement.

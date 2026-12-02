@@ -564,8 +564,8 @@ memory budget and output timing for a derived implementation.
 
 ### Optional local ONNX image model profiles
 
-The gpu-worker-filter can execute real local PiDiNet, MODNet or
-AnimeGAN models rather than its demonstration desaturation. These are
+The gpu-worker-filter can execute real local PiDiNet, MODNet,
+AnimeGAN or IAT models rather than its demonstration desaturation. These are
 explicitly selected, validated image profiles for native Linux, not
 automatic discovery of arbitrary ONNX semantics.
 The default build requires neither ONNX Runtime nor model files.
@@ -623,11 +623,35 @@ The reusable contract permits 32–512 aligned32 canvases, but only
 256×256 was qualified. NHWC preprocessing currently uses C++ even in
 Rust-enabled builds; the existing Rust CHW path is retained.
 
+IAT (profile 3) accepts the local low-light (LOL-v2) and exposure
+correction exports. Select the appropriate weights explicitly; both
+share the same graph contract. RGB CHW input is normalized to [0,1],
+following the [upstream IAT demo](https://github.com/cuiziteng/Illumination-Adaptive-Transformer/blob/main/IAT_enhance/img_demo.py).
+The one float32 `input` tensor and the three named float32 outputs
+`mul`, `add`, and `enhanced` must all have dynamic
+[-1,3,-1,-1] metadata. Output order is immaterial; reject missing,
+duplicate, unexpected or wrongly shaped outputs. Request/bind only
+`enhanced` by name and validate its concrete shape and finite values.
+Intermediate maps may still be computed by the graph, but no separate
+host tensor copies or presentation buffers are requested for them.
+The result is three RGB unit-domain CHW channels, clamped, expanded
+and premultiplied by source alpha using the color-image policy above.
+Compact output is suppressed, and the default bounded 256×256 canvas
+and optional reduced staging policies remain. Other sizes are unqualified.
+
+The tested local IAT models use ONNX IR 10. ORT 1.17.1 rejected
+them (maximum IR 9); use a compatible installed runtime, for example
+the qualified ORT 1.23.2, in explicit CPU or CUDA mode. The C API 17
+header requirement is unchanged. No graph conversion or automatic
+provider fallback is attempted.
+
 The direct mapped CUDA GL kernel remains PiDiNet-only because its
 preprocessing is specialized; nonmatching profiles are rejected.
-All profiles require one input and one output and rank-four float32
-tensors with the selected NCHW or NHWC layout. Dynamic model output is validated against the selected
-concrete dimensions at Run, or bound to explicitly sized CUDA tensors.
+All profiles require one input and rank-four float32 tensors;
+IAT explicitly requires three named graph outputs, the others one.
+Inference uses the selected output and the declared NCHW or NHWC
+layout. Dynamic model output is validated against the selected concrete
+dimensions at Run, or bound to explicitly sized CUDA tensors.
 Tensor names/shapes cannot prove model provenance or training semantics;
 the user must choose a trusted matching model.
 
@@ -694,6 +718,20 @@ check actual program color output, compact-mode suppression, wrong-profile
 live bypass and recovery to scalar compact presentation. Model-specific
 usage terms must be checked independently; the template does not bundle,
 download or redistribute any of the models.
+
+For IAT qualification add `STARTER_TEST_IAT_MODEL` (LOL-v2)
+and/or `STARTER_TEST_IAT_EXPOSURE_MODEL`, with their respective
+optional `STARTER_TEST_IAT_REFERENCE` and
+`STARTER_TEST_IAT_EXPOSURE_REFERENCE` RGBA oracles. Generate each
+with `python tests/iat-reference.py /absolute/model.onnx /tmp/reference.rgba`.
+The separate `tests/verify-iat-output-order.py` test accepts the
+built template-onnx-test executable, runtime library, PiDiNet model,
+IAT model and IAT oracle paths (in that order). With local Python
+onnx installed and the loader path set, it creates temporary
+variants of the real IAT graph, tests two output permutations and
+rejects missing/unknown auxiliary outputs. The original graph is
+not modified. These are numerical and native lifecycle tests,
+not image-quality or sustained live-FPS benchmarks.
 
 ### Optional model-resolution staging
 
