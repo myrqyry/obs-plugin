@@ -33,14 +33,14 @@ permissions:
   contents: read
 jobs:
   build:
-    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@d6f3a2eac8057c805358daf2ec08b40be918f435
+    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@b3f51698af8ba4019a5f567d9565617abaa3ab71
     with:
       module: plugintemplate-for-obs
       profile: ${{ inputs.profile || 'linux-obs32' }}
       targets: ${{ inputs.targets || '' }}
       obs-versions: ${{ inputs.obs-versions || '' }}
       driver: caller
-      engine-revision: d6f3a2eac8057c805358daf2ec08b40be918f435
+      engine-revision: b3f51698af8ba4019a5f567d9565617abaa3ab71
       minimum-tests: 5
       linux-sdk-cache: true
       linux-sdk-cache-recovery: true

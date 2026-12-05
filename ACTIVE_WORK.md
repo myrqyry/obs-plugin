@@ -1630,3 +1630,17 @@ layout only, not a native full-size YUV camera capture. No new
 Windows/macOS, OBS32, hosted CI, live install or publication.
 Evidence /tmp/starter-portrait.8LajE4/. Next: deterministic synthetic
 ONNX fixtures with negative/nonfinite output qualification.
+
+## 2026-12-04 — Shared native staged module gate
+
+Candidate branch ci/shared-native-test-gates pins shared engine b3f5169.
+Move native library search and isolated profile construction plus exact
+named post-stage CTest execution into shared native_sdk/native_ctest.
+Preserve the four named runtime/audio/logging/module-load gates, private
+staging/signing, asset inventory, Linux feature matrix and legacy paths.
+Local 7 native adapter, 10 generator, 3 buildspec, 4 profile, 2 matrix,
+7 cache and source privacy tests passed; real Linux OBS32.2.0 headless
+module built/installed in disposable tree and all four CTests passed via
+the shared gate. /usr/local package metadata was 32.0.1; used distro
+32.2.0 config instead, with exact version check intact. Hosted candidate
+qualification remains required.

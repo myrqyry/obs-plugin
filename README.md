@@ -152,7 +152,7 @@ They do not certify the full OBS frontend, render or device behavior.
 
 The **Shared OBS starter qualification** workflow
 uses the existing [obs-plugin-ci](https://github.com/myrqyry/obs-plugin-ci)
-engine at immutable revision [`d6f3a2e`](https://github.com/myrqyry/obs-plugin-ci/commit/d6f3a2eac8057c805358daf2ec08b40be918f435), whose shared contract tests passed on all four hosted platforms. On PRs and main/master pushes it targets Linux OBS 32.2.0; manual dispatch defaults to both 32.2.0 and 33.0.3,
+engine at candidate immutable revision [`b3f5169`](https://github.com/myrqyry/obs-plugin-ci/commit/b3f51698af8ba4019a5f567d9565617abaa3ab71). The previous shared contract passed on all four hosted platforms; this revision uses the shared isolated runtime environment and exact named staged-module CTest gate and awaits hosted qualification. On PRs and main/master pushes it targets Linux OBS 32.2.0; manual dispatch defaults to both 32.2.0 and 33.0.3,
 uses fingerprinted SDK caching and verifies each staged module with the
 appropriate libobs before packaging. It includes the GPL license and
 locale data and produces checksum-verified test archives; it does not
