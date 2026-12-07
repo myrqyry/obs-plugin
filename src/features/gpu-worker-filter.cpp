@@ -21,6 +21,9 @@ using Clock = Pipe::Clock;
 using namespace std::chrono_literals;
 constexpr auto id = STARTER_MODULE_ID ".gpu-worker-filter";
 
+enum class RenderOutcome : uint64_t { waiting, presented, no_target, geometry, color_space, effect, fault, stale };
+static_assert(std::atomic<uint64_t>::is_always_lock_free);
+
 struct WorkerFilter {
 	obs_source_t *const source;
 	Pipe pipe;
@@ -28,6 +31,12 @@ struct WorkerFilter {
 	std::atomic<uint64_t> uploads{0}, allocations{0}, draws{0};
 	std::atomic<uint32_t> rate{5};
 	std::atomic<uint64_t> staged{0}, mapped{0}, failures{0};
+	// Last render observation is tagged with the existing pipeline generation.
+	std::atomic<uint64_t> observation{0};
+	void observe(RenderOutcome outcome, uint64_t generation) noexcept
+	{
+		observation.store((generation << 8) | uint64_t(outcome), std::memory_order_relaxed);
+	}
 	std::mutex mutex;
 	starter::runtime::WorkerWake wake;
 	bool stopping = false;
@@ -236,6 +245,7 @@ struct WorkerFilter {
 			epoch = *next;
 		reset_graphics();
 		next_stage = now + 1s;
+		observe(RenderOutcome::fault, epoch);
 	}
 };
 
@@ -294,6 +304,65 @@ void status(void *opaque, calldata_t *args)
 	calldata_set_int(args, "model_errors", 0);
 #endif
 }
+struct RuntimeReading {
+	const char *reason;
+	const char *locale;
+};
+RuntimeReading runtime_reading(WorkerFilter &state)
+{
+	if (!obs_source_enabled(state.source))
+		return {"disabled", "GpuWorker.StatusDisabled"};
+	if (!state.rate.load(std::memory_order_acquire))
+		return {"rate_zero", "GpuWorker.StatusRateZero"};
+#ifdef STARTER_ONNX_EDGE
+	const auto mode = state.model_state.load(std::memory_order_acquire);
+	if (mode == 1)
+		return {"model_loading", "GpuWorker.StatusLoading"};
+	if (mode == 4)
+		return {"model_error", "GpuWorker.StatusModelError"};
+#endif
+	const auto generation = state.pipe.generation();
+	const auto observed = state.observation.load(std::memory_order_relaxed);
+	if ((observed >> 8) != generation)
+		return {"waiting", "GpuWorker.StatusWaiting"};
+	switch (RenderOutcome(observed & 255)) {
+	case RenderOutcome::presented: {
+		Pipe::Info r{};
+		if (state.visible.read(r) && state.pipe.fresh(r, r.width, r.height, Clock::now()))
+			return {"presented", "GpuWorker.StatusPresented"};
+		return {"stale", "GpuWorker.StatusStale"};
+	}
+	case RenderOutcome::stale:
+		return {"stale", "GpuWorker.StatusStale"};
+	case RenderOutcome::no_target:
+		return {"no_target", "GpuWorker.StatusNoTarget"};
+	case RenderOutcome::geometry:
+		return {"geometry", "GpuWorker.StatusGeometry"};
+	case RenderOutcome::color_space:
+		return {"color_space", "GpuWorker.StatusColorSpace"};
+	case RenderOutcome::effect:
+		return {"effect", "GpuWorker.StatusEffect"};
+	case RenderOutcome::fault:
+		return {"graphics_fault", "GpuWorker.StatusFault"};
+	default:
+		return {"waiting", "GpuWorker.StatusWaiting"};
+	}
+}
+void runtime_status(void *opaque, calldata_t *args)
+{
+	const auto r = runtime_reading(*static_cast<WorkerFilter *>(opaque));
+	calldata_set_string(args, "reason", r.reason);
+	calldata_set_string(args, "status", obs_module_text(r.locale));
+}
+bool refresh_runtime(obs_properties_t *props, obs_property_t *, void *opaque)
+{
+	auto *label = obs_properties_get(props, "runtime_status");
+	if (!label || !opaque)
+		return false;
+	obs_property_set_description(label,
+				     obs_module_text(runtime_reading(*static_cast<WorkerFilter *>(opaque)).locale));
+	return true;
+}
 void *create(obs_data_t *settings, obs_source_t *source)
 {
 	try {
@@ -306,6 +375,9 @@ void *create(obs_data_t *settings, obs_source_t *source)
 			"out int uploads, out int allocations, out int draws, out int completed, out int superseded, "
 			"out int replaced, out int rate, out int model_state, out int model_runs, out int model_errors, out bool model_bound, out int sample_width, out int sample_height, out int output_bpp)",
 			status, state.get());
+		proc_handler_add(obs_source_get_proc_handler(source),
+				 "void starter_gpu_worker_runtime_v1(out string reason, out string status)",
+				 runtime_status, state.get());
 		return state.release();
 	} catch (...) {
 		blog(LOG_ERROR, "[%s] Could not allocate/start GPU processing worker", STARTER_MODULE_ID);
@@ -362,9 +434,17 @@ void defaults(obs_data_t *settings)
 {
 	obs_data_set_default_int(settings, "rate", 5);
 }
-obs_properties_t *properties(void *)
+obs_properties_t *properties(void *opaque)
 {
 	auto *props = obs_properties_create();
+	if (opaque) {
+		auto *label = obs_properties_add_text(
+			props, "runtime_status",
+			obs_module_text(runtime_reading(*static_cast<WorkerFilter *>(opaque)).locale), OBS_TEXT_INFO);
+		obs_property_text_set_info_word_wrap(label, true);
+		obs_properties_add_button2(props, "runtime_refresh", obs_module_text("GpuWorker.Refresh"),
+					   refresh_runtime, opaque);
+	}
 	obs_properties_add_int_slider(props, "rate", obs_module_text("GpuWorker.Rate"), 0, 10, 1);
 #ifdef STARTER_ONNX_EDGE
 	obs_properties_add_path(props, "model", obs_module_text("GpuWorker.Model"), OBS_PATH_FILE, "ONNX (*.onnx)",
@@ -397,6 +477,7 @@ void render(void *opaque, gs_effect_t *)
 	auto *target = obs_filter_get_target(state.source);
 	if (!target || !obs_filter_get_parent(state.source)) {
 		state.visible.publish({});
+		state.observe(RenderOutcome::no_target, state.pipe.generation());
 		return;
 	}
 	const uint32_t width = obs_source_get_base_width(target);
@@ -420,9 +501,13 @@ void render(void *opaque, gs_effect_t *)
 		return;
 	}
 #endif
-	if (!rate || !starter::runtime::valid_frame_geometry(width, height) || space != GS_CS_SRGB ||
-	    gs_get_color_space() != GS_CS_SRGB || !effect || !gs_effect_get_param_by_name(effect, "image") ||
-	    !gs_effect_get_technique(effect, "Draw")) {
+	const auto unsupported =
+		!starter::runtime::valid_frame_geometry(width, height)      ? RenderOutcome::geometry
+		: space != GS_CS_SRGB || gs_get_color_space() != GS_CS_SRGB ? RenderOutcome::color_space
+		: !effect || !gs_effect_get_param_by_name(effect, "image") || !gs_effect_get_technique(effect, "Draw")
+			? RenderOutcome::effect
+			: RenderOutcome::waiting;
+	if (!rate || unsupported != RenderOutcome::waiting) {
 		if (state.supported) {
 			if (auto next = state.pipe.invalidate_if_current(state.epoch))
 				state.epoch = *next;
@@ -430,6 +515,7 @@ void render(void *opaque, gs_effect_t *)
 			state.supported = false;
 		}
 		state.visible.publish({});
+		state.observe(unsupported, state.epoch);
 		obs_source_skip_video_filter(state.source);
 		return;
 	}
@@ -543,9 +629,14 @@ void render(void *opaque, gs_effect_t *)
 								 : state.uploaded,
 							effect, width, height);
 			state.visible.publish(state.uploaded_info);
+			state.observe(RenderOutcome::presented, state.epoch);
 			state.draws.fetch_add(1, std::memory_order_relaxed);
 		} else {
 			state.visible.publish({});
+			state.observe(now < state.next_stage && !state.target ? RenderOutcome::fault
+				      : state.uploaded                        ? RenderOutcome::stale
+									      : RenderOutcome::waiting,
+				      state.epoch);
 			if (live)
 				starter::runtime::draw_sdr_rgba(live, effect, width, height);
 			else

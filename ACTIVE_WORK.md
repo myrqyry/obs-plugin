@@ -1630,3 +1630,25 @@ layout only, not a native full-size YUV camera capture. No new
 Windows/macOS, OBS32, hosted CI, live install or publication.
 Evidence /tmp/starter-portrait.8LajE4/. Next: deterministic synthetic
 ONNX fixtures with negative/nonfinite output qualification.
+
+## GPU worker runtime outcome (2026-12-07)
+
+Suite UX FP-06 partial: native Properties refresh and additive
+starter_gpu_worker_runtime_v1 report reason and localized status using
+generation-tagged atomic render outcome plus existing fresh-result,
+rate and model state. Unsupported geometry/color space and drawing
+effect, missing target, waiting, stale, disabled, zero-rate, graphics
+fault/backoff and optional model loading/error are distinguished.
+No processing, fallback, provider selection or resource ownership
+changes; no new GPU transfer or blocking status synchronization.
+RED generated real module lacks runtime status/procedure; GREEN
+disposable gpu-worker-filter generated project 5/5 CTests on Linux
+Mesa llvmpipe, including native module fixture and program pixels.
+Verified waiting/fresh/stale/disabled/zero-rate/over-budget reasons,
+actual non-sRGB source color-space rejection without additional stage,
+and native property refresh. The HDR-contract fixture does not
+qualify physical HDR pixels/devices. Generator 10/10, source archive
+privacy 1/1. Optional ONNX model loading/error, direct CUDA GL
+filter, async video filter, gpu-capture, other backends and live
+desktop presentation not newly qualified. No migration, install,
+or publication. Evidence: /tmp/starter-status.hlVdCs/{red,green}.log.

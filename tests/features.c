@@ -889,6 +889,13 @@ static void gpu_update_on_video_lane(obs_source_t *source, obs_data_t *settings)
 	struct gpu_update_request request = {source, settings};
 	obs_queue_task(OBS_TASK_GRAPHICS, gpu_apply_update, &request, true);
 }
+static enum gs_color_space capture_fixture_hdr(void *data, size_t count, const enum gs_color_space *preferred)
+{
+	(void)data;
+	(void)count;
+	(void)preferred;
+	return GS_CS_709_EXTENDED;
+}
 static void register_capture_fixture(void)
 {
 	const struct obs_source_info info = {
@@ -904,6 +911,10 @@ static void register_capture_fixture(void)
 		.video_render = capture_fixture_render,
 	};
 	obs_register_source(&info);
+	struct obs_source_info hdr = info;
+	hdr.id = "starter-test-gpu-hdr";
+	hdr.video_get_color_space = capture_fixture_hdr;
+	obs_register_source(&hdr);
 }
 #endif
 #ifdef STARTER_GPU_CAPTURE
@@ -1214,6 +1225,17 @@ static bool wait_worker_pixels(obs_source_t *input, obs_source_t *filter, uint32
 	fprintf(stderr, "GPU worker never presented expected result\n");
 	return false;
 }
+static bool worker_reason(obs_source_t *filter, const char *expected)
+{
+	calldata_t args = {0};
+	bool ok = proc_handler_call(obs_source_get_proc_handler(filter), "starter_gpu_worker_runtime_v1", &args);
+	const char *reason = calldata_string(&args, "reason");
+	ok = ok && reason && strcmp(reason, expected) == 0;
+	if (!ok)
+		fprintf(stderr, "Worker reason expected %s, got %s\n", expected, reason ? reason : "(missing)");
+	calldata_free(&args);
+	return ok;
+}
 static bool test_gpu_worker_filter(void)
 {
 	obs_source_t *input = obs_source_create_private("starter-test-gpu-input", "Worker input", NULL);
@@ -1228,17 +1250,29 @@ static bool test_gpu_worker_filter(void)
 		ok = worker_read(filter, &r) && !r.available && ok;
 		ok = check_pixels_with_tolerance(input, 16, 16, raw, 1) && ok;
 		ok = worker_read(filter, &r) && !r.available && r.staged == 1 && r.uploads == 0 && ok;
+		ok = worker_reason(filter, "waiting") && ok;
+		obs_properties_t *props = obs_source_properties(filter);
+		obs_property_t *status = props ? obs_properties_get(props, "runtime_status") : NULL;
+		obs_property_t *refresh = props ? obs_properties_get(props, "runtime_refresh") : NULL;
+		ok = status && refresh && ok;
 		ok = wait_worker_pixels(input, filter, 16, 16, gray, 0, &r) && ok;
+		ok = worker_reason(filter, "presented") && ok;
+		ok = status && refresh && obs_property_button_clicked(refresh, NULL) &&
+		     strstr(obs_property_description(status), "Fresh") && ok;
+		if (props)
+			obs_properties_destroy(props);
 		const long long first = r.sequence, allocations = r.allocations;
 		ok = wait_worker_pixels(input, filter, 16, 16, gray, first, &r) && ok;
 		ok = r.uploads >= 2 && r.allocations == allocations && allocations == 1 && ok;
 		// With no render calls, the uploaded result expires. Next draw is live.
 		os_sleep_ms(400);
 		ok = worker_read(filter, &r) && !r.available && ok;
+		ok = worker_reason(filter, "stale") && ok;
 		ok = check_pixels_with_tolerance(input, 16, 16, raw, 1) && ok;
 		ok = wait_worker_pixels(input, filter, 16, 16, gray, first, &r) && ok;
 		obs_source_set_enabled(filter, false);
 		ok = worker_read(filter, &r) && !r.available && ok;
+		ok = worker_reason(filter, "disabled") && ok;
 		ok = check_pixels_with_tolerance(input, 16, 16, raw, 1) && ok;
 		obs_source_set_enabled(filter, true);
 		ok = check_pixels_with_tolerance(input, 16, 16, raw, 1) && ok;
@@ -1266,6 +1300,7 @@ static bool test_gpu_worker_filter(void)
 			os_sleep_ms(10);
 		}
 		ok = r.rate == 0 && !r.available && check_pixels_with_tolerance(input, 24, 12, transparent, 1) && ok;
+		ok = worker_reason(filter, "rate_zero") && ok;
 		obs_data_set_int(control, "rate", 10);
 		gpu_update_on_video_lane(filter, control);
 		for (unsigned i = 0; i < 100; ++i) {
@@ -1289,7 +1324,18 @@ static bool test_gpu_worker_filter(void)
 			os_sleep_ms(10);
 		ok = check_pixels_with_tolerance(input, 1921, 1, raw, 1) && ok;
 		ok = worker_read(filter, &r) && !r.available && r.staged == staged && ok;
+		ok = worker_reason(filter, "geometry") && ok;
 		obs_source_filter_remove(input, filter);
+		obs_source_t *hdr = obs_source_create_private("starter-test-gpu-hdr", "HDR contract input", NULL);
+		if (hdr) {
+			obs_source_filter_add(hdr, filter);
+			(void)check_pixels_with_tolerance(hdr, 16, 16, raw, 1);
+			ok = worker_reason(filter, "color_space") && worker_read(filter, &r) && !r.available &&
+			     r.staged == staged && ok;
+			obs_source_filter_remove(hdr, filter);
+			obs_source_release(hdr);
+		} else
+			ok = false;
 	}
 	obs_data_release(control);
 	obs_data_release(settings);

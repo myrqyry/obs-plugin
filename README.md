@@ -562,6 +562,21 @@ lifetime observations. This demonstration does not run a neural model;
 replace the processing kernel and validate the actual model contract,
 memory budget and output timing for a derived implementation.
 
+Native filter Properties show the runtime outcome on open and on
+**Refresh runtime status**. The additive `starter_gpu_worker_runtime_v1`
+procedure returns a stable reason string and localized status text.
+Disabled and zero-rate processing, selected-model loading/error,
+unsupported frame geometry, unsupported color space, missing drawing
+effect or target, graphics fault, waiting, stale result and fresh
+result submission are distinguished. In particular, this worker accepts
+SDR sRGB input and render space only, and bypasses other color spaces.
+The render observation is tagged with the existing pipeline generation,
+and a previously submitted result cannot be described as fresh after
+expiry. The status is a point-in-time diagnostic, not proof of continuous
+processing, display scanout or hardware inference. No GPU readback,
+blocking lock, or logging is added for status publication; the original
+counters and procedure remain unchanged.
+
 ### Optional local ONNX image model profiles
 
 The gpu-worker-filter can execute real local PiDiNet, MODNet,
