@@ -15,18 +15,18 @@ engine when ready. This is a developer template, not an end-user OBS plugin.
   worker presentation, and an optional native scene dock.
 - [Use local Rust SIMD](#optional-rust-simd-pixel-core) for reusable
   pixel processing and tensor preparation, or keep the C++ fallback.
-- [Run local ONNX models](#optional-local-onnx-edge-model-mode) with explicit
+- [Run local ONNX models](#optional-local-onnx-image-model-profiles) with explicit
   CPU/CUDA selection, optional persistent CUDA tensors, and the
-  [direct NVIDIA OpenGL filter](#direct-cuda-opengl-edge-filter).
+  [direct NVIDIA OpenGL filter](#direct-cudaopengl-model-filter).
 - [Qualify and package](#shared-ci) through pinned shared CI, or retain
   the upstream build path. See the [engineering guide](docs/ENGINEERING_GUIDE.md)
   and [portable skills](skills/README.md) for architecture and lifecycle patterns.
 
 **Current qualification:** native Linux OBS 32.2.0 and 33.0.3, real
 libobs loading and installed-module probes, physical NVIDIA CUDA/OpenGL
-inference, and dependency-free C++ controls. Hosted Windows x64 and
-macOS ARM64/Intel OBS 32.2.0 and 33.0.3 headless loading, audio,
-logging and package verification passed. Full graphics/desktop
+inference, and dependency-free C++ controls. Under the previous shared CI
+pin, hosted Windows x64 and macOS ARM64/Intel OBS 32.2.0 and 33.0.3
+headless loading, audio, logging and package verification passed. Full graphics/desktop
 qualification on those hosts remains separate. Rust, ONNX, and CUDA/OpenGL are opt-in,
 not requirements of a minimal plugin. The original upstream OBS 31.1.1
 dependency path remains available.
@@ -45,7 +45,9 @@ dependency path remains available.
 
 ## Quick Start
 
-An absolute bare-bones [Quick Start Guide](https://github.com/obsproject/obs-plugintemplate/wiki/Quick-Start-Guide) is available in the wiki.
+Start with [Create a new plugin](#create-a-new-plugin) and
+[Local tests on Linux](#local-tests-on-linux). For the original template
+workflow, see the [upstream Quick Start Guide](https://github.com/obsproject/obs-plugintemplate/wiki/Quick-Start-Guide).
 
 ## Documentation
 
@@ -61,8 +63,8 @@ Suggested reading to get up and running:
 
 Default GitHub Actions workflows are available for the following repository actions:
 
-* `push`: Run for commits or tags pushed to `master` or `main` branches.
-* `pr-pull`: Run when a Pull Request has been pushed or synchronized.
+* `push`: Run on pushes to `master`, `main`, or `release/**`, and on tag pushes.
+* `pr-pull`: Run for pull requests targeting `master` or `main`, excluding Markdown-only changes; also supports manual dispatch.
 * `dispatch`: Run when triggered by the workflow dispatch in GitHub's user interface.
 * `build-project`: Builds the actual project and is triggered by other workflows.
 * `check-format`: Calls the immutable shared-CI formatting workflow to check all tracked C/C++/CUDA and CMake files with pinned clang-format 19.1.1 and gersemi 0.21.0.
@@ -71,11 +73,18 @@ The workflows make use of GitHub repository actions (contained in `.github/actio
 
 ### Retrieving build artifacts
 
-Successful builds on GitHub Actions will produce build artifacts that can be downloaded for testing. These artifacts are commonly simple archives and will not contain package installers or installation programs.
+Download artifacts from the Actions run. The legacy build requests
+installer packaging on pushes and on PRs labeled `Seeking Testers`;
+Windows packaging produces a ZIP. [Shared CI](#shared-ci) produces
+qualification archives separately from the legacy release workflow.
 
 ### Building a Release
 
-To create a release, an appropriately named tag needs to be pushed to the `main`/`master` branch using semantic versioning (e.g., `12.3.4`, `23.4.5-beta2`). A draft release will be created on the associated repository with generated installer packages or installation programs attached as release artifacts.
+Push a tag of the form `X.Y.Z`, `X.Y.Z-beta` or `X.Y.Z-rc`, with
+an optional numeric suffix for `beta` or `rc` (e.g., `23.4.5-beta2`).
+After a successful legacy build, the tag workflow creates a draft release
+with the generated packages and checksums. The tag gate does not check
+which branch contains the tagged commit.
 
 ## Signing and Notarizing on macOS
 
@@ -85,8 +94,8 @@ Basic concepts of codesigning and notarization on macOS are explained in the cor
 
 This maintained starter adds a checked project generator and an opt-in
 shared CI qualification path. The original template's Windows/macOS
-bootstrap and release workflows remain available; the new shared
-adapters passed hosted OBS 32 and 33 headless qualification. The legacy dependency pin is unchanged.
+bootstrap and release workflows remain available with the OBS 31.1.1
+dependency pin. See [Shared CI](#shared-ci) for hosted qualification status.
 
 ### Create a new plugin
 
@@ -144,21 +153,29 @@ Install compatible OBS development headers, CMake 3.28+, Ninja and Xvfb.
 
 Use an explicit SDK config with `-Dlibobs_DIR=/path/to/sdk/lib/cmake/libobs`
 to select a different installed SDK. Do not replace the system's runtime
-libraries. The tests check formatting and allocation failure, localized
-metadata, and loading/initializing/unloading the real module with libobs.
-They do not certify the full OBS frontend, render or device behavior.
+libraries. The baseline suite checks logging format and allocation failure,
+portable runtime primitives, real libobs audio handoff, and real module
+load/init/unload with localized metadata. Selected features can exercise
+additional media or widget paths; the suite does not certify the full OBS
+desktop or hardware behavior.
 
 ### Shared CI
 
 The **Shared OBS starter qualification** workflow
 uses the existing [obs-plugin-ci](https://github.com/myrqyry/obs-plugin-ci)
-engine at immutable revision [`d6f3a2e`](https://github.com/myrqyry/obs-plugin-ci/commit/d6f3a2eac8057c805358daf2ec08b40be918f435), whose shared contract tests passed on all four hosted platforms. On PRs and main/master pushes it targets Linux OBS 32.2.0; manual dispatch defaults to both 32.2.0 and 33.0.3,
-uses fingerprinted SDK caching and verifies each staged module with the
-appropriate libobs before packaging. It includes the GPL license and
-locale data and produces checksum-verified test archives; it does not
-publish a release. The exact engine passed a local OBS 32.2.0 build/package/load pilot with an observed build receipt. The hosted OBS 32.2.0 Rust-enabled focused qualification passed ([run 46582604284](https://github.com/myrqyry/obs-plugin/actions/runs/46582604284)); hosted Linux OBS 33 remains separate; Windows/macOS OBS 32 and 33 headless qualification passed. The original
-legacy workflow is intentionally not removed until the corresponding
-platform contracts have been qualified.
+engine at candidate immutable revision [`b3f5169`](https://github.com/myrqyry/obs-plugin-ci/commit/b3f51698af8ba4019a5f567d9565617abaa3ab71).
+Hosted qualification of this pin is pending; see the previous-pin runs
+below and the [candidate checkpoint](ACTIVE_WORK.md#2026-12-04--shared-native-staged-module-gate).
+PRs and pushes for `main` or `master` target Linux OBS 32.2.0, excluding
+Markdown-only changes. Manual dispatch defaults to Linux
+OBS 32.2.0 and 33.0.3. Linux uses fingerprinted SDK caching, and each
+leg verifies its staged module with matching libobs before packaging.
+The workflow includes the GPL license and locale data in checksum-verified
+test archives; it does not publish a release. Under the previous `d6f3a2e`
+pin, hosted Linux OBS 32.2.0 passed Rust-enabled focused qualification
+([run 46582604284](https://github.com/myrqyry/obs-plugin/actions/runs/46582604284));
+hosted Linux OBS 33 remains separate. The legacy workflow remains
+available while the replacement platform contracts are qualified.
 
 The default Linux matrix (both local and hosted) is pairwise:
 minimal, all features, every singleton and every all-but-one
@@ -186,21 +203,21 @@ The pinned engine owns SDK acquisition, native generation, archive
 verification, architecture checks and macOS ad-hoc signing.
 The starter's native adapter enables `STARTER_ENABLE_HEADLESS_TESTS`
 and requires four CTests: `runtime-primitives`, `logging-format`,
-`runtime-obs-audio`, and `module-load`. It runs these against the
-pinned SDK and its dependency paths, with an isolated test profile.
+`runtime-obs-audio`, and `module-load`. The pinned engine supplies the
+SDK/dependency loader paths and isolated profile environment and runs
+exactly these CTests in `RelWithDebInfo`.
 The module probe opens the privately staged module and checks locale
 metadata and selected/unselected registration. The native stage is
 published only when every required test passes; missing, skipped,
-disabled or failed tests are rejected by the JUnit gate. The macOS
-probe uses an ad-hoc signed staged bundle. This tests libobs and
+disabled or failed tests are rejected by the shared inventory and JUnit
+gate. The macOS probe uses an ad-hoc signed staged bundle. This tests libobs and
 audio without creating a graphics context or starting the OBS
 desktop. Full video, Qt frontend and hardware tests remain separate.
-The headless mode and full media regression passed local Linux
-qualification. [Hosted OBS 32 native run 46589009116](https://github.com/myrqyry/obs-plugin/actions/runs/46589009116)
-passed on Windows x64, Apple Silicon and Intel macOS, including this
-headless gate and native packaging. [Hosted OBS 33 native run 46657913492](https://github.com/myrqyry/obs-plugin/actions/runs/46657913492)
-passed the same three native targets at revision 9a6727f. Subsequent
-runtime changes still require their own native qualification.
+The candidate gate passed all four staged tests locally on Linux with
+OBS 32.2.0. Under the previous pin, [hosted OBS 32 native run 46589009116](https://github.com/myrqyry/obs-plugin/actions/runs/46589009116)
+passed on Windows x64, Apple Silicon and Intel macOS, including headless
+tests and native packaging. [Hosted OBS 33 native run 46657913492](https://github.com/myrqyry/obs-plugin/actions/runs/46657913492)
+passed the same three native targets at starter revision `9a6727f`.
 
 The native adapter sets `STARTER_EXTERNAL_SDK_VERSION` to the selected
 exact OBS version. Supply explicit `libobs_DIR` and (when needed)
@@ -217,8 +234,9 @@ Local contract tests with the exact pinned engine:
 ```sh
 OBS_CI_ENGINE_ROOT=/path/to/pinned/obs-plugin-ci python3 tests/test_native_adapter.py
 ```
-These six target/version staging fixtures are not binary compilation
-or runtime evidence by themselves; use the hosted results above.
+The suite covers six target/version layouts, planner selection, SDK paths,
+and gate rejection cases. These fixtures do not compile or load native
+target binaries; see the qualification evidence above.
 
 For any plugin with additional assets or registration behavior, extend the
 caller-specific stage and runtime checks rather than relying on this empty
@@ -278,8 +296,8 @@ The generated source keeps the feature recipes available for extension.
 Source IDs derive from the module name; do not rename a published ID
 without a deliberate scene migration.
 
-`python3 tests/test_feature_matrix.py` exercises every combination in an
-isolated Linux build/install directory using the actual libobs audio
+`python3 tests/test_feature_matrix.py` exercises the [selected matrix profile](#shared-ci)
+in isolated Linux build/install directories using the actual libobs audio
 filter chain and OpenGL pixel readback. The shared Linux caller runs it
 against its selected SDK. For a relocated Linux SDK, set
 `OBS_TEMPLATE_LIBOBS_DIR` to its CMake libobs package and set the matching
@@ -698,10 +716,10 @@ ready, 4 error), `model_runs` and `model_errors`. Session readiness
 does not prove completed or presented work; observe the existing
 freshness and upload/draw fields.
 
-For actual-model qualification set all of:
-`STARTER_TEST_ONNX_RUNTIME`, `STARTER_TEST_ONNX_MODEL`,
-and `STARTER_TEST_ONNX_PROVIDER=cpu` or `cuda` when configuring with
-ENABLE_TESTS. Both file paths must be supplied together. CTest then
+For actual-model qualification, configure with `ENABLE_TESTS=ON` and
+supply both `STARTER_TEST_ONNX_RUNTIME` and `STARTER_TEST_ONNX_MODEL`
+(the PiDiNet model). `STARTER_TEST_ONNX_PROVIDER` defaults to `cpu`;
+set it to `cuda` to qualify the CUDA path. CTest then
 runs real model calls and compares normal OBS program output against
 a separate execution of that model, including invalid-path live
 bypass and reload. Without those paths, the native tests do not
@@ -1230,10 +1248,9 @@ automatically dispatched by the libobs-only shared CI environment.
 
 ### Managed package installation and rollback
 
-Use the shared `obs-plugin-ci/scripts/install_package.py` installer,
-available in the published shared engine revision `d6f3a2e` (introduced
-in commit `5062311`). See that repository's managed Linux deployment
-section. It consumes the verified binary archive and adjacent checksum,
+Use the shared `obs-plugin-ci/scripts/install_package.py` installer.
+See the engine's [managed Linux package deployment guide](https://github.com/myrqyry/obs-plugin-ci/blob/b3f51698af8ba4019a5f567d9565617abaa3ab71/README.md#managed-linux-package-deployment-local-opt-in)
+for commands and supported targets. It consumes the verified binary archive and adjacent checksum,
 defaults to a plan, requires explicit stopped-profile application and
 maintains an owned-file manifest. It refuses unmanaged previous trees
 rather than deleting unknown files, and retains rollback trees outside
@@ -1279,9 +1296,10 @@ latency independently. A full ring does not make an overloaded pipeline
 stable. A three-slot 1080p RGBA8 mailbox costs about 23.73 MiB of raw
 payload, excluding staging, textures and overhead.
 
-For the three video processors, pixel storage starts empty. Each
-private slot fits the active tightly packed RGBA byte count on first
-use or size change, then reuses it until that size changes again.
+For the capture, rendered worker and async video filters, pixel storage
+starts empty. Each private slot fits the active packed byte count for
+its format on first use or size change, then reuses it until that size
+changes again.
 Resizing cannot touch a slot leased by the other lane; older large
 slots shrink only when recycled. First use and changing geometry
 can allocate on a video/graphics callback and may stall; do not use
@@ -1303,7 +1321,7 @@ allocator overhead, OBS cache, textures or model memory):
 | 640×360 | 2.64 MiB | 5.27 MiB | 6.15 MiB |
 | 1920×1080 | 23.73 MiB | 47.46 MiB | 55.37 MiB |
 
-The Linux CTest floor is now five. `runtime-primitives` covers ordered
+The shared Linux caller requires at least five CTests. `runtime-primitives` covers ordered
 concurrent handoff, blocked reader/overflow, coherent snapshots, superseded
 frames, generation and monotonic recovery. `runtime-obs-audio` uses a real
 libobs audio source capture callback to copy planar stereo samples into

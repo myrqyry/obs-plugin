@@ -82,7 +82,7 @@ class NativeAdapter(unittest.TestCase):
             (work / "build").mkdir()
             # Actual empty CTest project is rejected after private staging.
             with patch.object(hook, "native_test_environment", return_value=os.environ.copy()):
-                with self.assertRaises(subprocess.CalledProcessError):
+                with self.assertRaises((ValueError, subprocess.CalledProcessError)):
                     hook.stage(ROOT, installed, stage, "windows-x64", "32.2.0")
             self.assertFalse(stage.exists())
             self.assertFalse(list(work.glob("starter-native-stage-*")))
@@ -100,8 +100,8 @@ class NativeAdapter(unittest.TestCase):
                 profile = work / "profile"
                 profile.mkdir(exist_ok=True)
                 env = hook.native_test_environment(work, target, "32.2.0", profile)
-                self.assertEqual(env["HOME"], str(profile))
-                self.assertEqual(env["APPDATA"], str(profile / "appdata"))
+                self.assertEqual(env["HOME"], str(profile.resolve()))
+                self.assertEqual(env["APPDATA"], str(profile.resolve() / "appdata"))
                 if target == "windows-x64":
                     self.assertIn(str((work / "sdk/bin/64bit").resolve()), env["PATH"].split(os.pathsep))
                 else:

@@ -1,12 +1,10 @@
 """Native package staging hook for the immutable shared OBS CI engine."""
 import json
-import os
 from pathlib import Path
 import plistlib
 import shutil
-import subprocess
 import tempfile
-import xml.etree.ElementTree as ET
+import native_ctest
 
 from native_caller import layout, verify_payload
 import native_sdk as sdk
@@ -103,42 +101,17 @@ def stage_payload(root, installed, payload, target, version):
 def native_test_environment(work, target, version, profile):
     prefix = work / "sdk"
     deps = sdk.dependency_dirs(work / ("obs-studio-" + version), target, version)
-    env = os.environ.copy()
-    env.update(HOME=str(profile), USERPROFILE=str(profile),
-               APPDATA=str(profile / "appdata"), LOCALAPPDATA=str(profile / "localappdata"),
-               XDG_CONFIG_HOME=str(profile / "config"), XDG_DATA_HOME=str(profile / "data"),
-               XDG_CACHE_HOME=str(profile / "cache"))
-    roots = [prefix, *deps]
-    def existing(paths):
-        return os.pathsep.join(str(p.resolve()) for p in paths if p.is_dir())
-    if target == "windows-x64":
-        dirs = existing(p / rel for p in roots for rel in ("bin/64bit", "bin", "lib"))
-        env["PATH"] = os.pathsep.join(filter(None, (dirs, env.get("PATH", ""))))
-    elif target.startswith("macos-"):
-        env["DYLD_FRAMEWORK_PATH"] = existing(p / rel for p in roots for rel in ("Frameworks", "lib"))
-        env["DYLD_LIBRARY_PATH"] = existing(p / rel for p in roots for rel in ("lib", "bin", "Frameworks"))
-    else:
-        raise ValueError("Unsupported native test host")
-    return env
+    return sdk.library_environment(prefix, deps, target, profile=profile)
 
 
 def verify_headless_tests(build, binary, data, environment):
-    required = {"runtime-primitives", "logging-format", "runtime-obs-audio", "module-load"}
+    required = ("runtime-primitives", "logging-format", "runtime-obs-audio", "module-load")
     env = {**environment, "STARTER_TEST_MODULE_BINARY": str(binary.resolve()),
            "STARTER_TEST_MODULE_DATA": str(data.resolve())}
     with tempfile.TemporaryDirectory(prefix="starter-native-ctest-") as tmp:
-        report = Path(tmp) / "junit.xml"
-        subprocess.run(["ctest", "--test-dir", str(build), "-C", "RelWithDebInfo",
-                        "-R", "^(" + "|".join(sorted(required)) + ")$", "--output-on-failure",
-                        "--no-tests=error", "--output-junit", str(report)],
-                       env=env, check=True, timeout=120)
-        cases = ET.parse(report).findall(".//testcase")
-        if (len(cases) != len(required) or {c.get("name") for c in cases} != required
-                or any(c.get("status") in ("notrun", "disabled")
-                       or any(c.find(tag) is not None for tag in ("failure", "error", "skipped"))
-                       for c in cases)):
-            raise ValueError("Required native headless CTests did not all pass")
-        print("Verified native headless logging, runtime, audio and staged module CTests", flush=True)
+        native_ctest.run(build, Path(tmp) / "evidence", "RelWithDebInfo", len(required),
+                         required=required, select_required=True, env=env)
+    print("Verified native headless logging, runtime, audio and staged module CTests", flush=True)
 
 
 def stage(root, installed, payload, target, version):
