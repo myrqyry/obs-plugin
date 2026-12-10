@@ -354,6 +354,7 @@ void *create(obs_data_t *settings, obs_source_t *source)
 			status, s.get());
 		return s.release();
 	} catch (...) {
+		blog(LOG_ERROR, "[%s] Could not allocate/start CUDA GL filter", STARTER_MODULE_ID);
 		return nullptr;
 	}
 }

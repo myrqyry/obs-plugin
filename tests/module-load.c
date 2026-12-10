@@ -3,6 +3,72 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef STARTER_TEST_CUDA_CREATE_FAILURE
+#include <dlfcn.h>
+#include <errno.h>
+#include <pthread.h>
+#include <util/base.h>
+
+// Test executable only: fail one thread creation on the calling lane.
+// No production fault-injection setting or process-wide resource exhaustion.
+static _Thread_local bool reject_thread;
+static _Thread_local unsigned rejected_threads;
+static _Thread_local unsigned create_diagnostics;
+__attribute__((visibility("default"))) int pthread_create(pthread_t *thread, const pthread_attr_t *attr,
+							  void *(*entry)(void *), void *arg)
+{
+	if (reject_thread) {
+		reject_thread = false;
+		++rejected_threads;
+		return EAGAIN;
+	}
+	typedef int (*create_fn)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
+	create_fn real_create = NULL;
+	void *symbol = dlsym(RTLD_NEXT, "pthread_create");
+	if (!symbol)
+		return EAGAIN;
+	memcpy(&real_create, &symbol, sizeof(real_create));
+	return real_create(thread, attr, entry, arg);
+}
+
+static void capture_create_error(int level, const char *format, va_list args, void *param)
+{
+	(void)param;
+	char message[1024];
+	vsnprintf(message, sizeof message, format, args);
+	if (level == LOG_ERROR && strstr(message, "[" STARTER_MODULE_ID "] Could not allocate/start CUDA GL filter"))
+		++create_diagnostics;
+}
+
+static bool test_cuda_create_failure(void)
+{
+	log_handler_t previous;
+	void *param;
+	base_get_log_handler(&previous, &param);
+	base_set_log_handler(capture_create_error, NULL);
+	reject_thread = true;
+	obs_source_t *failed = obs_source_create_private(STARTER_MODULE_ID ".cuda-gl-edge", "Failure probe", NULL);
+	reject_thread = false;
+	calldata_t args = {0};
+	// libobs may return an instance with null plugin data on create failure.
+	bool failed_has_proc = failed &&
+			       proc_handler_call(obs_source_get_proc_handler(failed), "starter_cuda_gl_edge_v1", &args);
+	calldata_free(&args);
+	obs_source_release(failed);
+	base_set_log_handler(previous, param);
+	obs_source_t *recovered = obs_source_create_private(STARTER_MODULE_ID ".cuda-gl-edge", "Recovery probe", NULL);
+	calldata_t status = {0};
+	bool recovered_has_proc = recovered && proc_handler_call(obs_source_get_proc_handler(recovered),
+								 "starter_cuda_gl_edge_v1", &status);
+	calldata_free(&status);
+	obs_source_release(recovered);
+	bool ok = rejected_threads == 1 && create_diagnostics == 1 && !failed_has_proc && recovered_has_proc;
+	fprintf(stderr, "CUDA GL create failure: %s (rejected=%u diagnostic=%u failed_proc=%d recovered=%d)\n",
+		ok ? "PASS" : "FAIL", rejected_threads, create_diagnostics, failed_has_proc, recovered_has_proc);
+	return ok;
+}
+#endif
+
 static bool registered_type(const char *suffix, bool filter)
 {
 	const char *id;
@@ -123,6 +189,10 @@ int main(int argc, char **argv)
 	fprintf(stderr, "Module registration and locale: PASS\n");
 #ifdef STARTER_HAS_FEATURES
 	int features_result = test_starter_features(missing_effect);
+#ifdef STARTER_TEST_CUDA_CREATE_FAILURE
+	if (!features_result && !test_cuda_create_failure())
+		features_result = 7;
+#endif
 	obs_shutdown();
 	return features_result;
 #else

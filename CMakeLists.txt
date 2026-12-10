@@ -342,6 +342,11 @@ if(ENABLE_TESTS OR STARTER_ENABLE_HEADLESS_TESTS)
     endif()
     if(STARTER_ENABLE_CUDA_GL_EDGE)
       target_compile_definitions(template-module-test PRIVATE STARTER_CUDA_GL_EDGE)
+      if(ENABLE_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_definitions(template-module-test PRIVATE STARTER_TEST_CUDA_CREATE_FAILURE)
+        target_link_libraries(template-module-test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+        set_target_properties(template-module-test PROPERTIES ENABLE_EXPORTS ON)
+      endif()
     endif()
     add_test(
       NAME module-load

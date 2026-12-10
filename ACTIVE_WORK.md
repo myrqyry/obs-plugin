@@ -1696,3 +1696,19 @@ fatal CUDA fault or sanitizer qualification. The optional create()
 diagnostic in cuda-gl-edge remains a minor observability improvement,
 not a stub; its nullptr failure contract is retained. No live install,
 production plugin migration or push. Preserve untracked repomix input.
+
+### CUDA creation diagnostic follow-up
+
+Added the same bounded LOG_ERROR startup diagnostic as the other worker
+features. No change to nullptr failure contract, worker ownership or
+provider selection. Real generated Linux OBS 32.2.0 module regression
+injects one EAGAIN from pthread_create on the test calling thread only;
+interposition is confined to the optional CUDA-enabled test executable,
+not the installed module or minimal probe. Initial harness symbol was
+hidden by compiler defaults; explicit test symbol visibility established
+RED (rejected=1, diagnostic=0, failed_proc=0, recovered=1), then GREEN
+(rejected=1, diagnostic=1, failed_proc=0, recovered=1). Actual staged
+module also passes. CUDA-enabled gpu-worker-filter and minimal native
+suites 5/5 each, generator 10/10, source privacy 1/1. No new physical
+GPU model inference, sanitizer or non-Linux qualification; no live
+installation or publication. Untracked Repomix input preserved.
