@@ -1666,3 +1666,33 @@ privacy 1/1. Optional ONNX model loading/error, direct CUDA GL
 filter, async video filter, gpu-capture, other backends and live
 desktop presentation not newly qualified. No migration, install,
 or publication. Evidence: /tmp/starter-status.hlVdCs/{red,green}.log.
+
+## 2026-12-10 — Completeness audit reconciliation
+
+The supplied static 178-file snapshot reported no production stubs.
+Retain intentional generator metadata tokens, test-only fault injection,
+and optional/platform-specific test gates. No functional replacement is
+justified by this report. The live checkout is 16a8566; do not confuse
+compile/registration with runtime model or desktop qualification.
+
+Hosted shared CI pin b3f5169: December 8 run 48082147514 passed plan,
+Linux engine, OBS 32.2.0 qualification and collector. Non-Linux shared
+legs were skipped. Legacy run 48082147384 passed format, Linux and
+Windows builds; macOS was cancelled. No claim of a complete native matrix.
+
+Fresh disposable generated builds on explicit distro OBS 32.2.0:
+minimal 5/5, all nine features 6/6, all nine with CUDA 12.9 sm_75,
+ORT API 17 headers and Rust pixels 7/7. Each actual staged module loaded
+and passed its isolated module probe. CUDA variant qualifies build,
+registration and baseline runtime tests, not fresh physical interop
+or model inference: no model/ORT runtime test inputs supplied. Python
+generator 10/10, buildspec 3/3, profile 4/4, planner 2/2, cache 7/7,
+source privacy 1/1, native adapter 7/7 against exact pinned engine,
+SDK identity/invalid manifest 2/2. The pinned-engine fixture initially
+omitted its workflow file; corrected. Full explicit SDK configuration
+required frontend and Qt package paths, supplied before successful build.
+No new full pairwise/exhaustive matrix, Windows/macOS desktop/graphics,
+fatal CUDA fault or sanitizer qualification. The optional create()
+diagnostic in cuda-gl-edge remains a minor observability improvement,
+not a stub; its nullptr failure contract is retained. No live install,
+production plugin migration or push. Preserve untracked repomix input.

@@ -3,9 +3,10 @@
 These are reusable design constraints distilled from the OBS-specific Meristem
 skills and actual Loam plugins. They are not a substitute for the installed
 SDK, project-specific requirements, or tests. Start with the applicable
-profile rather than copying a mature plugin wholesale. The template contains
-only the minimal native module today; the profiles below describe how to
-extend it, not shipped archetypes.
+profile rather than copying a mature plugin wholesale. The default generated module remains minimal. Nine composable feature
+archetypes and explicitly enabled Rust/ONNX/CUDA options are available;
+the profiles below describe engineering constraints, not universal runtime
+qualification or a promise of additional shipped features.
 
 ## All native plugins
 
