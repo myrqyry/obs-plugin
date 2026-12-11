@@ -1,0 +1,85 @@
+# Fleet runtime adoption — reconciliation baseline (2026-12-11)
+
+Outcome sought: fix reusable native plugin mechanisms once, then propagate
+qualified, revision-pinned source to independent consumers. This is an adoption
+backlog and evidence receipt, not a claim that migrations have shipped.
+
+## Existing ownership and observed baseline
+
+- `myrqyry/obs-plugin`, `src/runtime/`, is the starter's existing canonical
+  runtime suite. Inspected HEAD `59b8926902f5d202914c1637933482116667c610`;
+  most recent commit touching that directory was
+  `d987486fd63c13531a1fa6ad22dcbea055113f1a`. All 23 headers in Pluginarium
+  matched the starter byte for byte. Do not create another runtime repository
+  or declare Pluginarium the source of truth for these copies.
+- `asset-worker.hpp` also matched Streaming Media Source byte for byte.
+  Unscene and HyperShader shared a second hash; inspected diff and comparison
+  after whitespace removal found formatting-only differences. The exact
+  starter SHA-256 is `4fbf81dde933277fc0e1ed98fcae6f975e37b2a4378fb4f25eb3c50ca62d9084`;
+  the formatted variant is `127e4c4ea92de6c3aeaa13bbbc139091ec160769f0bb96616bf6658ae5073da2`.
+  Whitespace removal is NOT a general-purpose code-equivalence or integrity
+  test. Use exact committed bytes for future pinned snapshots.
+- `RealtimeSnapshot`: starter and Pluginarium match; HyperDSP is the source
+  of the original mechanism, but its visitor returns a boolean, whereas the
+  starter visitor is required to be noexcept and success denotes a lease.
+  Preserve callback semantics using a consumer adapter if migrating. Neither
+  telemetry mechanism is appropriate for guaranteed control delivery.
+- `RealtimeHandoff`: HyperDSP `d7f4662` and Sound `6d75341` have the same
+  tagged ownership pattern but different null semantics (HyperDSP ignores
+  null; Sound publishes it). Verify call sites, desired reset/clear semantics,
+  destruction lane, alignment and per-file grant before extracting. HyperDSP
+  has a GPLv2 license file; Sound explicitly declares GPL-3.0-or-later.
+  Do not assume an upgrade grant from an unmarked header.
+- Existing source-vendoring precedent: Unscene owns shared-inspector;
+  Aftermarket records commit/path/SHA-256 in `src/shared-inspector/origin.json`
+  and refreshes via `scripts/sync-shared-inspector.py`. Renderloom owns shared
+  Synapse contracts; Aftermarket snapshots them without module dependencies.
+  `obs-plugin-ci` already owns common SDK, package and verification machinery.
+
+## Adoption sequence (proposed, not implemented)
+
+1. Runtime provenance: extend the existing committed-source snapshot pattern
+   to starter runtime, initially AssetWorker in the four consumers above.
+   Record source path, immutable revision, license and exact digest. Make
+   drift checks deterministic/offline and update explicit; do not fetch moving
+   branches or create mandatory plugin load-order dependencies. Avoid local
+   formatting of vendored snapshots or explicitly isolate that policy.
+2. RealtimeSnapshot and Handoff: preserve public caller contracts, add
+   deterministic ownership/retirement, null/reset and contention tests; use
+   the starter's existing portable test target and consumer adapters. Qualify
+   real callbacks, destruction and sanitizers before migrating GPU/ML filters.
+3. Review remaining runtime adoption against actual render/audio/worker lanes:
+   graphics scopes, captured RGBA, worker wake/generation, CUDA driver/interop,
+   epoch audio recovery, weak sidechain observation, frame/audio mailboxes,
+   revision activity and value modulation. Keep GPU resources on their owner
+   lane; do not substitute different queue/drop/clock policies just for reuse.
+4. Separate platform and Qt families: inspect file-reader/archive and child
+   process contracts before extracting portable components; review InitGuard
+   identity, cross-platform behavior and recovery policy. Reuse theme icon,
+   popup, motion, color, dock attachment and preset code only with verified
+   Qt/OBS lifetime behavior and license compatibility. Keep UI host state in
+   the consumer. Assign a single owner per family after source review.
+5. Synapse interop: keep optional action/color/chat/media-health contracts in
+   the existing owner layer, with compatibility adapters and real producer/
+   consumer probes. Shared CI should absorb reusable staged GPU pixel probes,
+   leak accounting, teardown checks, asset pinning and nested signing rather
+   than a second CI engine. Verify target-specific package and license rules.
+
+The later candidates are supplied audit leads; this pass did not establish
+that their proposed consumers actually need each change. In particular,
+process supervisors with different IPC/lifetime models must not be collapsed
+into one API without demonstrating equivalent behavior. Keep public/private
+checkout boundaries and original file grants. GPL-3.0-only and ELv2 material
+must not be assumed compatible with GPL-2.0-only consumers.
+
+## Verification and continuation
+
+On the inspected starter checkout, `cmake --build build_local --target
+ template-runtime-test -j 2` completed, and `ctest --test-dir build_local -R
+ '^runtime-primitives$' --output-on-failure` passed 1/1. The existing test
+covers AssetWorker latest-wins, fair slots, retries, cancellation and stop.
+This was a current portable baseline, not consumer integration or sanitizer
+qualification. No production plugin source or deployed module was changed.
+No large new build tree was allocated due to constrained Linux disk headroom.
+The next implementation slice is revision-pinned runtime propagation and
+consumer qualification, not another generic starter library.

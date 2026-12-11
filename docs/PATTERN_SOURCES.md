@@ -140,3 +140,5 @@ tests/native/qt-commander-layout.py and December 3 screenshots:
 private OBS profile/display, exact native object lookup, visible-state
 checks and Qt Commander screenshots. Distilled into the UI skill lane;
 no universal native-window automation or UI screenshot runtime added.
+
+Fleet adoption baseline and remaining cross-repository candidates: [RUNTIME_ADOPTION.md](RUNTIME_ADOPTION.md).
