@@ -83,3 +83,55 @@ qualification. No production plugin source or deployed module was changed.
 No large new build tree was allocated due to constrained Linux disk headroom.
 The next implementation slice is revision-pinned runtime propagation and
 consumer qualification, not another generic starter library.
+
+## Implemented first adoption slice (2026-12-11)
+
+The maintainer-only tool is now tools/runtime-pins.py. Its test is
+tools/test_runtime_pins.py. It uses the canonical local starter Git checkout,
+not the current working-tree bytes or a network fetch. A consumer keeps
+src/runtime/origin.json with a schema, repository URL, and per-header exact
+commit and SHA-256. The path is always src/runtime/<header>. Existing source
+license notices are retained byte-for-byte; the manifest does not invent an
+SPDX grant for unmarked files.
+
+Examples (run from the canonical starter checkout):
+
+    python3 tools/runtime-pins.py check --consumer ../unscene
+    python3 tools/runtime-pins.py pin --consumer ../unscene \
+        --revision 59b8926902f5d202914c1637933482116667c610 \
+        --header asset-worker.hpp
+
+Use a full commit ID. For a new pin, bytes must already match unless a
+reviewed exact current consumer digest is provided with
+--baseline HEADER=SHA256. The baseline exception is for initial enrollment
+only, not an override for later drift. The tool refuses dirty selected paths,
+invalid manifests, mismatching source or consumer digests, and unrelated
+source origins. It preflights all selected files before writes; replacement
+is atomic per file, not a cross-file transaction. Review the consumer diff,
+run its relevant tests, then commit source and manifest together.
+
+Local fleet audit:
+
+    for c in pluginarium unscene obs-streaming-media hypershader; do
+        python3 tools/runtime-pins.py check --consumer "../$c" || exit 1
+    done
+
+Initial pins are all at starter 59b8926902f5d202914c1637933482116667c610:
+Pluginarium 23 headers; Unscene, Streaming Media Source and HyperShader one
+each. The latter two formatted variants (Unscene and HyperShader) are now
+the exact committed starter AssetWorker bytes. Streaming Media and Pluginarium
+had no header-content change. Unrelated consumer runtime files are not pinned
+or changed. The starter generator does not inherit this maintainer-only tool.
+
+Evidence: 8 CLI regressions against disposable Git repositories, 10 existing
+generator tests and all 5 configured starter CTests passed. All 26 consumer
+pins independently checked against the source commit. Pluginarium
+runtime-primitives and Streaming Media async-image-source CTests passed;
+Unscene appearance-test rebuilt and passed (actual async artwork/thumbnail
+paths). HyperShader channel_image_worker.cpp passed C++17 syntax checking
+against installed OBS 32.0.1 headers; optional FastNoise and module/GPU
+runtime were not built or exercised. No full consumer suite, hosted CI,
+install, or publication asserted. The fleet check is runnable locally but
+not yet wired into shared hosted CI. Next: integrate a shared CI digest gate
+with offline consumer checks and explicit revision qualification, then
+reconcile Snapshot and Handoff API/ownership semantics as described above.
