@@ -26,10 +26,11 @@ engine when ready. This is a developer template, not an end-user OBS plugin.
 libobs loading and installed-module probes, physical NVIDIA CUDA/OpenGL
 inference, and dependency-free C++ controls. The current shared CI pin
 passed hosted Linux OBS 32.2.0 qualification on December 8, 2026.
-Under the previous shared CI pin, hosted Windows x64 and macOS ARM64/Intel OBS 32.2.0 and 33.0.3
-headless loading, audio, logging and package verification passed. Full graphics/desktop
-qualification on those hosts remains separate. Rust, ONNX, and CUDA/OpenGL are opt-in,
-not requirements of a minimal plugin. The original upstream OBS 31.1.1
+Under the previous shared CI pin, hosted Windows x64 and macOS ARM64/Intel
+OBS 32.2.0 and 33.0.3 headless loading, audio, logging and package
+verification passed. Full graphics/desktop qualification on those hosts
+remains separate. Rust, ONNX, and CUDA/OpenGL are opt-in, not requirements
+of a minimal plugin. The original upstream OBS 31.1.1
 dependency path remains available.
 
 ## Supported Build Environments
@@ -168,6 +169,8 @@ CUDA result does not establish fresh physical GPU inference. Generator,
 manifest, planner, cache, source privacy, pinned adapter and SDK identity
 checks passed 36/36. The subsequent CUDA startup-diagnostic regression
 and minimal native suites passed 5/5 each.
+
+### Shared CI
 
 The **Shared OBS starter qualification** workflow
 uses the existing [obs-plugin-ci](https://github.com/myrqyry/obs-plugin-ci)
