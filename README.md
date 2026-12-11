@@ -24,8 +24,9 @@ engine when ready. This is a developer template, not an end-user OBS plugin.
 
 **Current qualification:** native Linux OBS 32.2.0 and 33.0.3, real
 libobs loading and installed-module probes, physical NVIDIA CUDA/OpenGL
-inference, and dependency-free C++ controls. Under the previous shared CI
-pin, hosted Windows x64 and macOS ARM64/Intel OBS 32.2.0 and 33.0.3
+inference, and dependency-free C++ controls. The current shared CI pin
+passed hosted Linux OBS 32.2.0 qualification on December 8, 2026.
+Under the previous shared CI pin, hosted Windows x64 and macOS ARM64/Intel OBS 32.2.0 and 33.0.3
 headless loading, audio, logging and package verification passed. Full graphics/desktop
 qualification on those hosts remains separate. Rust, ONNX, and CUDA/OpenGL are opt-in,
 not requirements of a minimal plugin. The original upstream OBS 31.1.1
@@ -159,13 +160,24 @@ load/init/unload with localized metadata. Selected features can exercise
 additional media or widget paths; the suite does not certify the full OBS
 desktop or hardware behavior.
 
-### Shared CI
+December 10 completeness follow-up: disposable generated projects with
+explicit Linux OBS 32.2.0 passed 5/5 minimal, 6/6 all nine features, and
+7/7 all nine with optional CUDA/ONNX and Rust support, including staged
+module loading. These runs did not supply model/runtime inputs, so the
+CUDA result does not establish fresh physical GPU inference. Generator,
+manifest, planner, cache, source privacy, pinned adapter and SDK identity
+checks passed 36/36. The subsequent CUDA startup-diagnostic regression
+and minimal native suites passed 5/5 each.
 
 The **Shared OBS starter qualification** workflow
 uses the existing [obs-plugin-ci](https://github.com/myrqyry/obs-plugin-ci)
-engine at candidate immutable revision [`b3f5169`](https://github.com/myrqyry/obs-plugin-ci/commit/b3f51698af8ba4019a5f567d9565617abaa3ab71).
-Hosted qualification of this pin is pending; see the previous-pin runs
-below and the [candidate checkpoint](ACTIVE_WORK.md#2026-12-04--shared-native-staged-module-gate).
+engine at immutable revision [`b3f5169`](https://github.com/myrqyry/obs-plugin-ci/commit/b3f51698af8ba4019a5f567d9565617abaa3ab71).
+[Hosted run 48082147514](https://github.com/myrqyry/obs-plugin/actions/runs/48082147514)
+passed the Linux OBS 32.2.0 engine, qualification and collector on
+December 8, 2026. The non-Linux shared legs were not selected.
+The corresponding [legacy run 48082147384](https://github.com/myrqyry/obs-plugin/actions/runs/48082147384)
+passed formatting, Linux and Windows builds; macOS was cancelled.
+See previous-pin native runs below for historical evidence.
 PRs and pushes for `main` or `master` target Linux OBS 32.2.0, excluding
 Markdown-only changes. Manual dispatch defaults to Linux
 OBS 32.2.0 and 33.0.3. Linux uses fingerprinted SDK caching, and each
@@ -213,7 +225,7 @@ disabled or failed tests are rejected by the shared inventory and JUnit
 gate. The macOS probe uses an ad-hoc signed staged bundle. This tests libobs and
 audio without creating a graphics context or starting the OBS
 desktop. Full video, Qt frontend and hardware tests remain separate.
-The candidate gate passed all four staged tests locally on Linux with
+The current pinned gate passed all four staged tests locally on Linux with
 OBS 32.2.0. Under the previous pin, [hosted OBS 32 native run 46589009116](https://github.com/myrqyry/obs-plugin/actions/runs/46589009116)
 passed on Windows x64, Apple Silicon and Intel macOS, including headless
 tests and native packaging. [Hosted OBS 33 native run 46657913492](https://github.com/myrqyry/obs-plugin/actions/runs/46657913492)
@@ -1060,6 +1072,14 @@ Fatal map/unmap/unregister or uncertain stream completion errors quarantine the 
 rather than reusing potentially mapped textures; restart OBS after a
 poisoned driver state. This is a narrowly qualified local model
 example, not universal neural inference or an A/V sync filter.
+
+A failure to allocate or start the CUDA GL worker logs a module-scoped
+error and returns null plugin data. The optional Linux native test probe
+rejects one worker thread creation, checks the diagnostic and absence of
+a registered runtime procedure on the failed instance, then confirms
+that a fresh instance starts successfully. Fault injection is confined
+to the CUDA-enabled test executable; the distributed module and minimal
+probe do not contain it. This test does not simulate a CUDA driver fault.
 
 Read `starter_cuda_gl_edge_v1` using a strong source reference.
 It reports `available`, `busy`, `state` (0 empty, 1 loading,
