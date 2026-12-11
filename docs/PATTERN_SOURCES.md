@@ -126,3 +126,17 @@ qualification remains project-specific.
   ownership wrappers; no duplicate general reference-counting layer.
 
 Read current sources; no changes to the originating plugins.
+
+## Visual showcase extraction — 2026-12-10
+
+EmuLens revision 694085e0e94248632c8ecc5d7015eb95951055b9,
+tools/capture-showcase.cpp and .py: actual module loaded into disposable
+libobs, supplied raw clip, raw video callback, warm-up, bounded capture,
+PNG/WebP/contact sheet. Adapted the GPL capture runner to explicit
+source/filter IDs and JSON settings, independent of the starter's
+production build. Aftermarket revision
+3f0b0c7d10b8980c29efa88c9d936e3eb941dd60,
+tests/native/qt-commander-layout.py and December 3 screenshots:
+private OBS profile/display, exact native object lookup, visible-state
+checks and Qt Commander screenshots. Distilled into the UI skill lane;
+no universal native-window automation or UI screenshot runtime added.

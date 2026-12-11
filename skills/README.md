@@ -12,6 +12,7 @@ discover this directory, open the indicated SKILL.md explicitly.
 | [obs-gpu-filter](obs-gpu-filter/SKILL.md) | Native effect or texture passes, parameter binding, visual response |
 | [obs-realtime-worker](obs-realtime-worker/SKILL.md) | DSP, inference, codec/media, queue pressure, recovery and asynchronous processing |
 | [obs-native-dock](obs-native-dock/SKILL.md) | Native Qt widgets, frontend actions, layout, palette, popup focus or visibility |
+| [obs-visual-showcase](obs-visual-showcase/SKILL.md) | Real effect galleries, animated previews, native UI screenshots and documentation visuals |
 | [obs-optional-interop](obs-optional-interop/SKILL.md) | Optional cross-plugin actions/snapshots or consented browser/native bridge |
 | [obs-plugin-qualification](obs-plugin-qualification/SKILL.md) | Build, SDK, CI, installer, package or installed-artifact evidence |
 

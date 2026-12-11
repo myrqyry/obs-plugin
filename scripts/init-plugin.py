@@ -21,7 +21,7 @@ ROOT_DIRS = {".github", "build-aux", "cmake", "data", "src", "tests", "scripts"}
 # Only portable guidance is inherited. A template-only skill or local
 # working file must not silently enter every new plugin.
 PORTABLE_SKILLS = ("obs-module-lifecycle", "obs-gpu-filter", "obs-realtime-worker",
-                   "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification")
+                   "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification", "obs-visual-showcase")
 ROOT_FILES.update({"skills/README.md", *(f"skills/{name}/SKILL.md" for name in PORTABLE_SKILLS)})
 FEATURES = tuple(json.loads((ROOT / "buildspec.schema.json").read_text(encoding="utf-8"))
                  ["properties"]["starter"]["properties"]["features"]["items"]["enum"])

@@ -1712,3 +1712,17 @@ module also passes. CUDA-enabled gpu-worker-filter and minimal native
 suites 5/5 each, generator 10/10, source privacy 1/1. No new physical
 GPU model inference, sanitizer or non-Linux qualification; no live
 installation or publication. Untracked Repomix input preserved.
+
+## Reusable visual showcase — 2026-12-10
+
+Added inherited obs-visual-showcase procedure and standalone Linux
+capture tool (scripts/visual-showcase). Generator inheritance red/green
+passed (10 tests), source-package privacy test passed. Built the tool
+with installed OBS SDK and rendered real installed FFGL baseline,
+AddSubtract, Macroblock and Gradient source at 640x360: all four PNGs
+nonuniform, all three processed/source outputs distinct from baseline,
+three moving clips encoded to multiple WebP frames, static generator
+correctly one frame. Native UI lane records the already demonstrated
+Aftermarket/Qt Commander disposable-host workflow; a generalized UI
+capture driver and new native GUI run are not part of this checkpoint.
+No live OBS or plugin code modified. No push.

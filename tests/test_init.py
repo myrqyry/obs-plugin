@@ -61,11 +61,14 @@ class InitPluginTests(unittest.TestCase):
                 test = Path("tests") / name
                 self.assertEqual((dest / test).read_bytes(), (ROOT / test).read_bytes())
             portable = {"obs-module-lifecycle", "obs-gpu-filter", "obs-realtime-worker",
-                        "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification"}
+                        "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification", "obs-visual-showcase"}
             actual = {p.parent.name for p in (dest / "skills").glob("*/SKILL.md")}
             self.assertEqual(actual, portable)
             for name in portable:
                 path = Path("skills") / name / "SKILL.md"
+                self.assertEqual((dest / path).read_bytes(), (ROOT / path).read_bytes())
+            for name in ("CMakeLists.txt", "capture.cpp", "capture.py"):
+                path = Path("scripts/visual-showcase") / name
                 self.assertEqual((dest / path).read_bytes(), (ROOT / path).read_bytes())
             self.assertTrue((dest / "skills/README.md").is_file())
             self.assertNotIn("obs-starter-maintenance", (dest / "skills/README.md").read_text())

@@ -36,3 +36,6 @@ The template's index links and skill metadata have been checked using the
 existing Meristem validator. The generated project's own generator and
 native tests have been run; these validate inheritance and repository
 behavior, not automatic skill discovery or improved agent performance.
+
+| Capture every filter mode for a README | obs-visual-showcase | Actual module and baseline, explicit case inventory, PNGs and motion evidence; no mockups |
+| Document the dock at two widths and themes | obs-visual-showcase | Native isolated window, visible state and geometry, privacy review, no live cursor |

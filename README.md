@@ -18,6 +18,9 @@ engine when ready. This is a developer template, not an end-user OBS plugin.
 - [Run local ONNX models](#optional-local-onnx-image-model-profiles) with explicit
   CPU/CUDA selection, optional persistent CUDA tensors, and the
   [direct NVIDIA OpenGL filter](#direct-cudaopengl-model-filter).
+- [Capture real plugin screenshots](skills/obs-visual-showcase/SKILL.md)
+  using isolated source/filter rendering, stills, optional animated WebP
+  and a contact sheet; reuse native window probes for UI screenshots.
 - [Qualify and package](#shared-ci) through pinned shared CI, or retain
   the upstream build path. See the [engineering guide](docs/ENGINEERING_GUIDE.md)
   and [portable skills](skills/README.md) for architecture and lifecycle patterns.
