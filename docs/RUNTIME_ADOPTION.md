@@ -160,3 +160,22 @@ Shared CI now has an offline local digest gate (see obs-plugin-ci history);
 published caller pins are unchanged. Its required option protects against
 manifest removal, but it does not authenticate upstream commits or ensure
 all potentially reusable headers have been enrolled.
+
+### Consumer adoption receipt
+
+HyperDSP and public Sound now pin the exact header at starter
+2999d1ae60e5e741fd6cf522bfcf4af1fb7fdd20 (SHA-256
+4da6545a4e2c5e09c234d43fe45d9d8fd95c75e090cd104b9d1fe068a4a71f02).
+Their compatibility aliases preserve their original type names and null
+policies. All 28 current consumer pins in six repositories checked against
+their canonical revisions; the shared CI preflight also passed on all six.
+HyperDSP 50,000-object lifetime regression and Sound threaded null-clear
+regression passed normal, ASan+UBSan+leak detection and TSan runs. HyperDSP
+full configured module rebuilt, selected actual libobs/engine tests passed
+7/7 including catalog fixture setup. Sound's model-free regression was
+wired into its preview verifier, and neural-resonator-filter.cpp passed
+syntax checking; optional NAM dependency/model-backed path was not rebuilt
+or exercised. No full consumer suite or hosted qualification in this slice.
+No installed binaries changed and no pushes. Next: reconcile RealtimeSnapshot
+visitor semantics and actual callers; qualify the shared CI revision before
+changing remote workflow pins.
