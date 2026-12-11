@@ -5,6 +5,7 @@
 #include "runtime/pixel-preprocess.hpp"
 #include "runtime/rendered-frame-processor.hpp"
 #include "runtime/realtime-snapshot.hpp"
+#include "runtime/realtime-handoff.hpp"
 #include "runtime/latest-mailbox.hpp"
 #include "runtime/worker-state.hpp"
 #include "runtime/asset-worker.hpp"
@@ -1009,6 +1010,83 @@ static bool rust_pixels()
 }
 #endif
 
+static bool realtime_handoff()
+{
+	struct Packet {
+		unsigned value;
+		std::atomic<unsigned> &destroyed;
+		std::atomic<bool> &wrong_lane;
+		std::thread::id owner;
+		~Packet()
+		{
+			if (std::this_thread::get_id() != owner)
+				wrong_lane.store(true);
+			++destroyed;
+		}
+	};
+	std::atomic<unsigned> destroyed{0};
+	std::atomic<bool> wrong_lane{false}, ok{true}, entered{false}, proceed{false}, done{false};
+	const auto owner = std::this_thread::get_id();
+	auto packet = [&](unsigned value) {
+		return std::unique_ptr<Packet>(new Packet{value, destroyed, wrong_lane, owner});
+	};
+	constexpr unsigned total = 20000;
+	{
+		RealtimeHandoff<Packet> handoff;
+		CHECK(!handoff.consume());
+		handoff.publish(packet(1));
+		std::thread reader([&] {
+			auto *active = handoff.consume();
+			if (!active || active->value != 1)
+				ok = false;
+			entered = true;
+			while (!proceed.load())
+				std::this_thread::yield();
+			if (!active || active->value != 1)
+				ok = false;
+			unsigned last = 0;
+			do {
+				auto *value = handoff.consume();
+				if (!value || value->value < last) {
+					ok = false;
+					break;
+				}
+				last = value->value;
+			} while (!done.load() || last != total);
+		});
+		while (!entered.load())
+			std::this_thread::yield();
+		handoff.publish(packet(2));
+		handoff.publish(packet(3));
+		handoff.publish(nullptr); // HyperDSP-compatible: keep pending.
+		if (destroyed != 1)
+			ok = false;
+		proceed = true;
+		for (unsigned i = 4; i <= total; ++i)
+			handoff.publish(packet(i));
+		done = true;
+		reader.join();
+	}
+	CHECK(ok && !wrong_lane && destroyed == total);
+	{
+		RealtimeHandoff<Packet, NullPublication::clear> handoff;
+		handoff.publish(packet(1));
+		CHECK(handoff.consume()->value == 1);
+		handoff.publish(nullptr);
+		CHECK(!handoff.consume());
+		CHECK(destroyed == total); // callback must not retire by destruction.
+		handoff.publish(packet(2));
+		CHECK(destroyed == total + 1);
+		CHECK(handoff.consume()->value == 2);
+		handoff.publish(packet(3));
+		handoff.publish(nullptr); // superseded pending packet is reclaimed.
+		CHECK(!handoff.consume());
+	}
+	CHECK(!wrong_lane && destroyed == total + 3);
+	std::puts("Realtime handoff: PASS (latest wins, null policies, lifetime and destruction lane)");
+	return true;
+}
+
 static bool asset_worker()
 {
 	std::mutex gate;
@@ -1083,7 +1161,7 @@ int main()
 		return 1;
 #endif
 	if (!perceptual_color() || !geometry_storage() || !geometry_failure() || !geometry_leased_resize() ||
-	    !asset_worker() || !model_contract() || !ring() || !snapshots() || !mailbox() || !worker_state() ||
+	    !realtime_handoff() || !asset_worker() || !model_contract() || !ring() || !snapshots() || !mailbox() || !worker_state() ||
 	    !audio_analysis() || !async_frame_processing() || !native_yuv() || !async_frame_concurrent() ||
 	    !captured_frame_meter() || !pixel_preprocessing() || !compact_output() || !rendered_frame_processor())
 		return 1;

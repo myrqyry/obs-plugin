@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pin existing starter runtime headers to committed bytes, or audit their pins.
 
-Only explicitly selected, already tracked consumer headers can be changed.
+Only explicitly selected consumer headers can be changed; additions require --add.
 No fetch, build dependency, or automatic consumer discovery.
 """
 import argparse
@@ -109,7 +109,7 @@ def check(consumer, source, data):
     print(f"{consumer.name}: verified {len(data['headers'])} runtime pins")
 
 
-def replace_file(path, data):
+def replace_file(path, data, *, create=False):
     # Stage on the same filesystem so an interrupted write cannot truncate
     # an existing header. A multi-header update is still a Git checkpoint,
     # not a cross-file filesystem transaction.
@@ -120,7 +120,10 @@ def replace_file(path, data):
             temporary = Path(out.name)
             out.write(data)
         temporary.chmod(mode)
-        os.replace(temporary, path)
+        if create:
+            os.link(temporary, path)  # Atomic publication without overwriting an existing file.
+        else:
+            os.replace(temporary, path)
     finally:
         if temporary is not None and temporary.exists():
             temporary.unlink()
@@ -142,23 +145,36 @@ def pin(args, consumer, source, data):
     if git(consumer, "status", "--porcelain", "--untracked-files=all", "--", *paths):
         raise ValueError("Selected consumer paths have uncommitted changes")
     check(consumer, source, data)
+    src = consumer / "src"
+    runtime = consumer / RUNTIME
+    if not src.is_dir() or src.is_symlink() or runtime.is_symlink() or (runtime.exists() and not runtime.is_dir()):
+        raise ValueError("Consumer must have a regular src directory and runtime path")
     pending = {}
     for name in names:
         rel = RUNTIME / name
+        path = consumer / rel
+        new = source_bytes(source, args.revision, name)
+        if not path.exists() and not path.is_symlink():
+            if not args.add or name in baseline or name in data["headers"]:
+                raise ValueError(f"Missing consumer header; explicit --add required: {name}")
+            pending[name] = (path, None, new)
+            continue
         git(consumer, "ls-files", "--error-unmatch", "--", str(rel))
         path = regular(consumer, rel)
         old = path.read_bytes()
-        new = source_bytes(source, args.revision, name)
         if name in baseline:
             if name in data["headers"] or digest(old) != baseline[name]:
                 raise ValueError(f"Reviewed baseline does not match an unpinned header: {name}")
         elif name not in data["headers"] and old != new:
             raise ValueError(f"Unpinned header differs; review and supply its exact baseline: {name}")
         pending[name] = (path, old, new)
+    runtime.mkdir(exist_ok=True)
     for name, (path, old, new) in pending.items():
-        if path.read_bytes() != old:
+        if old is None:
+            replace_file(path, new, create=True)
+        elif path.read_bytes() != old:
             raise ValueError(f"Consumer changed during preflight: {name}")
-        if old != new:
+        elif old != new:
             replace_file(path, new)
         data["headers"][name] = {"commit": args.revision, "sha256": digest(new)}
     replace_file(consumer / MANIFEST,
@@ -174,6 +190,7 @@ def main():
     parser.add_argument("--revision")
     parser.add_argument("--header", action="append", default=[])
     parser.add_argument("--baseline", action="append", default=[])
+    parser.add_argument("--add", action="store_true", help="Explicitly allow missing selected headers to be added")
     args = parser.parse_args()
     try:
         source, consumer = repo(args.source), repo(args.consumer)
@@ -186,8 +203,8 @@ def main():
             raise ValueError("Source and consumer must be distinct repositories")
         data = load(consumer, required=args.action == "check")
         if args.action == "check":
-            if args.revision or args.header or args.baseline:
-                raise ValueError("Check takes no revision, header, or baseline")
+            if args.revision or args.header or args.baseline or args.add:
+                raise ValueError("Check takes no revision, header, baseline, or add")
             check(consumer, source, data)
         else:
             validate(COMMIT, args.revision)

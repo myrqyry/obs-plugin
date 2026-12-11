@@ -135,3 +135,28 @@ install, or publication asserted. The fleet check is runnable locally but
 not yet wired into shared hosted CI. Next: integrate a shared CI digest gate
 with offline consumer checks and explicit revision qualification, then
 reconcile Snapshot and Handoff API/ownership semantics as described above.
+
+## Real-time ownership handoff and CI gate (2026-12-11)
+
+The starter now implements RealtimeHandoff in src/runtime/realtime-handoff.hpp
+using its own LatestMailbox three-slot index-exchange protocol and owning
+unique_ptr slots, not copied pointer-tagged code from either legacy header.
+A new publication reclaims the acquired publisher slot; consume only exchanges
+indices and returns the consumer-owned pointer. NullPublication::ignore
+(default) preserves HyperDSP behavior; NullPublication::clear preserves
+Sound's null-as-clear contract. Existing Sound NAM and resonator loaders
+actually publish non-null Prepared objects including bypass/failure states.
+The independent implementation carries GPL-2.0-or-later; the legacy HyperDSP
+header's exact upgrade grant remains unconfirmed. No relicensing of legacy
+code implied. Borrow lifetime ends at the next consume; producer/consumer
+must each be serialized and stopped before owner-thread destruction. GPU
+resources still require the correct teardown context.
+
+The maintainer pin CLI now accepts explicit --add for missing selected
+headers, with no-overwrite publication and preflight. 10/10 CLI tests passed.
+Starter runtime RED missing header; GREEN 20,000-packet two-thread ownership
+and destruction test, both null policies, and all 5 configured CTests.
+Shared CI now has an offline local digest gate (see obs-plugin-ci history);
+published caller pins are unchanged. Its required option protects against
+manifest removal, but it does not authenticate upstream commits or ensure
+all potentially reusable headers have been enrolled.

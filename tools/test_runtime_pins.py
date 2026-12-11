@@ -91,6 +91,31 @@ class RuntimePinsTests(unittest.TestCase):
                                        "--header", "../outside.hpp").returncode, 0)
         self.assertFalse((self.consumer / MANIFEST).exists())
 
+    def test_explicit_add_can_enroll_missing_header_without_overwriting(self):
+        other = "realtime-handoff.hpp"
+        (self.source / REL.parent / other).write_bytes(NEW)
+        self.commit(self.source)
+        revision = self.git(self.source, "rev-parse", "HEAD").strip()
+        path = self.consumer / REL.parent / other
+        args = ("--revision", revision, "--header", other)
+        self.assertNotEqual(self.invoke("pin", *args).returncode, 0)
+        self.assertFalse(path.exists())
+        path.write_bytes(b"untracked work")
+        self.assertNotEqual(self.invoke("pin", *args, "--add").returncode, 0)
+        self.assertEqual(path.read_bytes(), b"untracked work")
+        path.unlink()
+        self.ok(self.invoke("pin", *args, "--add"))
+        self.assertEqual(path.read_bytes(), NEW)
+        self.ok(self.invoke("check"))
+
+    def test_add_creates_runtime_directory_only_under_existing_src(self):
+        self.git(self.consumer, "rm", str(REL))
+        self.commit(self.consumer)
+        (self.consumer / REL.parent.parent).mkdir(exist_ok=True)
+        self.ok(self.pin(self.old, "--add"))
+        self.assertEqual((self.consumer / REL).read_bytes(), OLD)
+        self.ok(self.invoke("check"))
+
     def test_refuses_unrelated_source_origin(self):
         self.git(self.source, "remote", "set-url", "origin", "https://example.invalid/other.git")
         self.assertNotEqual(self.pin(self.old).returncode, 0)
