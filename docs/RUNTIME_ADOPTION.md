@@ -550,3 +550,53 @@ diagnostics; do not claim all are caused by Unscene. Preserve early
 registration for layout restoration, user visibility, source
 registration and normal host shutdown. Three shared Qt snapshots
 unchanged; concurrent Aftermarket work committed separately.
+
+### Synapse integration map reconciliation and Framerot source actions (2026-12-11)
+
+User-provided ecosystem map supersedes the order of the next integration
+pass, not the verified implementation state. Current inspection:
+Timeline already publishes audience envelope and music intent; Renderloom
+owns those ABI headers. HyperShader audience worker, Crowd Glow and
+musical transport/intent reader/routes are implemented (existing
+audience-modulation.md records 14 and 37 native checks respectively).
+HyperDSP has external audience routes and OBS regression coverage.
+Streaming Media publishes next and auto-advance source actions; Sound
+publishes TTS, Vocal Synth and Neural Resonator actions. Do not implement
+these again from stale audit descriptions. Existing tests/docs are not
+fresh qualification of every peer. Framerot and emuLensFX did not have
+Timeline audience/music consumers in the inspected source. Sight already
+has matte producer contracts and HyperShader consumption. Sound has
+YAMNet provider/client source but registration/qualification and actual
+visual consumers require inspection. Preview Ink/Soma/Timeline exchange
+remains unqualified. Preserve the native dock lifecycle follow-up.
+
+Framerot d8732e43bbde475baaa97a75d1307dae11dcd8bf now implements
+mqr_source_actions_v1/mqr_source_action_v1 with three bounded IDs:
+hold-reference, release-reference, reset-codec. Same transient
+hold/reset flags consumed by existing renderer; no settings update,
+new queue or mandatory peer. Track weak parent via filter_add/remove,
+not obs_filter_get_parent outside documented callbacks. Reject disabled,
+removed, detached and private-parent targets; unknown/missing IDs
+refused. Consumers remain responsible for live UUID/type/parent and
+collection validation. Admission not completion; repeated transient
+commands may coalesce. Randomize remains explicit settings authoring.
+
+RED existing module failed new detached/manifest fixture. GREEN rebuilt
+module and both landscape/portrait real libobs OpenGL executables.
+Final configured suite 19/19, other existing targets not freshly built.
+Optional tests/verify-timeline-actions.sh compiled against actual
+Timeline source-action.h at 9554dac97d022ee93215d6fc44d6703512ae4794,
+with installed Qt6Core and libobs 32.0.1; actual provider discovery,
+UUID encode/decode and dispatch, rename stability, stale label and
+detached refusal, reattach succeeded. Native 256x144 render 132/132
+nonblack, 123 changed samples. Initial pkg-config C flags failed C++
+compile; corrected to explicit installed SDK header location and libs.
+No actual Timeline editor/transport cue playback, Aftermarket/Soma/
+Unscene UI action discovery, hardware or hosted/cross-platform claim.
+No installation or push.
+
+Next: complete and qualify Timeline normalized audience/music modulation
+in emuLensFX and Framerot, check actual HyperDSP music-route coverage,
+then opt-in Sound classifier, Sight mask and annotation seams. Keep
+provider timestamps and privacy scope, no render/audio-lane module
+resolution; reuse existing readers instead of inventing new ABI.
