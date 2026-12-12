@@ -158,6 +158,34 @@ static bool ring()
 	queue.reset_stopped();
 	CHECK(queue.read(out, 6) == 0 && queue.write(nullptr, 1) == 0 && !queue.write_exact(in, 0));
 
+	// Runtime-sized audio queues retain the legacy reserved-slot capacity.
+	DynamicSpscRing<int> dynamic(4);
+	CHECK(dynamic.capacity() == 7);
+	CHECK(dynamic.available() == 0);
+	CHECK(dynamic.write(in, 6) == 6);
+	CHECK(!dynamic.write_exact(in, 2));
+	CHECK(dynamic.read(out, 3) == 3 && out[0] == 1 && out[2] == 3);
+	CHECK(dynamic.write_exact(in, 4));
+	CHECK(dynamic.available() == 7);
+	CHECK(dynamic.read(out, 6) == 6 && out[0] == 4 && out[3] == 1 && out[5] == 3);
+	CHECK(dynamic.discard_available() == 1);
+	dynamic.reset_stopped();
+	CHECK(dynamic.available() == 0);
+	for (size_t requested : {size_t(0), size_t(1), size_t(2), size_t(3), size_t(4), size_t(8)}) {
+		DynamicSpscRing<int> sized(requested);
+		CHECK(sized.capacity() >= std::max(requested, size_t(1)));
+		CHECK(((sized.capacity() + 1) & sized.capacity()) == 0);
+	}
+	for (auto requested : {std::numeric_limits<size_t>::max(), std::numeric_limits<size_t>::max() / 2 + 1}) {
+		bool rejected = false;
+		try {
+			DynamicSpscRing<int> impossible(requested);
+		} catch (const std::length_error &) {
+			rejected = true;
+		}
+		CHECK(rejected);
+	}
+
 	SpscRing<uint32_t, 64> concurrent;
 	constexpr uint32_t total = 200000;
 	std::atomic<bool> failed{false};
