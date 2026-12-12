@@ -487,3 +487,34 @@ loudness commit and untracked Repomix output preserved.
 
 Next: compare existing motion helpers and text elision contracts, then
 dock recovery/attach and other shared Qt candidates as supported.
+
+### Shared Qt elapsed-time animation budget (2026-12-11)
+
+Aftermarket fbed9980107a94afba716b2a581ac445815d5ddc owns
+src/shared-qt/motion-budget.hpp (GPL-3.0-or-later), exact snapshot in
+Unscene. Preserve the original Aftermarket default 33 ms budget and
+normalized progress; allow explicitly chosen interval and reset.
+Unscene uses 16 ms for reveal/inspector/reorder geometry, not for
+paint-only hover/glyph animation. Qt easing, duration, explicit initial
+geometry, finish and reduced-motion handling remain owner policies.
+Suppress stopped-animation configuration callbacks; reset budget before
+each new run. No cross-plugin runtime dependency.
+
+RED missing reset API; GREEN rebuilt Aftermarket module and motion
+test; 1/1 selected CTest. Actual OBS panel probe 3/3 exit 0, five dock
+resize events collapse, seven expand, zero preview resize events
+in both, max sampled heartbeat gaps 12/9 ms in that run (not a
+comparative benchmark). Aftermarket module build includes concurrent
+working-tree changes from separate activity; only motion paths committed.
+Unscene rebuilt module and motion/row/theme/inspector targets, 23/23
+configured CTests passed, unrelated executables not rebuilt; new
+reversal and 1 ms endpoint checks passed. Actual isolated source tools
+38/38 exit 0, including picker/row actions and unchanged program.
+Three Qt snapshot headers verified against exact source blobs.
+Text elision reviewed: Aftermarket's app-level ownership/restoration
+and Unscene's local custom label paint differ; both already use Qt
+font metrics. Do not extract a pointless wrapper or silently force
+global middle-elision onto standalone Unscene. A future opt-in
+compatibility bridge can be separately scoped. Next: compare dock
+attachment retry and recovery. No install, push, hosted or
+cross-platform qualification. Preserve concurrent Aftermarket edits.
