@@ -179,3 +179,30 @@ or exercised. No full consumer suite or hosted qualification in this slice.
 No installed binaries changed and no pushes. Next: reconcile RealtimeSnapshot
 visitor semantics and actual callers; qualify the shared CI revision before
 changing remote workflow pins.
+
+### Snapshot consolidation (2026-12-11)
+
+Canonical RealtimeSnapshot now has visit_if, returning the predicate result
+and using conditional noexcept; strict visit/read preserve prior noexcept
+lease-acquired behavior. Both use a single pin/acquisition loop with RAII
+release, including predicate rejection and exception unwinding. RED missing
+predicate API; GREEN starter portable and OBS audio targets rebuilt, all
+5 configured CTests passed. HyperDSP wraps the canonical type with its
+original by-value predicate visitor; this preserves stale/epoch-mismatch
+rejection rather than reporting those telemetry frames available. All four
+current payload types compiled under the stricter default-constructible
+contract. Existing HyperDSP regression extended before migration, passed
+old/new, including 100,000 publications and four concurrent readers,
+ASan+UBSan+leak detection and TSan. Rebuilt full configured module and
+passed 6 targeted native tests (snapshot, graph monitor, vocoder, surround
+2/6/8). Pluginarium updated the existing snapshot pin; rebuilt both runtime
+and OBS audio tests, 2/2 passed. All 29 pins across six consumers checked
+against exact source revisions. No full consumer test suite, publication,
+hosted qualification or install asserted.
+
+Next: Sight initialization guard. It is POSIX-specific, and its only
+confirmed public Sight caller is the RTMW GPU tracker. Inspect single-use
+lifetime, durable marker/retry identity and existing caller admission
+before exporting to other GPL-compatible repositories; do not copy it into
+the GPL-2-only starter or presume Windows compatibility. No guard changes
+were made in this slice.
