@@ -160,6 +160,13 @@ if(ENABLE_TESTS OR STARTER_ENABLE_PORTABLE_TESTS OR STARTER_ENABLE_HEADLESS_TEST
   endif()
   add_test(NAME runtime-primitives COMMAND template-runtime-test)
   set_tests_properties(runtime-primitives PROPERTIES TIMEOUT 60)
+  if(UNIX)
+    add_executable(template-posix-child-test tests/posix-child.cpp)
+    target_include_directories(template-posix-child-test PRIVATE src)
+    target_link_libraries(template-posix-child-test PRIVATE Threads::Threads)
+    add_test(NAME posix-child COMMAND template-posix-child-test)
+    set_tests_properties(posix-child PROPERTIES TIMEOUT 10)
+  endif()
 endif()
 
 if(ENABLE_TESTS)
