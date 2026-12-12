@@ -1,5 +1,6 @@
 #include "runtime/spsc-ring.hpp"
 #include "runtime/planar-spsc.hpp"
+#include "runtime/audio-epoch.hpp"
 #include "runtime/audio-block-analysis.hpp"
 #include "runtime/async-frame-processor.hpp"
 #include "runtime/captured-frame-meter.hpp"
@@ -214,6 +215,30 @@ static bool ring()
 	}
 	producer.join();
 	CHECK(!failed && next == total + 1);
+	return true;
+}
+
+static bool audio_epoch()
+{
+	AudioEpoch gate(2, 0, 0);
+	CHECK(!gate.current(2) && gate.restart() == 3);
+	CHECK(gate.current(3) && !gate.audio_acknowledged(3) && !gate.worker_acknowledged(3));
+	gate.ack_audio(3);
+	CHECK(gate.audio_acknowledged(3) && !gate.worker_acknowledged(3));
+	gate.ack_worker(3);
+	CHECK(gate.worker_acknowledged(3));
+	gate.fault(3);
+	CHECK(gate.epoch() == 4 && !gate.current(3));
+	CHECK(gate.restart() == 5 && !gate.audio_acknowledged(5) && !gate.worker_acknowledged(5));
+	gate.fault(3); // stale worker cannot retire a fresh generation
+	CHECK(gate.current(5) && gate.restart() == 0);
+	gate.ack_audio(5);
+	gate.ack_worker(5);
+	CHECK(gate.current(5) && gate.worker_acknowledged(5));
+	AudioEpoch disabled(0, 3, 3);
+	CHECK(!disabled.restart() && !disabled.current(0));
+	AudioEpoch active(3, 3, 3);
+	CHECK(active.current(3) && active.audio_acknowledged(3) && active.worker_acknowledged(3));
 	return true;
 }
 
@@ -1282,7 +1307,7 @@ int main()
 		return 1;
 #endif
 	if (!perceptual_color() || !geometry_storage() || !geometry_failure() || !geometry_leased_resize() ||
-	    !realtime_handoff() || !asset_worker() || !model_contract() || !ring() || !planar_ring() || !snapshots() || !mailbox() || !worker_state() ||
+	    !realtime_handoff() || !asset_worker() || !model_contract() || !ring() || !planar_ring() || !audio_epoch() || !snapshots() || !mailbox() || !worker_state() ||
 	    !audio_analysis() || !async_frame_processing() || !native_yuv() || !async_frame_concurrent() ||
 	    !captured_frame_meter() || !pixel_preprocessing() || !compact_output() || !rendered_frame_processor())
 		return 1;
