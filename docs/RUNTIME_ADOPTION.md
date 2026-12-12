@@ -427,3 +427,33 @@ consumer suite, cross-platform, hosted CI, live installation or push.
 Next: shared Qt utilities, starting with actual duplicated icon tint
 and popup placement contracts; preserve Colorway's role as theme owner
 and Unscene's existing shared inspector provenance.
+
+### Shared Qt Colorway glyph registry (2026-12-11)
+
+The two plugin registry readers were already GPL-3.0-or-later derivatives
+of Aftermarket's implementation. Preserve that boundary: Aftermarket
+4bff6b88a189d152681645605d8b498248ac689e owns the canonical
+src/shared-qt/plugin-theme-icons.hpp, not the GPL-2-family starter.
+Unscene vendors the exact committed header with independent origin
+receipt and source/digest check. Both wrappers retain their namespaces;
+Aftermarket's persistent model decoration binder remains local.
+Colorway remains owner of the optional registry and icon assets.
+Versioned source ID precedence and missing/invalid version fallback
+are shared. Cache keys are common, content identity and DPR-aware;
+oversized dimensions rejected before integer rounding. No plugin
+link dependency or custom QIconEngine.
+
+RED missing versioned-source API; GREEN Aftermarket targeted Qt tests
+3/3, both native modules rebuilt, Unscene configured suite 23/23 and
+fresh versioned-source/2x tint regression. Translucent fixture corrected
+for Qt premultiplied-alpha rounding. Real isolated Aftermarket OBS
+palette probe in Gruvbox and RosePineDawn.Pine confirmed source/filter/
+stock colors at startup and after live palette updates; both exit 0.
+Unscene provenance check passed and deliberately modified disposable
+snapshot rejected. The 40 existing starter runtime pins remain a
+separate inventory; one new GPLv3 Qt snapshot is not counted in that
+gate. No live Unscene UI probe, full Aftermarket suite, cross-platform,
+hosted CI, install or push. Preserve concurrent untracked repomix output.
+
+Next: shared popup geometry (common clamping, distinct anchor policies),
+then shared motion, text elision and other verified UI duplication.
