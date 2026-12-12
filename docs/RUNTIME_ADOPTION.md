@@ -633,3 +633,24 @@ Next: emulens route adoption using its existing off-render audio/optics
 polling and separate target policy, then actual Timeline audience and
 music producer integration probes for both visual consumers. Do not
 reinterpret fixture success as production peer qualification.
+
+### emulens Timeline optics (2026-12-11)
+
+emulens aa6875afb85e9156f8ac51b5fd2b513a8cf8ebc2 consumes canonical Renderloom audience/music snapshots,
+same pinned ABI as Framerot. Existing single control task and generation
+guard; Off default; independent signal selection and strength 0–100%.
+Add normalized Timeline level to HyperDSP onset, cap at one; existing
+Handheld, Starburst and Vidicon policies unchanged. No dependency on
+audio UUID or Timeline installation. 750 ms audience and <100 ms music
+freshness. Native fixture late module load, fallback, combined saturation,
+saved manual values and actual rendered pixels verified: 2381/11904
+changed pixels and Vidicon 121761 RGB sum versus 0. Existing audio route
+passed. First full run failed because old native probe used stale private
+lens_data offsets; rebuild fixed it. Full configured rebuild, 57 pass,
+one optional Python integration skip, zero fail. OBS 32.2.0 software GL.
+No real Timeline producer or hardware qualification, install or push.
+
+Next: actual production Timeline Crowd Conductor and music intent
+producer qualification driving both emulens and Framerot; keep fixture
+coverage separate from producer integration. Then inspect HyperDSP
+music route and opt-in Sound classifier.
