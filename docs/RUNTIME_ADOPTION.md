@@ -518,3 +518,35 @@ global middle-elision onto standalone Unscene. A future opt-in
 compatibility bridge can be separately scoped. Next: compare dock
 attachment retry and recovery. No install, push, hosted or
 cross-platform qualification. Preserve concurrent Aftermarket edits.
+
+### Dock attachment/recovery review (2026-12-11)
+
+Aftermarket DockAttachRetry and EmergencyRecovery are not duplicated
+across the inspected peers. Do not force foreign docks into its
+late attachment or global recovery-marker policy. Aftermarket
+b4bd16ac77e90e682e2088354cdb3431f9c1229c fixes concrete cancellation
+and reentrancy bugs in retry lifecycle; disabling mixer backside
+cancels pending retry before searching for a dock. Guard against
+object destruction during callback and retain stateful callable
+identity; canceled attempts do not rearm. No claim of preempting
+in-flight attachment work. RED actual canceled-success regression;
+GREEN two rebuilt retry/recovery CTests, final rebuilt Aftermarket
+module and actual isolated mixer flip 11/11, exit 0. No native
+late-dock-disable fixture, hosted/cross-platform, install or push.
+
+Follow-up: starter and Pluginarium already implement early native
+dock registration and EXIT-before-frontend-teardown removal. Soma
+uses a similar independent lifecycle with runtime shutdown.
+Unscene currently stops on EXIT but unregisters save/event callbacks
+and removes the dock in module unload; Streaming Media shuts down
+on EXIT and marks registered false without explicit callback
+retirement. HyperDSP creates Effect Builder on FINISHED_LOADING and
+removes its registered event callback later on unload. These are
+ownership/timing discrepancies, not justification for a single
+generic recovery system. Next inspect host ordering and qualify
+consumer-specific EXIT cleanup, then audit Synapse contracts.
+Previous Unscene isolated log had unattributed frontend API shutdown
+diagnostics; do not claim all are caused by Unscene. Preserve early
+registration for layout restoration, user visibility, source
+registration and normal host shutdown. Three shared Qt snapshots
+unchanged; concurrent Aftermarket work committed separately.
