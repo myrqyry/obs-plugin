@@ -1,4 +1,5 @@
 #include "runtime/spsc-ring.hpp"
+#include "runtime/planar-spsc.hpp"
 #include "runtime/audio-block-analysis.hpp"
 #include "runtime/async-frame-processor.hpp"
 #include "runtime/captured-frame-meter.hpp"
@@ -210,6 +211,69 @@ static bool ring()
 				failed = true;
 		if (!n)
 			std::this_thread::yield();
+	}
+	producer.join();
+	CHECK(!failed && next == total + 1);
+	return true;
+}
+
+static bool planar_ring()
+{
+	PlanarSpsc<float> q(7, 4);
+	CHECK(q.capacity() == 7 && q.channels() == 4);
+	float input[4][7]{}, output[4][7]{};
+	const float *src[4] = {input[0], input[1], input[2], input[3]};
+	float *dst[4] = {output[0], output[1], output[2], output[3]};
+	for (unsigned ch = 0; ch < 4; ++ch)
+		for (unsigned i = 0; i < 7; ++i)
+			input[ch][i] = float(ch * 100 + i);
+	for (int round = 0; round < 1000; ++round) {
+		CHECK(q.push(src, 7) && q.available() == 7);
+		CHECK(!q.push(src, 1));
+		CHECK(q.pop(dst, 3));
+		CHECK(!q.pop(dst, 5));
+		CHECK(q.push(src, 3));
+		CHECK(q.pop(dst, 7));
+		for (unsigned ch = 0; ch < 4; ++ch)
+			for (unsigned i = 0; i < 7; ++i)
+				CHECK(output[ch][i] == input[ch][(i + 3) % 7]);
+	}
+	CHECK(q.push(src, 5) && q.discard_available() == 5);
+	src[2] = nullptr;
+	CHECK(!q.push(src, 1) && q.available() == 0);
+	PlanarSpsc<float> disabled(0, 2);
+	CHECK(!disabled.push(src, 1));
+	bool rejected = false;
+	try {
+		PlanarSpsc<float> impossible(std::numeric_limits<size_t>::max(), 4);
+	} catch (const std::length_error &) {
+		rejected = true;
+	}
+	CHECK(rejected);
+	PlanarSpsc<uint32_t> threaded(31, 2);
+	constexpr uint32_t total = 100000;
+	std::atomic<bool> failed{false};
+	std::thread producer([&] {
+		for (uint32_t i = 1; i <= total && !failed.load();) {
+			uint32_t other = i ^ 0x55555555u;
+			const uint32_t *planes[] = {&i, &other};
+			if (threaded.push(planes, 1))
+				++i;
+			else
+				std::this_thread::yield();
+		}
+	});
+	uint32_t next = 1;
+	while (next <= total && !failed.load()) {
+		uint32_t a, b;
+		uint32_t *planes[] = {&a, &b};
+		if (!threaded.pop(planes, 1)) {
+			std::this_thread::yield();
+			continue;
+		}
+		if (a != next || b != (next ^ 0x55555555u))
+			failed = true;
+		++next;
 	}
 	producer.join();
 	CHECK(!failed && next == total + 1);
@@ -1218,7 +1282,7 @@ int main()
 		return 1;
 #endif
 	if (!perceptual_color() || !geometry_storage() || !geometry_failure() || !geometry_leased_resize() ||
-	    !realtime_handoff() || !asset_worker() || !model_contract() || !ring() || !snapshots() || !mailbox() || !worker_state() ||
+	    !realtime_handoff() || !asset_worker() || !model_contract() || !ring() || !planar_ring() || !snapshots() || !mailbox() || !worker_state() ||
 	    !audio_analysis() || !async_frame_processing() || !native_yuv() || !async_frame_concurrent() ||
 	    !captured_frame_meter() || !pixel_preprocessing() || !compact_output() || !rendered_frame_processor())
 		return 1;
