@@ -7,6 +7,7 @@
 #include "runtime/latest-mailbox.hpp"
 #include "runtime/worker-state.hpp"
 #include "runtime/worker-wake.hpp"
+#include "runtime/weak-audio-tap.hpp"
 #include <array>
 #include <chrono>
 #include <condition_variable>
@@ -199,6 +200,51 @@ bool exercise_wake()
 	return ok;
 }
 
+bool weak_tap()
+{
+	auto *input = obs_source_create("starter-runtime-audio-fixture", "Weak tap fixture", nullptr, nullptr);
+	if (!input)
+		return false;
+	std::atomic<unsigned> captures{0};
+	WeakAudioTap tap;
+	auto receive = [](void *p, obs_source_t *, const audio_data *, bool) {
+		static_cast<std::atomic<unsigned> *>(p)->fetch_add(1);
+	};
+	bool ok = tap.attach(input, receive, &captures);
+	ok = !tap.attach(input, receive, &captures) && ok;
+	send(input, 1, os_gettime_ns());
+	ok = captures.load() == 1 && !tap.removed() && ok;
+	ok = tap.detach() && ok;
+	send(input, 2, os_gettime_ns());
+	ok = captures.load() == 1 && ok;
+	ok = tap.attach(input, receive, &captures) && ok;
+	obs_source_remove(input);
+	std::fprintf(stderr,"remove observed=%d captures=%u\n",tap.removed(),captures.load());
+	ok = tap.removed() && ok;
+	ok = tap.detach() && ok;
+	obs_source_release(input);
+	obs_wait_for_destroy_queue();
+
+	input = obs_source_create("starter-runtime-audio-fixture", "Weak destroy fixture", nullptr, nullptr);
+	if (!input)
+		return false;
+	auto *weak = obs_source_get_weak_source(input);
+	ok = tap.attach(input, receive, &captures) && ok;
+	obs_source_release(input);
+	obs_wait_for_destroy_queue();
+	auto *strong = obs_weak_source_get_source(weak);
+	ok = !strong && ok;
+	if (strong) obs_source_release(strong);
+	obs_weak_source_release(weak);
+	const auto deadline = std::chrono::steady_clock::now() + 2s;
+	while (!tap.detach() && std::chrono::steady_clock::now() < deadline)
+		std::this_thread::sleep_for(1ms);
+	ok = !tap.attached() && tap.removed() && ok;
+	std::fprintf(stderr,"destroy observed=%d attached=%d captures=%u\n",tap.removed(),tap.attached(),captures.load());
+	std::fprintf(stderr, "Weak audio tap: %s (capture, detach, remove, non-owning destroy)\n", ok ? "PASS" : "FAIL");
+	return ok;
+}
+
 bool exercise()
 {
 	obs_audio_info audio{};
@@ -244,7 +290,7 @@ int main()
 {
 	if (!obs_startup("en-US", nullptr, nullptr))
 		return 1;
-	const bool ok = exercise_wake() && exercise();
+	const bool ok = exercise_wake() && exercise() && weak_tap();
 	obs_shutdown();
 	std::fprintf(stderr, "Runtime OBS audio: %s (callback copy, overflow, stale epoch, latest result, shutdown)\n",
 		     ok ? "PASS" : "FAIL");
