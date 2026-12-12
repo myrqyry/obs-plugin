@@ -9,6 +9,8 @@
 #include "runtime/realtime-snapshot.hpp"
 #include "runtime/realtime-handoff.hpp"
 #include "runtime/latest-mailbox.hpp"
+#include "runtime/leased-mailbox.hpp"
+#include "runtime/weighted-handoff.hpp"
 #include "runtime/worker-state.hpp"
 #include "runtime/asset-worker.hpp"
 #include "runtime/model-contract.hpp"
@@ -417,6 +419,62 @@ static bool snapshots()
 	CHECK(ok && published > 0 && published + dropped == 50000);
 	CHECK(snapshot.publish(frame(50005)) && snapshot.read(out) && out.sequence == 50005);
 	std::printf("snapshot: %u published, %u skipped, %u coherent reads\n", published, dropped, reads.load());
+	return true;
+}
+
+static bool shared_handoffs()
+{
+	LeasedMailbox<int, 2> frames;
+	auto put = [&](int n) {
+		return frames.try_publish([&](std::shared_ptr<int> &slot) {
+			if (!slot) slot = std::make_shared<int>(0);
+			*slot = n;
+			return true;
+		});
+	};
+	CHECK(put(1));
+	auto a = frames.latest(), second = frames.latest();
+	CHECK(a && a == second && *a == 1);
+	CHECK(put(2));
+	auto b = frames.latest();
+	CHECK(b && *b == 2 && *a == 1);
+	CHECK(!put(3));
+	a.reset();
+	CHECK(!put(3));
+	second.reset();
+	CHECK(put(3));
+	CHECK(!frames.try_publish([](auto &) { return false; }));
+	CHECK(*frames.latest() == 3);
+	frames.clear();
+	CHECK(!frames.latest() && *b == 2);
+	CHECK(put(4));
+	CHECK(*frames.latest() == 4 && *b == 2);
+
+	WeightedHandoff<int, 3, 10> queue([](int &v) { v = 0; });
+	queue.reset(1);
+	auto push = [&](int n, uint64_t weight, uint64_t generation = 1) {
+		return queue.try_push(generation, weight, [&](int &slot) noexcept { slot = n; });
+	};
+	CHECK(!push(0, 11) && !push(0, 0) && !push(0, 1, 2));
+	CHECK(push(1, 4) && push(2, 4) && push(3, 4));
+	auto health = queue.health();
+	CHECK(health.weight == 8 && health.overflow_drops == 1);
+	int item = 0;
+	CHECK(queue.wait_take(item) && item == 2);
+	CHECK(push(4, 1) && push(5, 1) && push(6, 1));
+	CHECK(queue.health().overflow_drops == 2);
+	CHECK(queue.wait_take(item) && item == 4);
+	queue.reset(2);
+	CHECK(queue.health().weight == 0 && queue.health().overflow_drops == 2);
+	CHECK(!push(7, 1) && push(8, 1, 2));
+	CHECK(queue.wait_take(item) && item == 8);
+	std::atomic<bool> closed{false};
+	std::thread waiter([&] { closed = !queue.wait_take(item); });
+	queue.close();
+	waiter.join();
+	CHECK(closed && !push(9, 1, 2));
+	queue.reset(3);
+	CHECK(!push(10, 1, 3));
 	return true;
 }
 
@@ -1307,7 +1365,7 @@ int main()
 		return 1;
 #endif
 	if (!perceptual_color() || !geometry_storage() || !geometry_failure() || !geometry_leased_resize() ||
-	    !realtime_handoff() || !asset_worker() || !model_contract() || !ring() || !planar_ring() || !audio_epoch() || !snapshots() || !mailbox() || !worker_state() ||
+	    !realtime_handoff() || !asset_worker() || !model_contract() || !ring() || !planar_ring() || !audio_epoch() || !snapshots() || !mailbox() || !shared_handoffs() || !worker_state() ||
 	    !audio_analysis() || !async_frame_processing() || !native_yuv() || !async_frame_concurrent() ||
 	    !captured_frame_meter() || !pixel_preprocessing() || !compact_output() || !rendered_frame_processor())
 		return 1;
