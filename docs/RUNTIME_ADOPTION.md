@@ -600,3 +600,36 @@ in emuLensFX and Framerot, check actual HyperDSP music-route coverage,
 then opt-in Sound classifier, Sight mask and annotation seams. Keep
 provider timestamps and privacy scope, no render/audio-lane module
 resolution; reuse existing readers instead of inventing new ABI.
+
+### Framerot Timeline spectral modulation (2026-12-11)
+
+Framerot 211d5cce2fe0235cf6e034048878407bc5668822 adds optional, default-off Timeline audience energy
+and eight authored music-intent signal choices, one target spectral
+band and signed -200..200 modulation amount. Active only in Instrument
+with compressed packet layer enabled. Reuses one outstanding existing
+off-render OBS task per filter, 33 ms polling and settings-generation
+guard. No provider pointers retained. Exact Renderloom ABI snapshots
+at e1c41939f6818d8fd0da335bc6a6c046aa59251f with per-header digest and
+origin receipt; not a new ABI. Audience 750 ms freshness, music <100 ms;
+missing/invalid/future/stale inputs restore manual/HyperDSP base.
+Apply the bounded HyperDSP route first, then the signed Timeline offset
+to one band, clamped -100..200. Saved manual controls remain unchanged.
+No source UUID needed for Timeline. No chat identity, additional
+analyzer, mandatory dependency or sample-accurate timing claim.
+
+RED actual libobs fixture failed new late-loaded-provider routing.
+GREEN rebuilt Framerot module, route executable and isolated Timeline
+ABI fixture. Audio and Timeline routes passed, including late provider
+load, audience and accent, independent/combined HyperDSP, signed amount,
+clamp, stale/NaN/unavailable/refusal recovery, invalid selection,
+zero depth and preserved saved values. Final configured suite 20/20
+under software OpenGL; unrelated executables not freshly rebuilt.
+The fixture exports the real ABI in a test module named timeline, not
+the production Timeline module. Actual armed Crowd Conductor and
+authored cue playback driving Framerot remain unqualified, as do
+emulens adoption, hardware/hosted/cross-platform tests. No install/push.
+
+Next: emulens route adoption using its existing off-render audio/optics
+polling and separate target policy, then actual Timeline audience and
+music producer integration probes for both visual consumers. Do not
+reinterpret fixture success as production peer qualification.
