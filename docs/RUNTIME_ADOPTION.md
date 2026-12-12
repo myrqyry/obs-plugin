@@ -245,3 +245,37 @@ and 8/8 configured tests, rebuilt Soma managed/admission tests and module,
 No live model/audio quality assertion, Windows support, hosted CI, push
 or installation. Next: subprocess lifecycle candidates, retaining each
 worker's cancellation, readiness, ownership and shutdown contracts.
+
+### POSIX subprocess lifecycle (2026-12-11)
+
+Starter 92de209f1ec6a4743ec5d5e99e4485bf6f448813 introduces independently
+authored GPL-2.0-or-later posix-child.hpp, with explicit exclusive ownership
+of a spawned child, nonblocking status/reaping, direct-child graceful
+shutdown and dedicated-group cancellation. No spawn or transport policy
+was copied from GPLv3 consumers. Worker/control lane only; no external
+reaper, SIGCHLD auto-reap or concurrent caller. Group stop verifies the
+unreaped leader via waitid(WNOWAIT), signals its dedicated group before
+reaping; no cleanup guarantee for arbitrary descendants after normal poll
+has reaped the leader. Grace periods are bounded, but final kernel wait
+after SIGKILL is not a hard deadline.
+
+RED missing API; GREEN actual child exit status, already-reaped ownership
+loss, stubborn child escalation and Linux subreaper fixture with exited
+group leader and surviving descendant. All 6 configured starter CTests,
+10 generator tests and source package privacy test passed. HyperDSP
+scanner/speech, Sound StemManagedWorker and Sight neural-render transport
+pin identical bytes. HyperDSP full module rebuilt and 5/5 selected tests
+passed, including actual retro speech and LADSPA OBS paths. Sight module
+and neural residual transport fixture rebuilt, CTest passed. Sound
+managed-worker actual subprocess/socket, cancellation, scratch cleanup
+and stubborn-child stop test passed and is now in source-preview CI;
+neural-resonator translation unit syntax checked. Existing RVC/DAC44
+configuration had no work to rebuild and its 8/8 passing CTests do not
+qualify the changed stem/tts/neural worker features. All 32 header pins
+across seven consumers verified. No full consumer suite, live inference,
+Windows/macOS run, hosted CI, publication or install.
+
+Qt-based streaming resolver and Soma event-driven QProcess management,
+Sound importer progress/output and other bespoke runners remain separate
+pending contract-specific extraction. Next consolidation target: audio
+and video pipelines (SPSC epochs, mailboxes and weak sidechain ownership).
