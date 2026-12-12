@@ -457,3 +457,33 @@ hosted CI, install or push. Preserve concurrent untracked repomix output.
 
 Next: shared popup geometry (common clamping, distinct anchor policies),
 then shared motion, text elision and other verified UI duplication.
+
+### Shared Qt popup geometry (2026-12-11)
+
+Aftermarket 211c29a268805b61cc9fe1a37c46ff372fb44837 adds canonical
+GPL-3.0-or-later src/shared-qt/popup-geometry.hpp, pinned byte-identically
+in Unscene. Both consumers share global logical-coordinate size fitting,
+clamping and positive/negative side choice; Aftermarket command center
+shares anchoredPopup itself. Preserve distinct policies: Aftermarket's
+client-area overlapping native picker and centered command popup;
+Unscene's row-relative dock picker prefers the larger horizontal side,
+retains decorated-dialog insets and vertical fallback. Screen selection,
+transient ownership and native modality remain with callers. Reject
+invalid work in native picker, handle tiny screens and exact-fit edges.
+
+RED missing API; GREEN both modules and affected test targets rebuilt.
+Aftermarket 3/3 selected Qt tests, Unscene configured 23/23. Actual
+isolated X11 OBS Aftermarket command center 28/28 (including dialog
+transient and host screen), popup dismissal 14/14 (including outside
+click and native create), Unscene/Aftermarket picker integration 6/6
+(actual thumbnail pixels, inactive lease release and program unchanged).
+All three OBS probes exit 0. Unscene log contains host/third-party
+shutdown diagnostics, not diagnosed as part of this work. Synthetic
+negative/stacked geometry is not a physical multi-monitor qualification.
+Two Qt snapshots verified against exact Aftermarket commits; 40 prior
+starter runtime pins remain separate. No full Aftermarket suite,
+hosted CI, cross-platform, install or push. Concurrent Aftermarket
+loudness commit and untracked Repomix output preserved.
+
+Next: compare existing motion helpers and text elision contracts, then
+dock recovery/attach and other shared Qt candidates as supported.
