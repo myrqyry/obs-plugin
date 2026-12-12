@@ -357,3 +357,40 @@ No install, push, cross-platform claim or new latency benchmark.
 Next: Unscene's multi-reader frame lease and Streaming Media's bounded
 drop-oldest audio handoff. Keep producer/consumer and ownership contracts
 distinct from SPSC. Weak source tap extraction follows.
+
+### Multi-reader video leases and weighted audio handoff (2026-12-11)
+
+Starter 9dd74602b6aac537ec6889e492248fa262c53a97 independently
+implements GPL-2.0-or-later leased-mailbox.hpp and weighted-handoff.hpp.
+Unscene FrameMailbox now delegates slot ownership to LeasedMailbox:
+two slots, immutable strong reader leases, nonblocking try-lock reads
+and writes, reject while both slots are occupied, control-lane clear.
+No SPSC assumption, no allocation-free video claim. Reader access must
+remain covered by a strong lease; no retained raw pointers or weak_ptr
+resurrection after releasing that lease. Actual OBS allocation, supported
+formats and copy remain with Unscene.
+
+Streaming Media delegates queue synchronization and budget accounting
+to WeightedHandoff. Its policy remains 16 pending packets, 250000 us
+queued time, 8192 frames per packet, drop oldest, generation rejection,
+owned PCM, missing-channel silence and cumulative overflow telemetry.
+A single worker owns the in-flight item outside the queue and lock.
+Reset does not cancel an in-flight item; the source-level generation
+check remains. Close wakes the worker; owner joins before destruction.
+Both primitives are distinct from lock-free audio SPSC.
+
+RED missing API; GREEN all 6 configured starter CTests, 10 generator
+tests and source package privacy test. Exact focused fixture passes
+ASan/UBSan/leak and TSan. Unscene module and native linked-video test
+rebuilt, 23/23 configured CTests passed: actual libobs frame copies,
+BGRA lease retained across NV12 geometry change, multiple readers,
+saturation, clear, registration and save/restore. Streaming Media
+module, frontend-independent core module and audio-handoff test rebuilt;
+13/13 configured CTests passed. Blocked sink tests independently verify
+time and count budgets, zero-fill, stale generations and close. Other
+unrelated test executables not rebuilt. All 38 header pins across seven
+consumers verified against committed source. No live provider playback,
+live dock/active-output, cross-platform or hosted CI qualification.
+No publication or installation.
+
+Next: HyperDSP weak sidechain source lifetime, then shared Qt utilities.
