@@ -223,3 +223,25 @@ and Soma support shared observation and pressure. Reconcile actual lease
 contracts and provenance before unifying that protocol, or proceed with
 subprocess lifecycle extraction. Existing pins and build contracts remain
 unchanged. No push or installation.
+
+### Shared GPU admission (2026-12-11)
+
+Canonical Sight commit 5bca83d05a50513774c6aa2d070ca797adff5b6f
+owns the GPL-3.0-only POSIX protocol (src/common/gpu-init-admission.hpp).
+SHA-256 d602849ad47f0efd117cf1ea7c8b713b7438b2d782dd9aa0f116ecd542fbee68
+matches Sound and Soma byte-for-byte. Their adjacent origin receipts
+identify the source commit and exact digest; Sound also pins the shared
+model-free test. This is distinct from the starter's GPL-2-family runtime
+pins and is not yet covered by its shared CI digest gate. The existing
+two v1 lock filenames and contention semantics remain. A held lease
+rejects a request for a different mode/inode; same-kind retries remain
+idempotent. Actual caller review found no intentional mode switching
+without release. RED observed false exclusive acquisition from a shared
+observer in Sound. GREEN fork-based and observer/pressure regressions,
+Sight 4/4 targeted CTests plus 2/2 previously blocked OBS receiver/router
+probes, five CI contracts, rebuilt Sound RVC/streaming RVC/DAC44 module
+and 8/8 configured tests, rebuilt Soma managed/admission tests and module,
+27/27 existing Soma CTests (other test executables not explicitly rebuilt).
+No live model/audio quality assertion, Windows support, hosted CI, push
+or installation. Next: subprocess lifecycle candidates, retaining each
+worker's cancellation, readiness, ownership and shutdown contracts.
