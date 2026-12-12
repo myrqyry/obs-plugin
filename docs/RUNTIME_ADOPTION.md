@@ -279,3 +279,38 @@ Qt-based streaming resolver and Soma event-driven QProcess management,
 Sound importer progress/output and other bespoke runners remain separate
 pending contract-specific extraction. Next consolidation target: audio
 and video pipelines (SPSC epochs, mailboxes and weak sidechain ownership).
+
+### Fixed and dynamic SPSC queue adoption (2026-12-11)
+
+Starter e84974a1184c25b0482bfeb2de9265cdb5878f46 shares one SPSC
+storage/cursor algorithm between inline full-capacity SpscRing and
+construction-allocated DynamicSpscRing. The latter independently
+implements Sound's existing power-of-two-minus-one capacity and minimum
+one sample policy. Both retain single-owner cursors, partial prefix
+writes, exact all-or-nothing publication, consumer discard and stopped
+reset. Diagnostic available is not a reservation; inconsistent third-lane
+cursor observations outside capacity report zero. No audio-path allocation
+or new lock is introduced. Stereo/stem multi-plane queues and epoch/delay
+policies were not collapsed into scalar queues.
+
+RED missing runtime-sized API; GREEN starter 6/6 CTests and generator
+10/10. Pluginarium existing fixed and real OBS audio targets rebuilt
+2/2. Sound compatibility adapter exercised nine freshly compiled
+regressions: ring-buffer (250k samples), rt-queues (C++ heap guard),
+DDSP pipeline/recovery, classifier capture, Demucs, DeepFilter transport,
+RVC recovery/window. Concurrent ring passed ASan/UBSan/leak detection
+and TSan. Sound configured RVC/streaming RVC/DAC44 module rebuilt and
+8/8 configured tests passed. HyperDSP OpusSpsc now adapts inline
+SpscRing; explicit noexcept default constructor for its nested Block
+preserves initialization and satisfies the existing type trait. Full
+configured module and async test rebuilt; three selected Opus async,
+BWE async and actual OBS async tests passed. All 34 starter header
+pins across seven consumers verified.
+
+Remaining: paired planar queues, epoch coordination extraction,
+Unscene multi-reader frame leases (not a SPSC latest mailbox),
+Streaming Media time-bounded drop-oldest handoff, and HyperDSP weak
+sidechain source lifetime. Keep their distinct policies and verify
+consumer paths rather than force the same queue everywhere. No full
+consumer suites, live inference/listening, cross-platform, hosted CI,
+push or installation. Disk headroom approximately 3 GB.
