@@ -12,6 +12,8 @@ namespace starter::runtime {
 // times. Never use this lossy policy as the sole delivery path for controls
 // which must be applied. Visitors must not retain references or reenter the
 // same lane. Stop all callers before destruction.
+// visit/read are nonthrowing; visit_if also supports control-side predicates
+// which reject a frame or throw, with RAII release on every exit.
 template<class T> class RealtimeSnapshot {
 	static_assert(std::is_trivially_copyable_v<T> && std::is_nothrow_copy_assignable_v<T>);
 	static_assert(std::is_nothrow_default_constructible_v<T>);
@@ -48,9 +50,10 @@ public:
 		return false;
 	}
 
-	template<class Visitor> bool visit(Visitor &&visitor) noexcept
+	template<class Visitor>
+	bool visit_if(Visitor &&visitor) noexcept(std::is_nothrow_invocable_r_v<bool, Visitor &, const T &>)
 	{
-		static_assert(std::is_nothrow_invocable_v<Visitor &, const T &>, "Visitor must not throw");
+		static_assert(std::is_invocable_r_v<bool, Visitor &, const T &>, "Predicate must return bool");
 		for (unsigned attempt = 0; attempt < 4; ++attempt) {
 			const auto i = latest_.load();
 			if (i == count)
@@ -62,10 +65,18 @@ public:
 			Pin pin{slot};
 			if (latest_.load() != i)
 				continue;
-			visitor(static_cast<const T &>(slot.value));
-			return true;
+			return visitor(static_cast<const T &>(slot.value));
 		}
 		return false;
+	}
+
+	template<class Visitor> bool visit(Visitor &&visitor) noexcept
+	{
+		static_assert(std::is_nothrow_invocable_v<Visitor &, const T &>, "Visitor must not throw");
+		return visit_if([&](const T &value) noexcept {
+			visitor(value);
+			return true;
+		});
 	}
 
 	bool read(T &output) noexcept

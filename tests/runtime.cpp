@@ -24,6 +24,7 @@
 #include <limits>
 #include <memory>
 #include <thread>
+#include <stdexcept>
 #include <vector>
 
 using namespace starter::runtime;
@@ -213,6 +214,34 @@ static bool snapshots()
 	Frame out;
 	CHECK(!snapshot.read(out));
 	CHECK(snapshot.publish(frame(1)));
+	// Strict visit reports lease acquisition; predicate visit reports the
+	// visitor's decision without changing pin ownership.
+	CHECK(snapshot.visit([](const Frame &) noexcept { return false; }));
+	CHECK(!snapshot.visit_if([](const Frame &) noexcept { return false; }));
+	CHECK(snapshot.visit_if([](const Frame &f) noexcept { return f.sequence == 1; }));
+	auto accept = [](const Frame &) noexcept {
+		return true;
+	};
+	static_assert(noexcept(snapshot.visit_if(accept)));
+	auto fail = [](const Frame &) -> bool {
+		throw std::runtime_error("visitor");
+	};
+	static_assert(!noexcept(snapshot.visit_if(fail)));
+	RealtimeSnapshot<Frame> exceptional;
+	// Leaking a pin on either exception or rejection would eventually
+	// exhaust the three slots while cycling through generations.
+	for (uint64_t i = 1; i <= 12; ++i) {
+		CHECK(exceptional.publish(frame(i)));
+		CHECK(!exceptional.visit_if([](const Frame &) noexcept { return false; }));
+		bool caught = false;
+		try {
+			exceptional.visit_if(fail);
+		} catch (const std::runtime_error &) {
+			caught = true;
+		}
+		CHECK(caught);
+	}
+	CHECK(exceptional.read(out) && out.sequence == 12);
 	std::atomic<bool> release{false}, one{false}, two{false}, ok{true};
 	auto hold = [&](uint64_t sequence, std::atomic<bool> &pinned) {
 		bool got = snapshot.visit([&](const Frame &f) noexcept {
