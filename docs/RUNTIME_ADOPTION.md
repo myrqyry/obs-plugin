@@ -314,3 +314,46 @@ sidechain source lifetime. Keep their distinct policies and verify
 consumer paths rather than force the same queue everywhere. No full
 consumer suites, live inference/listening, cross-platform, hosted CI,
 push or installation. Disk headroom approximately 3 GB.
+
+### Planar audio queues and paused-generation handshake (2026-12-11)
+
+Starter b3c988f4b5a39bdc9a09ae4bea262b4e50e6f566 introduces
+planar-spsc.hpp (GPL-2.0-or-later): runtime exact frame capacity,
+preallocated planar storage, common publication cursor for every channel,
+whole-block admission, synchronous leased read spans and consumer-only
+discard. Cursors cycle modulo twice capacity rather than using arbitrary
+capacity modulo a wrapping machine word. Zero capacity remains disabled.
+Sound StereoSpscQueue and StemBatchQueue adapt this independently authored
+primitive, keeping 2/4-stem layouts, raw plane order, muted-stem skip and
+mix order. Null raw outputs now reject without consuming the batch.
+No copies of Sound's GPLv3 implementation into starter.
+
+Starter 9633fb0a0983e35d7e2ead7beb9c3d800cc2adbe adds
+audio-epoch.hpp, independently expressing the odd-active/even-paused
+handshake. Zero permanently disables the pipeline. Explicit initial
+acknowledgements preserve classifier's paused startup and DDSP/RVC/stem
+already-acknowledged startup. Stale faults cannot retire a new epoch.
+The caller still owns the queue discards, model resets and wet/dry timing.
+Sound ClassifierCapture, FixedDelayMonoPipeline and BasicLiveStemPipeline
+adopt this pin. DeepFilter's continuously increasing (not odd/even)
+generation remains separate. No epoch reset or scheduling guarantee added.
+
+RED missing APIs; GREEN all six configured starter CTests, ten generator
+tests and source package privacy test. New planar tests cycle arbitrary
+capacity, exercise exact full/partial rejection and 100,000 synchronized
+two-plane values; extracted exact focused tests pass ASan/UBSan/leak
+detection and TSan. Sound heap-guard regression now includes 500 cycles
+each of four- and eight-plane batches, raw/mix coherence and null-plane
+rejection. Twelve freshly compiled Sound regressions passed after both
+migrations: rt-queues, DDSP pipeline/recovery, classifier capture,
+stem recovery/live pipeline, RVC recovery/window, wet blocks, RAVE
+pipeline/context and RT wake. Configured RVC/streaming RVC/DAC44 module
+rebuilt and all eight configured CTests passed. Added stem live pipeline
+to existing source-preview verifier; shell syntax passed, hosted CI not
+run. All 36 header pins across seven consumers verified. Optional live
+stem, classifier and DDSP model paths not rebuilt or live-qualified.
+No install, push, cross-platform claim or new latency benchmark.
+
+Next: Unscene's multi-reader frame lease and Streaming Media's bounded
+drop-oldest audio handoff. Keep producer/consumer and ownership contracts
+distinct from SPSC. Weak source tap extraction follows.
