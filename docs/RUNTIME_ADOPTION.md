@@ -206,3 +206,20 @@ lifetime, durable marker/retry identity and existing caller admission
 before exporting to other GPL-compatible repositories; do not copy it into
 the GPL-2-only starter or presume Windows compatibility. No guard changes
 were made in this slice.
+
+### Initialization guard qualification (2026-12-11)
+
+Sight retains ownership of src/common/initialization-guard.hpp (GPL-3.0-only,
+POSIX). Commit e438d31e0dd4bea7b43917b7df9f744b1b38acac fixes repeated-begin
+descriptor loss and failed-attempt lock retention. New required model-free
+CTest exercises real process exit and exact retry, and two configured real
+RTMW GPU model tests passed. Full Sight module rebuilt; two OBS integration
+probes were blocked by a concurrent Jeveration initialization lease. See
+Sight RELEASE_STATUS.md for details. No second concrete InitGuard consumer
+has been established, so no speculative vendoring or change to its license
+was made. The separate cross-plugin GPU admission protocol is already used
+by Sight, Sound and Soma; Sight currently has the narrower API while Sound
+and Soma support shared observation and pressure. Reconcile actual lease
+contracts and provenance before unifying that protocol, or proceed with
+subprocess lifecycle extraction. Existing pins and build contracts remain
+unchanged. No push or installation.
