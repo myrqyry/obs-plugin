@@ -394,3 +394,36 @@ live dock/active-output, cross-platform or hosted CI qualification.
 No publication or installation.
 
 Next: HyperDSP weak sidechain source lifetime, then shared Qt utilities.
+
+### Weak OBS audio tap ownership (2026-12-11)
+
+Starter baf53e7e23a45151d375ccdc93e44fcff602b01f adds independently
+authored GPL-2.0-or-later weak-audio-tap.hpp, an explicitly libobs-aware
+adapter rather than a portable queue. Control/worker lane serializes
+attachment, temporary strong references and detach. Weak source expiry
+is not quiescence: when a source is already dying, retain callback context
+until its destroy signal confirms retirement. Normal detach removes the
+capture and signal callbacks before releasing the weak reference. Removed
+sources are gated. Destroying an attached binding is a contract violation
+and terminates rather than silently leaving a dangling callback; existing
+owners explicitly detach/retry before destruction. No hard deadline on
+host destruction or callback drain.
+
+RED missing API; initial native fixture failed because it used a private
+source and assumed immediate deferred destruction; corrected public source
+fixture and explicit retirement polling. GREEN all six starter CTests,
+ten generator tests. HyperDSP module/external-sharing executable rebuilt;
+four selected CTests passed including real graph and LADSPA graph source
+destruction/fallback. Sight Live2D replaces persistent strong source
+ownership with this same binding; preserves RMS and articulation policy.
+Module and smoke rebuilt, 4/4 selected tests passed (Haru/Mao actual
+Cubism renderer, existing animation/intake). Mao verified mouth motion,
+source destruction without explicit removal, expiration and neutral
+fallback. All 40 header pins across seven consumers verified.
+Soma's finite explicit recording, Streaming Media's owned decoder child,
+and other source taps retain their different lifetime policies. No full
+consumer suite, cross-platform, hosted CI, live installation or push.
+
+Next: shared Qt utilities, starting with actual duplicated icon tint
+and popup placement contracts; preserve Colorway's role as theme owner
+and Unscene's existing shared inspector provenance.
