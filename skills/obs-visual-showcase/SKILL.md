@@ -5,10 +5,14 @@ description: Capture real OBS plugin effect previews, animated galleries, native
 
 # OBS visual showcase
 
-Choose the capture lane before touching a live profile. Prefer the plugin's
-existing verified harness; otherwise use scripts/visual-showcase for Linux
-source/filter captures. Never substitute a fabricated UI or a shader-only
-approximation for an actual plugin screenshot.
+Choose the capture lane before launching OBS or any capture tool; never
+touch the user's live profile. Prefer the plugin's existing verified harness;
+otherwise use scripts/visual-showcase for Linux source/filter captures.
+If required tooling, a matching SDK or an isolated display is unavailable,
+stop the affected capture lane and report the missing prerequisite. On other
+platforms require a separately verified native harness. Do not install
+dependencies or substitute live OBS, mockups or shader-only approximations
+to work around missing prerequisites.
 
 ## Rendered effects and generators
 
@@ -19,12 +23,24 @@ approximation for an actual plugin screenshot.
    source), id and settings object. Include a dry baseline; enumerate every
    effect/preset the user asked to showcase. A source case needs its own
    explicit settings and size. Record why cases are omitted.
-3. Build the standalone tool with
+3. Locate scripts/visual-showcase in this repo or the starter checkout.
+   Existing plugins can invoke it from the starter without inheriting the
+   starter or changing their build; resolve that checkout before proceeding.
+   Check FFmpeg, Pillow, Xvfb/xauth (software mode), matching libobs SDK
+   and module/assets before launch. Use a fresh out-of-tree build directory
+   to avoid stale CMake/SDK state and a new, nonexistent NEW_OUTPUT under
+   scratch storage outside the working tree (prefer available bulk storage).
+   From the checkout containing the tool, build with
    `cmake -S scripts/visual-showcase -B /path/to/build -Dlibobs_DIR=/path/to/sdk/lib/cmake/libobs`
-   and `cmake --build /path/to/build`. Run
-   `python3 scripts/visual-showcase/capture.py /path/to/build/obs-visual-capture MODULE DATA CLIP CASES.json NEW_OUTPUT`.
-   Use --animated for temporal effects and --display for the local GPU if
-   needed. Dependencies: FFmpeg, Pillow, Xvfb/xauth for software mode.
+   and `cmake --build /path/to/build`. Verify the runner loads the intended
+   libobs and use matching OBS_SHOWCASE_GRAPHICS_MODULE and
+   OBS_SHOWCASE_CORE_DATA overrides if needed. Run
+   `python3 scripts/visual-showcase/capture.py /path/to/build/obs-visual-capture MODULE DATA CLIP CASES.json NEW_OUTPUT`
+   with absolute artifact paths. Use --animated for temporal effects.
+   If software Xvfb rendering fails or lacks required GPU support, retry
+   into fresh staging using --display only on a suitable, explicitly
+   selected GPU display; this lane renders offscreen, never captures the
+   desktop or drives its cursor. Otherwise report the blocker.
    The tool uses a new HOME per case and doesn't open the user's scenes.
    It is process isolation, not a sandbox for untrusted native code.
 4. Inspect the actual pixels/contact sheet: reject black/blank frames,
@@ -33,10 +49,13 @@ approximation for an actual plugin screenshot.
    one WebP frame. Compare animation frames for
    temporal effects. The tool records hashes, settings, per-case logs and
    exact frame counts; do not mistake successful capture for visual correctness.
-   Review logs/manifests for private paths or settings before publishing.
-   Existing plugins can invoke the standalone tool from the starter checkout
-   without changing their build or inheriting the starter.
-   Use matching renderer/core data overrides if SDK paths differ.
+   Pre-check non-black/nonuniform pixels, decoded frame counts and
+   differences against the dry baseline where appropriate. If this runtime
+   cannot view images, record those checks as automated evidence only:
+   visual review is pending. Do not promote assets or change README links
+   until a human or image-capable reviewer actually inspects the output.
+   Review logs/manifests and image content for private paths/settings;
+   redact private local paths in public copies, retain raw evidence privately.
 
 ## Native UI
 
@@ -51,11 +70,21 @@ approximation for an actual plugin screenshot.
    For complete window captures use only the isolated window/display.
    QWidget::grab can document widgets but does not prove actual desktop
    popup/focus behavior. Capture real dock, settings, menus, narrow/wide and
-   theme states as appropriate; verify close/reopen and owned process teardown.
-3. Save per-state PNGs and a short manifest with module build/revision, OBS
-   version, theme, display dimensions, fixture and action. Review the images
-   for clipping, placeholders, private information and correct state. Preserve
-   existing screenshot history; update README links only after inspection.
+   theme states as appropriate; verify close/reopen.
+3. Save per-state PNGs and a short manifest (module build/revision, OBS
+   version, theme, display dimensions, fixture and action) in a new
+   out-of-tree staging directory, never directly over tracked screenshots.
+   Review images for clipping, placeholders, private information and correct
+   state. Apply the rendered lane's non-vision rule: automated geometry and
+   pixel checks are not visual review. Promote only inspected, privacy-safe
+   assets; preserve existing screenshot history and update README links
+   only after inspection.
+
+For both lanes, on success, failure or timeout, verify teardown of only the
+processes/displays you own (including OBS, Xvfb and capture children).
+Clean up owned temporary HOME/config directories; preserve useful private
+failure evidence separately. Never kill unrelated processes or remove
+existing assets to recover from a failed capture.
 
 Completion: requested cases have actual, reviewed images with reproducible
 settings and evidence. Report untested cases; never automatically publish.

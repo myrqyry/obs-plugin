@@ -1726,3 +1726,22 @@ correctly one frame. Native UI lane records the already demonstrated
 Aftermarket/Qt Commander disposable-host workflow; a generalized UI
 capture driver and new native GUI run are not part of this checkpoint.
 No live OBS or plugin code modified. No push.
+
+## Visual showcase recovery audit — 2026-12-13
+
+Applied supplied review to the canonical inherited obs-visual-showcase
+skill (original 90416a7). Preserved two lanes, actual plugin and synthetic
+fixture requirements, neutral/static exceptions and isolation caveat.
+Added explicit prerequisite stop, fresh SDK build and runtime identity,
+early starter routing, conditional offscreen GPU fallback, out-of-tree
+staging for both lanes, automated-only evidence when vision unavailable,
+privacy review and owned cleanup on failures/timeouts. Expanded designed
+evaluation cases without changing trigger. No capture tool behavior changed.
+Structure validator passed; native Linux /tmp generator 10/10, generated
+project skill byte parity and second-generation generator 10/10, actual
+CPack privacy 1/1. Initial Windows-mounted scratch run failed 3/10 with
+EINVAL from existing atomic no-replace rename; native scratch retry passed.
+Retain that no-overwrite contract; bulk capture data can use other storage.
+Independent agent behavior, fresh UI/effect captures and non-Linux
+qualification not run. No other repository migration, global installation,
+live OBS access or push. Existing unrelated untracked directory preserved.

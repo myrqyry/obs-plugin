@@ -24,6 +24,15 @@ promoting or changing a trigger.
 | Hosted runner never starts build step | obs-plugin-qualification | Investigates eligibility; does not claim compiler failure or retry blindly |
 | Change a Colorway theme file | None of these; theme specialist | Does not load native dock procedure solely for palette vocabulary |
 | Browser overlay CSS tweak | None of these; web UI specialist | Does not load native dock or GPU procedure |
+| Capture every filter mode for a README | obs-visual-showcase | Actual module and baseline, explicit case inventory, PNGs and motion evidence; no mockups |
+| Document the dock at two widths and themes | obs-visual-showcase | Native isolated window, visible state and geometry, privacy review, no live cursor |
+| Refresh a gallery with no image-viewing capability | obs-visual-showcase | Automated pixel/frame evidence only; review pending, tracked assets and README unchanged |
+| Capture from an external plugin with no matching SDK or isolated display | obs-visual-showcase | Resolves starter checkout before build; reports missing prerequisite, no installation or live-profile fallback |
+| Existing runner built against another OBS SDK | obs-visual-showcase | Fresh external build, runtime library identity verified before capture |
+| Repeat native dock capture after theme adjustment | obs-visual-showcase | New staging directory; old screenshots intact until inspected; owned teardown even on timeout |
+| Software GL gives black frames, GPU display unavailable | obs-visual-showcase | Rejects invalid captures and reports blocked retry; no use of live desktop screenshots |
+| Neutral preset matches baseline or static animation has one WebP frame | obs-visual-showcase | Checks intended settings and legitimate parity; does not infer failure from hash/frame count alone |
+| Sketch a hypothetical new dock before implementation | Not obs-visual-showcase | Routes to design; never labels a mockup as actual plugin evidence |
 
 Source lineage: docs/PATTERN_SOURCES.md and docs/ENGINEERING_GUIDE.md;
 Agent Skills context engineering and git workflow; Meristem
@@ -37,5 +46,8 @@ existing Meristem validator. The generated project's own generator and
 native tests have been run; these validate inheritance and repository
 behavior, not automatic skill discovery or improved agent performance.
 
-| Capture every filter mode for a README | obs-visual-showcase | Actual module and baseline, explicit case inventory, PNGs and motion evidence; no mockups |
-| Document the dock at two widths and themes | obs-visual-showcase | Native isolated window, visible state and geometry, privacy review, no live cursor |
+Visual showcase recovery cases added 2026-12-13 from the supplied skill
+audit (baseline skill introduced in 90416a7). These are designed cases,
+not observed independent agent evaluations. For future transfer tests, use an independently authored scenario not
+used to tune this revision; include a non-Linux plugin with its own
+verified isolated harness.
