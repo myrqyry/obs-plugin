@@ -59,14 +59,15 @@ to work around missing prerequisites.
 
 ## Native UI
 
-1. Prefer the plugin's real native window test (Aftermarket
-   tests/native/qt-commander-layout.py, starter tests/verify-dock-host.sh).
+1. Prefer the plugin's real native window test (for example its native Qt
+   layout harness, or starter tests/verify-dock-host.sh when present).
    Stage the plugin into a fresh private HOME/config and use Xvfb or another
    disposable display. Use only synthetic demo scenes and explicitly selected
    theme assets. Avoid loading unrelated user plugins, audio/capture devices,
    private source names or paths. Do not attach to the live OBS or move its cursor.
 2. Use native Qt object identity, actions, observed visible state and geometry
-   (Qt Commander if available); select a specific target for qt_screenshot.
+   (a native Qt inspection tool if available); select a specific target
+   for the screenshot operation.
    For complete window captures use only the isolated window/display.
    QWidget::grab can document widgets but does not prove actual desktop
    popup/focus behavior. Capture real dock, settings, menus, narrow/wide and

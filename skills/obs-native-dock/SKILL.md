@@ -41,6 +41,9 @@ and native docks section of docs/ENGINEERING_GUIDE.md.
    tests/verify-dock-host.sh exercises actual native menu/scene events and
    visibility across three isolated desktop launches (matching SDK/host).
 
+If the required runtime boundary cannot be exercised, follow the shared
+[blocked-verification rule](../README.md#blocked-runtime-verification).
+
 Completion: the observable GUI action, layout and visibility contract work
 in the tested host. Static style strings or a headless module load are
 not GUI acceptance.

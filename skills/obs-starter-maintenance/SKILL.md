@@ -35,8 +35,14 @@ docs/ENGINEERING_GUIDE.md (paths are relative to the repository root).
    For changes to inheritance, initialize Git in the disposable generated
    project and repeat its own generator test; confirm portable skill files
    and AGENTS.md routing remain usable.
-6. Check the staged diff, preserve unrelated edits, update ACTIVE_WORK.md
-   with meaningful evidence and gaps, and make a focused local checkpoint.
+6. Inspect working-tree and staged diffs, preserve unrelated edits, and
+   update ACTIVE_WORK.md with meaningful evidence and gaps. Where local
+   commits are authorized (including the established repository/user
+   checkpoint policy), stage only this task's reviewed changes. Inspect
+   the exact commit contents; exclude pre-existing unrelated staged hunks
+   without resetting or unstaging another contributor's work. If a focused
+   commit cannot safely be isolated, leave changes intact and report why.
+   A local checkpoint is not permission to push or publish.
 
 Completion: generated-project identity, behavior and test results are
 verified; affected platform paths are either verified or explicitly

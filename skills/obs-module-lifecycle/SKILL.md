@@ -34,6 +34,9 @@ All repository paths are relative to the project root.
    customized/fresh/legacy settings as applicable, teardown and repeated
    creation in an isolated matching libobs or OBS host.
 
+If the required runtime boundary cannot be exercised, follow the shared
+[blocked-verification rule](../README.md#blocked-runtime-verification).
+
 Completion: the intended registered callback and user-visible behavior run,
 ownership and teardown are checked, and load/ABI evidence is distinguished
 from compile-only success. The generic module's three CTests do not prove

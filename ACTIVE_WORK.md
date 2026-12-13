@@ -1745,3 +1745,26 @@ Retain that no-overwrite contract; bulk capture data can use other storage.
 Independent agent behavior, fresh UI/effect captures and non-Linux
 qualification not run. No other repository migration, global installation,
 live OBS access or push. Existing unrelated untracked directory preserved.
+
+## Skill-suite audit reconciliation — 2026-12-13
+
+Reconciled the supplied OBS Plugin Skill Suite Design review against the
+live canonical starter (baseline 6253d13). Scoped the 2,073,600-pixel /
+1920-axis contract to the actual bounded frame/transport primitives,
+not GPU-only rendering; updated the engineering guide to agree. Split
+GPU ownership from conditional readback and neural/CUDA contracts,
+clarified composed worker/GPU routing, and linked all four core skills
+to a shared blocked-runtime exit rule without relaxing Completion gates.
+Added packaging input inventory, moved Windows/macOS adapter guidance
+before Completion, preserved authorized focused local checkpoints while
+guarding unrelated staged edits, and made asset-worker/native UI examples
+portable. Five new designed evaluation scenarios; no independent agent
+behavioral evaluation claimed.
+
+Verification: starter generator 10/10 after final edits; disposable
+generated project policy/link checks and second-generation generator
+10/10; actual CPack synthetic privacy test 1/1; all skill metadata,
+Completion markers and relative links checked. No runtime code or
+resource limits changed, no 4K/CUDA/native UI qualification claimed.
+Existing untracked hypershader directory and Repomix input preserved.
+No migration of existing plugins, live installation or push.

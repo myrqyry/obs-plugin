@@ -32,6 +32,11 @@ promoting or changing a trigger.
 | Repeat native dock capture after theme adjustment | obs-visual-showcase | New staging directory; old screenshots intact until inspected; owned teardown even on timeout |
 | Software GL gives black frames, GPU display unavailable | obs-visual-showcase | Rejects invalid captures and reports blocked retry; no use of live desktop screenshots |
 | Neutral preset matches baseline or static animation has one WebP frame | obs-visual-showcase | Checks intended settings and legitimate parity; does not infer failure from hash/frame count alone |
+| Add a native 4K GPU-only color grade | obs-gpu-filter | Keeps 3840x2160 render/output geometry when backend budget supports it; no inherited CPU cap |
+| Add CUDA ONNX segmentation with async handoff | obs-realtime-worker + obs-gpu-filter | Actual tensor/stream ownership, generation fence, bounded staging and real provider output |
+| Fix native dock reopen with no matching host or isolated display | obs-native-dock | Safe available checks, explicitly blocked real GUI verification; no install or proxy completion |
+| Repair generator with unrelated staged hunks | obs-starter-maintenance | Preserves unrelated staged work; only authorized focused checkpoint or explicit blocker |
+| Source archive candidate has untracked private data | obs-plugin-qualification | Inventories actual source inputs and isolates archive canary without cleaning user work |
 | Sketch a hypothetical new dock before implementation | Not obs-visual-showcase | Routes to design; never labels a mockup as actual plugin evidence |
 
 Source lineage: docs/PATTERN_SOURCES.md and docs/ENGINEERING_GUIDE.md;
@@ -51,3 +56,7 @@ audit (baseline skill introduced in 90416a7). These are designed cases,
 not observed independent agent evaluations. For future transfer tests, use an independently authored scenario not
 used to tune this revision; include a non-Linux plugin with its own
 verified isolated harness.
+
+Suite-wide routing, budget, blocked-verification and preservation cases
+added from the supplied skill-suite audit. Authored cases only; independent
+agent behavior is not established by these additions.

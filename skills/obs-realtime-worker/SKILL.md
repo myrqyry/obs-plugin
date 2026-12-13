@@ -1,6 +1,6 @@
 ---
 name: obs-realtime-worker
-description: Use when adding or changing audio DSP, inference, media decoding, subprocesses, asynchronous worker handoff, queue overflow, latency or recovery in a native OBS plugin. For GPU draw ownership or Qt widget lifetime use their dedicated skills.
+description: Use when adding or changing audio DSP, inference, media decoding, subprocesses, asynchronous worker handoff, queue overflow, latency or recovery in a native OBS plugin. For GPU draw ownership, CUDA interop or tensor/staging contracts compose obs-gpu-filter; for Qt widget lifetime use obs-native-dock.
 ---
 
 # Real-time and worker boundaries
@@ -59,8 +59,10 @@ mutation owner rather than assuming all OBS callbacks share a thread.
 
 ## Image and other assets
 
-Use `src/runtime/asset-worker.hpp` for a small fixed set of latest-wins
-CPU decoding slots. Its single joined worker coalesces requests and retries
+When present and appropriate, use `src/runtime/asset-worker.hpp` for a
+small fixed set of latest-wins CPU decoding slots. If absent, inspect existing
+primitives before adopting this pattern; do not assume the starter helper
+is installed. The starter helper's single joined worker coalesces requests and retries
 failed decodes twice at monotonic 100/250 ms delays. Request, cancel, take,
 and GPU commit are serialized by the owner, not by a generation check alone.
 A successful candidate replaces the displayed resource only after GPU upload
@@ -75,6 +77,9 @@ GPU-time guarantees. Qt QImage decoding and painting can run off the GUI
 lane; QPixmap and widget publication cannot. Test with real decoded pixels,
 failure retention, rapidly replaced settings, explicit clear, and active
 destruction.
+
+If the required runtime boundary cannot be exercised, follow the shared
+[blocked-verification rule](../README.md#blocked-runtime-verification).
 
 Completion: queue policy, real processing, and teardown are observed;
 latency/performance claims state device, sample rate or workload, backend

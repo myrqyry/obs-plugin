@@ -1,6 +1,6 @@
 ---
 name: obs-gpu-filter
-description: Use when implementing or debugging a native OBS video source, filter, transition, effect, texture or GPU pass in a starter-derived plugin. Not for shaderfilter user scripts, neural inference scheduling, or theme files.
+description: Use when implementing or debugging a native OBS video source, filter, transition, effect, texture, GPU pass, model-resolution staging or GPU/CUDA tensor interop in a starter-derived plugin. For inference scheduling and worker handoff, compose obs-realtime-worker. Not for shaderfilter user scripts or theme files.
 ---
 
 # Native GPU filter
@@ -14,12 +14,23 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
 2. For a standard filter, begin -> bind -> end; return immediately if begin
    fails. Use explicit skip/passthrough when an effect cannot render.
    Select the actual technique and color-space-aware path when needed.
-3. Define one owner per GPU resource. Create/destroy outside render only
+3. GPU resources and ownership (always applicable):
+   Define one owner per GPU resource. Create/destroy outside render only
    under the graphics context; video_tick does not imply a held context.
+   Validate dimensions, byte arithmetic, backend limits and actual resource
+   budgets before allocation or addressing. Reuse render targets. Reset
+   feedback on applicable resize/config discontinuities; bound frame-time
+   allocation, readback and logging. Do not impose a full-HD ceiling on
+   GPU-only rendering; preserve supported requested geometry, including 4K,
+   and qualify the actual pass topology, precision and memory budget.
+
+   **CPU readback, staging and compact transport (when applicable):**
    Preserve the full-HD area budget (2,073,600 pixels, each axis <=1920)
-   independently of orientation; validate before allocation or addressing.
-   Reuse render targets. Reset feedback on applicable resize/config
-   discontinuities; bound GPU readback, frame-time allocation and logging.
+   where using the starter's bounded frame-geometry/readback/mailbox
+   contract; independent model input budgets follow their actual contracts.
+   Keep source/output geometry distinct from staging geometry. Do not
+   silently resize or enlarge a bounded primitive to accommodate a GPU
+   source; use a qualified staging path or explicit unsupported fallback.
    A portable stagesurface map can wait on GPU completion; a later
    render invocation is not a fence. Keep stage/map/unmap on the
    graphics lane, copy validated rows into owned CPU slots, and do
@@ -34,7 +45,9 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
    the lease, preserve premultiplied bytes, validate the native texture
    format, reconstruct in byte space before existing color-space-aware
    drawing, and test odd strides and alpha. Measure the extra pass.
-   Select explicit model contracts for tensor names/type/rank/layout,
+   **GPU neural model contracts and CUDA interop (when applicable):**
+   Compose obs-realtime-worker for inference scheduling, queue and generation
+   ownership. Select explicit model contracts for tensor names/type/rank/layout,
    channel order, normalization, bounded dynamic canvas and output
    interpretation. Retire results on profile changes. Reject specialized
    device kernels for profiles they do not implement. Qualify actual
@@ -60,6 +73,9 @@ the Video and GPU section of docs/ENGINEERING_GUIDE.md.
 5. Exercise actual module load, render response, resize/reset, disabled or
    failed effect, and repeated teardown. Record backend, SDK, input and
    output evidence; distinguish software rendering from hardware performance.
+
+If the required runtime boundary cannot be exercised, follow the shared
+[blocked-verification rule](../README.md#blocked-runtime-verification).
 
 Completion: real input/output responds to settings with correct passthrough
 and lifecycle. A shader compiling or a setting surviving serialization

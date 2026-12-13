@@ -24,6 +24,10 @@ Use docs/ENGINEERING_GUIDE.md for build/distribution boundaries.
        cmake --build --preset ubuntu-x86_64
        xvfb-run -a ctest --test-dir build_x86_64 --output-on-failure --no-tests=error
 
+   Before packaging, inspect tracked, staged, untracked and relevant
+   ignored inputs that affect the actual archive. Use a disposable clean
+   fixture or explicitly inventoried candidate; preserve unrelated work
+   and report any source-state uncertainty rather than cleaning the tree.
    First inspect README/presets for changed options. If selecting a different
    SDK, set libobs_DIR for configure and OBS_TEMPLATE_LIBOBS_DIR for the
    source-package test; resolve required runtime dependencies without
@@ -42,12 +46,11 @@ Use docs/ENGINEERING_GUIDE.md for build/distribution boundaries.
    and gaps. Check hosted runner eligibility before authorized hosted
    runs; local or synthetic evidence does not prove hosted/platform results.
 
+7. For the shared Windows/macOS adapter, use the pinned engine's native SDK
+   and exact package paths. Never silently rebuild a different OBS version.
+   The native portable CTest and archive layout check do not replace full
+   OBS runtime or frontend qualification. Keep legacy builds until actual
+   native pilot evidence establishes the replacement contract.
+
 Completion: only tested matrix rows and actual feature behavior are
 qualified. No automatic publish, tag, release or live install.
-
-
-For the shared Windows/macOS adapter, use the pinned engine's native SDK
-and exact package paths. Never silently rebuild a different OBS version.
-The native portable CTest and archive layout check do not replace full
-OBS runtime or frontend qualification. Keep legacy builds until actual
-native pilot evidence establishes the replacement contract.

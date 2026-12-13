@@ -736,8 +736,12 @@ and production plugin integration require their own qualification.
 
 The portable frame-geometry.hpp contract is shared by the frame mailboxes,
 native YUV layout, pixel preprocessing, model presentation, GPU capture,
-dynamic uploads and CUDA/GL interop. Width and height are independently
-bounded at 1920; the product must not exceed 1920*1080. Geometry checks
+dynamic uploads and CUDA/GL interop. For paths using this bounded starter
+primitive, width and height are independently bounded at 1920; the product
+must not exceed 1920*1080. This is a memory/transport contract, not a universal
+GPU rendering limit. GPU-only effects can retain larger supported source
+and output geometry; qualify their actual backend limits, pass allocations
+and precision. Do not enlarge the bounded primitive implicitly. Geometry checks
 precede byte addressing/allocation; use widened multiplication. Rust's
 pixel C ABI enforces the same area and axis limits. Explicit smaller
 mailbox template limits remain additional bounds. Do not replace the
