@@ -1,6 +1,6 @@
 ---
 name: obs-starter-maintenance
-description: Use in obs-plugin when changing the project generator, starter archetypes, metadata schema, inherited skills, CMake defaults, or migrating upstream template infrastructure. Not for implementing a feature in a generated plugin.
+description: Use in obs-plugin when changing the project generator, starter archetypes, metadata schema, inherited skills, CMake defaults, or migrating upstream template infrastructure. Not for fleet runtime pin updates (obs-runtime-pinning) or implementing a feature in a generated plugin.
 ---
 
 # Maintain the OBS starter

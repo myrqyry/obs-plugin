@@ -564,12 +564,37 @@ features.
 
 #### Portable runtime building blocks
 
-The starter's `src/runtime/` contains narrowly scoped C++17 headers:
-SpscRing (exact power-of-two capacity, bounded partial/exact writes,
-consumer-only discard), RealtimeSnapshot (pinned read leases, one serialized
-publisher, possible diagnostic drop), LatestMailbox (one producer and one
-consumer with three ownership-separated CPU slots), GenerationToken,
-RetryBudget and WorkerHealth. Use scalar/packed atomics where those already
+The starter's `src/runtime/` contains narrowly scoped C++17 headers.
+
+- Queues: SpscRing (fixed power-of-two capacity), DynamicSpscRing
+  (construction-allocated power-of-two storage with one reserved slot),
+  PlanarSpsc (exact capacity per plane and shared publication cursor).
+  Each lane owns its cursor; discard from the consumer only.
+- Latest value: LatestMailbox separates three SPSC ownership slots;
+  RealtimeHandoff uses owning unique_ptr slots, publisher-side reclamation
+  and a borrow ending at the next consume. NullPublication::ignore preserves
+  the current value; clear publishes a null. RealtimeSnapshot permits
+  concurrent readers and one serialized publisher, with bounded attempts,
+  nonthrowing visit/read and conditional visit_if. LeasedMailbox uses
+  try-lock shared read leases; do not treat it as hard real-time.
+- Ordered work: WeightedHandoff drops oldest queued items on count/weight
+  overflow, with try-lock producer and one blocking consumer. In-flight
+  work is outside its budget; prepare both slots and consumer scratch;
+  fill/swap must not throw or reenter. No sink runs under its lock.
+- Lifecycle: GenerationToken, RetryBudget, WorkerHealth, WorkerWake,
+  AssetWorker and AudioEpoch. AudioEpoch separates odd-active, nonzero
+  even-paused and zero-disabled states; acknowledge only after finishing
+  old-generation publication. Caller owns queue discard and model reset.
+- Host adapters: PosixChild adopts a successfully spawned unreaped direct
+  child or dedicated process group on a worker/control lane. No other
+  reaper; caller owns spawn, pipes and cancellation. WeakAudioTap requires
+  successful detach before destruction, with context alive until capture
+  quiescence; weak expiry is not sufficient. Destroying an attached tap
+  terminates rather than leaving a dangling callback.
+- Frame geometry: each axis <=1920 and area <=1920 x 1080; both landscape
+  and portrait fit, a 1920 x 1081 frame does not.
+
+Use scalar/packed atomics where those already
 solve the problem; do not force complex snapshots into trivial controls.
 A successful generation comparison is not atomic with a later commit:
 carry the epoch through the final consumer or serialize the check/commit.

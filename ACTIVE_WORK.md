@@ -1768,3 +1768,27 @@ Completion markers and relative links checked. No runtime code or
 resource limits changed, no 4K/CUDA/native UI qualification claimed.
 Existing untracked hypershader directory and Repomix input preserved.
 No migration of existing plugins, live installation or push.
+
+## 2026-12-13 — Starter knowledge reconciliation
+
+Reconciled Mat's supplied AI Studio static starter audit (source SHA-256
+9f16fb0dd11f3023f8fe58579d6c047c8a16217491527768a4c626437b14be32) with
+c858ada. Added starter-only obs-runtime-pinning procedure, provenance
+and designed evaluations; existing offline tool remains the mechanism.
+Expanded README and inherited engineering guide with actual runtime
+ownership/geometry contracts; corrected skill count, baseline versus
+shared CI test floor, and routing. Kept shared CI floor at five.
+Separately reproduced reserved template-posix-child-test module name
+acceptance in both generator and CMake validator, including case variants;
+b42f2a6 rejects them with regression coverage. No consumer migration.
+
+Verification: 11 generator, 3 manifest, 10 runtime pin, 2 matrix-plan,
+4 CI profile, 7 dependency cache, 1 source-package privacy tests passed;
+configured local build and six native CTests passed. Two-generation
+generator probe retained exactly seven portable skills, stripped the
+starter-only route and maintainer pin tool. Read-only fleet audit verified
+33 existing pins across Pluginarium (23), Unscene (2), Streaming Media
+(2), HyperShader (1), HyperDSP (5). No consumer source changed.
+Skill agent evaluations designed only; optional feature matrix, hosted
+CI and native cross-platform qualification not rerun. No installation,
+publication or runtime header changes in this cutting.

@@ -48,7 +48,9 @@ Resume qualification when the actual prerequisite is available.
 
 Use [obs-starter-maintenance](obs-starter-maintenance/SKILL.md) for the
 generator, inherited guidance, archetypes and template infrastructure.
-This skill and this section are not inherited by generated plugins.
+Use [obs-runtime-pinning](obs-runtime-pinning/SKILL.md) for fleet header
+pins and offline drift audits. These two skills and this section are not
+inherited by generated plugins.
 
 The template's docs/PATTERN_SOURCES.md records Meristem and plugin lineage.
 <!-- starter-only:end -->

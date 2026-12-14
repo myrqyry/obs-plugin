@@ -52,5 +52,5 @@ If the required runtime boundary cannot be exercised, follow the shared
 
 Completion: the intended registered callback and user-visible behavior run,
 ownership and teardown are checked, and load/ABI evidence is distinguished
-from compile-only success. The generic module's three CTests do not prove
+from compile-only success. The generic module's baseline CTests do not prove
 an added feature; extend tests rather than weakening them.

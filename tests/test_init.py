@@ -72,6 +72,7 @@ class InitPluginTests(unittest.TestCase):
                 self.assertEqual((dest / path).read_bytes(), (ROOT / path).read_bytes())
             self.assertTrue((dest / "skills/README.md").is_file())
             self.assertNotIn("obs-starter-maintenance", (dest / "skills/README.md").read_text())
+            self.assertNotIn("obs-runtime-pinning", (dest / "skills/README.md").read_text())
             self.assertIn("skills/README.md", (dest / "AGENTS.md").read_text())
             self.assertIn("docs/ENGINEERING_GUIDE.md", (dest / "AGENTS.md").read_text())
             self.assertNotIn("original OBS 31.1.1", (dest / "AGENTS.md").read_text())

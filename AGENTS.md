@@ -11,7 +11,8 @@ Read the relevant sections of docs/ENGINEERING_GUIDE.md; consult
 docs/PATTERN_SOURCES.md for origin and evidence before adapting code.
 
 Select the narrowest project-local procedure from skills/README.md;
-use obs-starter-maintenance for template/generator work.
+use obs-starter-maintenance for template/generator work and
+obs-runtime-pinning with docs/RUNTIME_ADOPTION.md for fleet header pins.
 
 <!-- meristem:start -->
 ## Meristem project continuity

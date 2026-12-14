@@ -93,7 +93,7 @@ which branch contains the tagged commit.
 
 ## Signing and Notarizing on macOS
 
-Basic concepts of codesigning and notarization on macOS are explained in the correspodning [Wiki article](https://github.com/obsproject/obs-plugintemplate/wiki/Codesigning-On-macOS) which has a specific section for the [GitHub Actions setup](https://github.com/obsproject/obs-plugintemplate/wiki/Codesigning-On-macOS#setting-up-code-signing-for-github-actions).
+Basic concepts of codesigning and notarization on macOS are explained in the corresponding [Wiki article](https://github.com/obsproject/obs-plugintemplate/wiki/Codesigning-On-macOS) which has a specific section for the [GitHub Actions setup](https://github.com/obsproject/obs-plugintemplate/wiki/Codesigning-On-macOS#setting-up-code-signing-for-github-actions).
 
 ## Loam starter extensions
 
@@ -275,9 +275,10 @@ secret scanner or a blanket source distribution safety claim.
 
 ### Repository-local agent skills
 
-See [skills/README.md](skills/README.md) for six portable OBS development
-skills and one starter-maintenance skill. The generator inherits only the
-six portable skills and routes agents through the generated AGENTS.md.
+See [skills/README.md](skills/README.md) for seven portable OBS development
+skills. The canonical starter also has maintenance and fleet-pinning skills;
+the generator inherits only the seven portable skills and routes agents
+through the generated AGENTS.md.
 This is a repository-local convention, not a global skill installation.
 
 ### Composable native starter features
@@ -1294,14 +1295,23 @@ framework. Choose the ownership policy that matches the actual caller.
 
 | Header | Contract |
 |---|---|
-| `spsc-ring.hpp` | Fixed power-of-two usable capacity; one producer/consumer, drop new, partial or exact write, consumer-only discard, reset while stopped |
-| `realtime-snapshot.hpp` | Three pinned slots, one serialized publisher and concurrent readers; bounded attempts may skip publication or read |
+| `spsc-ring.hpp` | SpscRing: fixed power-of-two usable capacity; DynamicSpscRing: construction-allocated power-of-two storage minus one slot. Single producer/consumer, drop new, consumer-only discard, reset while stopped |
+| `planar-spsc.hpp` | Construction-allocated exact frame capacity per plane, one shared publication cursor; serialized producer and consumer, no allocation in queue operations |
+| `audio-epoch.hpp` | Odd-active, nonzero even-paused, zero-disabled epoch; audio/worker acknowledgements after old-generation work, caller owns final validation |
+| `realtime-snapshot.hpp` | Three pinned slots, one serialized publisher and concurrent readers; bounded attempts may skip publication or read; nonthrowing visit/read, conditional visit_if |
+| `realtime-handoff.hpp` | Three-slot owning latest-wins handoff; publisher retires objects, consumer borrows until next consume without allocation or destruction |
 | `latest-mailbox.hpp` | Three independently owned slots, one producer/consumer; supersede unread work, never overwrite an in-flight lease; optional preallocated payload factory and fallible private-slot fill |
+| `leased-mailbox.hpp` | Multi-reader try-lock latest value; shared read leases can outlive mailbox, no reuse while published or leased; not hard real-time |
+| `weighted-handoff.hpp` | Try-lock producer, single blocking consumer, drop oldest queued items on count/weight overflow; generation reset and close; in-flight item outside budget |
+| `frame-geometry.hpp` | Each axis at most 1920, total area at most 1920 × 1080; portrait supported |
 | `native-video-layout.hpp` | Bounded SDR RGB/YUV active plane layout, stride validation, owned row copy and direct chroma desaturation |
 | `frame-storage.hpp` | Bounded lazy pixel allocation on the owning lane; resize only private slots, fail without publishing invalid bytes |
 | `worker-wake.hpp` | libobs-backed coalesced semaphore wake for video/control workers; no callback mutex, may enter the OS, stop/join before destruction |
 | `asset-worker.hpp` | Bounded latest-wins CPU asset decoding slots with generation retirement and joined shutdown |
 | `worker-state.hpp` | Generation token, worker-owned monotonic progress, bounded 250/500/1000 ms retry admissions |
+| `posix-child.hpp` | Exclusive adopted direct child or dedicated process group; worker/control-only nonblocking reap and bounded stop; no competing reaper |
+| `weak-audio-tap.hpp` | Weak source capture; callback context survives until detach succeeds, expiry alone is insufficient |
+| `perceptual-color.hpp` | Dependency-free SDR sRGB/OKLab/OKLCH gamut fitting, interpolation and color operations |
 | `graphics-scope.hpp` | Scoped explicit context entry, blend-state restoration and framebuffer sRGB restoration; guards do not acquire context implicitly in render |
 
 Do not use lossy snapshots for mandatory settings delivery; a scalar or
@@ -1347,7 +1357,8 @@ allocator overhead, OBS cache, textures or model memory):
 | 640×360 | 2.64 MiB | 5.27 MiB | 6.15 MiB |
 | 1920×1080 | 23.73 MiB | 47.46 MiB | 55.37 MiB |
 
-The shared Linux caller requires at least five CTests. `runtime-primitives` covers ordered
+The shared Linux caller enforces a minimum of five CTests. The current
+baseline Linux configuration registers six, including `posix-child`. `runtime-primitives` covers ordered
 concurrent handoff, blocked reader/overflow, coherent snapshots, superseded
 frames, generation and monotonic recovery. `runtime-obs-audio` uses a real
 libobs audio source capture callback to copy planar stereo samples into
