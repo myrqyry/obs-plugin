@@ -98,6 +98,15 @@ class InitPluginTests(unittest.TestCase):
             self.assertIn("VideoDim.Name", (dest / "data/locale/en-US.ini").read_text())
             self.assertIn("NativeDock.Name", (dest / "data/locale/en-US.ini").read_text())
 
+    def test_rejects_posix_child_test_target_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("template-posix-child-test", "TEMPLATE-POSIX-CHILD-TEST"):
+                with self.subTest(name=name):
+                    dest = Path(tmp) / name
+                    result = self.invoke(dest, name)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertFalse(dest.exists())
+
     def test_rejects_unknown_and_duplicate_features(self):
         with tempfile.TemporaryDirectory() as tmp:
             for features in (("nonexistent",), ("audio-gain", "audio-gain")):

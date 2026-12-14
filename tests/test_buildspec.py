@@ -33,6 +33,7 @@ class Buildspec(unittest.TestCase):
     def test_bad_manifest_rejected(self):
         cases = [
             (("name",), "ALL_BUILD"), (("name",), "a" * 81),
+            (("name",), "template-posix-child-test"), (("name",), "TEMPLATE-POSIX-CHILD-TEST"),
             (("displayName",), 123), (("description",), ""),
             (("author",), "${HOME}"), (("author",), "bad\x00hidden"),
             (("author",), "bad\x7f"), (("author",), "bad;other"),

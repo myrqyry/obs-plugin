@@ -64,7 +64,7 @@ function(starter_validate_buildspec)
     OR
       _lower
         MATCHES
-        "^(con|prn|aux|nul|com[0-9]|lpt[0-9]|all|all_build|zero_check|run_tests|clean|help|install|test|package|package_source|edit_cache|rebuild_cache|plugin-support|template-logging-test|template-module-test|template-dock-test|template-dock-host-probe|template-runtime-test|template-runtime-obs-test|template-onnx-test|starter-rust-pixels|starter-rust-pixels-build|starter-rust-pixels-test-build)$"
+        "^(con|prn|aux|nul|com[0-9]|lpt[0-9]|all|all_build|zero_check|run_tests|clean|help|install|test|package|package_source|edit_cache|rebuild_cache|plugin-support|template-logging-test|template-module-test|template-dock-test|template-dock-host-probe|template-runtime-test|template-runtime-obs-test|template-onnx-test|template-posix-child-test|starter-rust-pixels|starter-rust-pixels-build|starter-rust-pixels-test-build)$"
   )
     message(FATAL_ERROR "buildspec: invalid or reserved module name")
   endif()
