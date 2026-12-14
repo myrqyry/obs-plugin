@@ -628,6 +628,31 @@ callbacks. Avoid synchronous rebuilding/deleting a menu's owning widget
 from its action callback; preserve action/selection/focus and defer teardown
 until the menu is finished. Re-resolve native controls that OBS may replace.
 
+**Property refresh is a lifecycle operation, not an ordinary notification.**
+Never synchronously call `obs_source_update_properties` from a property
+modified/button callback, or from a source update reachable synchronously
+from that callback. On OBS 32 the signal can immediately reload and destroy
+the native property widgets still executing the edit. For changed properties
+prefer the modified/button callback's refresh return value; for independently
+changed dynamic property structure use a genuinely deferred notification.
+`obs_queue_task(OBS_TASK_UI, ..., false)` alone is not a guarantee of
+deferral: a frontend using Qt AutoConnection can execute it inline on the
+UI thread. Use a lifetime-owned explicit queued UI handoff or a bounded
+non-realtime notification worker with weak source references. Release model
+and queue locks before signaling; cancel/drop stale work on teardown and
+never enqueue from audio or render hot paths. Preserve async notification
+when a worker finishes so errors and status remain discoverable.
+
+Qualification: test the actual settings update for absence of inline
+refresh signals and presence of eventual status; then exercise a real
+isolated OBS properties dialog (dropdown or text edit, rejection and
+recovery). HyperDSP's 2026-12-14 Graph regression reproduced an actual
+Qt6Core SIGSEGV on the old module and passed with the bounded deferred
+notification path. Video source updates are normally deferred by libobs;
+verify the actual thread/callback path rather than assuming every call
+site is unsafe. Host-side lifetime guards and explicit queued dialog
+reloads remain useful defense in depth.
+
 Use the API that matches dock ownership: QWidget content for
 obs_frontend_add_dock_by_id, existing QDockWidget for
 obs_frontend_add_custom_qdock. Provide discoverable reopen/toggle behavior
