@@ -26,6 +26,12 @@ All repository paths are relative to the project root.
    before writing; preserve unrelated fields, use one info update or OBS
    deferred info/crop update as appropriate, and check actual SDK readback
    precision. Deferred updates are not cross-thread atomic.
+   For asynchronous replacement, distinguish requested identity, active
+   resource identity and job identity. Give each mutable resource one
+   synchronized owner; consumers copy or retain it under that ownership
+   contract. Publish a request before notifying its worker, and reject
+   superseded completion jobs before replacing active state. A generation
+   counter is not a substitute for safe memory lifetime or serialization.
 4. Set defaults with obs_data_set_default_*; explicitly migrate only
    recognized invalid persisted settings. Use unique property IDs; return
    layout-refresh status from modified callbacks rather than value status.
@@ -33,6 +39,13 @@ All repository paths are relative to the project root.
    Build the actual module. Exercise initialization, instance creation,
    customized/fresh/legacy settings as applicable, teardown and repeated
    creation in an isolated matching libobs or OBS host.
+
+   For switch-time failures, exercise the actual settings/property callback
+   and asynchronous completion path, not only direct construction. Match
+   relevant upstream dependencies in an isolated host. Compare failing
+   checks against the pre-change candidate before attributing regressions.
+   When an incident cannot be reproduced, distinguish a demonstrated code
+   defect from an unverified root-cause hypothesis.
 
 If the required runtime boundary cannot be exercised, follow the shared
 [blocked-verification rule](../README.md#blocked-runtime-verification).
