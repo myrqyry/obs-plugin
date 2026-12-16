@@ -60,6 +60,24 @@ saved custom settings and legacy migration independently. Modified-property
 callbacks return whether layout needs rebuilding, not whether the value
 changed; property IDs must be unique.
 
+**Persisted-setting migration pattern.** `obs_data_set_default_*()` only
+supplies values for keys a saved scene collection does not already carry,
+so a semantic/default change that leaves old explicit keys in place keeps
+the old behavior forever. Before the first such change ships:
+
+1. Add a schema marker (e.g. `<feature>_schema` integer) read in `update`;
+   absent marker means pre-marker data.
+2. If the marker is absent, detect the narrow legacy signature with
+   `obs_data_has_user_value()` and the old key set. Rewrite only invalid
+   old keys via `obs_data_set_*()`; never reset unrelated custom values.
+3. Bump/write the marker exactly once; leave it alone on later loads.
+4. Changing modes must not reset settings unless that reset is the
+   intended product contract.
+5. Test three instances separately: fresh defaults, current customized
+   settings (must survive byte-for-byte), representative legacy instance
+   (must migrate). No starter feature currently ships a migration; add
+   this pattern with the first persisted semantic change, not before.
+
 **Logging.** Use bounded state-change diagnostics; no per-frame spam,
 credentials, signed media URLs or unfiltered provider errors. The starter
 has a stack fast path and allocation-failure fallback for the log format,

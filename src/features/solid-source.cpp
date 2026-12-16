@@ -88,6 +88,9 @@ extern "C" void starter_register_solid_source(void)
 	obs_source_info info{};
 	info.id = id;
 	info.type = OBS_SOURCE_TYPE_INPUT;
+	// CUSTOM_DRAW belongs to sources that own their draw path (this one
+	// draws a solid sprite itself). Do not copy it onto effect filters:
+	// bundled filters use VIDEO|SRGB with the default process-filter path.
 	info.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW | OBS_SOURCE_SRGB;
 	info.get_name = name;
 	info.create = create;

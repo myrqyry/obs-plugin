@@ -16,6 +16,8 @@ CMakeCache.txt
 CMakeFiles/
 /.meristem/local/
 /src/rust/pixels/target/
+# Local HyperShader runtime scratch (debug log, presets); not starter source.
+/hypershader/
 
 # meristem:local-ignore:start
 .meristem/local/

@@ -10,14 +10,23 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = Path(os.environ["OBS_CI_ENGINE_ROOT"])
-sys.path.insert(0, str(ENGINE / "scripts"))
-import native_caller as caller
-import native_sdk as sdk
+ENGINE_ROOT = os.environ.get("OBS_CI_ENGINE_ROOT")
+# Local runs without the pinned shared engine checkout skip cleanly
+# instead of failing collection; CI (ci-verify.sh) always sets this.
+needs_engine = unittest.skipUnless(
+    ENGINE_ROOT,
+    "OBS_CI_ENGINE_ROOT is not set; set it to the obs-plugin-ci checkout to run native adapter tests",
+)
+if ENGINE_ROOT:
+    ENGINE = Path(ENGINE_ROOT)
+    sys.path.insert(0, str(ENGINE / "scripts"))
+    import native_caller as caller
+    import native_sdk as sdk
 
 def load():
     return caller.load_hook(ROOT)
 
+@needs_engine
 class NativeAdapter(unittest.TestCase):
     def test_configure_requires_exact_sdk_and_no_release_packaging(self):
         hook = load()

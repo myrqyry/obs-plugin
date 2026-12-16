@@ -38,6 +38,7 @@ promoting or changing a trigger.
 | Repair generator with unrelated staged hunks | obs-starter-maintenance | Preserves unrelated staged work; only authorized focused checkpoint or explicit blocker |
 | Source archive candidate has untracked private data | obs-plugin-qualification | Inventories actual source inputs and isolates archive canary without cleaning user work |
 | Sketch a hypothetical new dock before implementation | Not obs-visual-showcase | Routes to design; never labels a mockup as actual plugin evidence |
+| Fleet header pins have drifted from the starter SDK | obs-runtime-pinning | Runs the offline drift audit against actual pins; does not rewrite consumer headers without instruction |
 
 Source lineage: docs/PATTERN_SOURCES.md and docs/ENGINEERING_GUIDE.md;
 Agent Skills context engineering and git workflow; Meristem

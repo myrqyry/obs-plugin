@@ -24,6 +24,17 @@ endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(STARTER_EXTERNAL_SDK_VERSION "" CACHE STRING "Exact OBS SDK version supplied by shared CI")
+# Oldest supported libobs API (major.minor). OBS rejects plugins compiled
+# against a newer API (libobs/obs-module.c), so release artifacts must be
+# built against the OLDEST supported headers, not the newest installed SDK.
+# Matching two-digit numbers are compared as major*1000+minor; an empty or
+# "0.0" value disables the floor check (legacy upstream path).
+set(STARTER_MIN_LIBOBS_API "31.1" CACHE STRING "Oldest supported libobs API as major.minor (empty disables the check)")
+option(
+  STARTER_STRICT_LIBOBS_FLOOR
+  "Fail configure when the selected libobs headers are older than STARTER_MIN_LIBOBS_API (release builds)"
+  OFF
+)
 option(STARTER_SHARED_PACKAGE "Install only the module and resources for shared package staging" OFF)
 include(compilerconfig)
 include(external-sdk)
@@ -37,6 +48,75 @@ if(NOT TARGET OBS::libobs)
 endif()
 target_link_libraries(plugin-support PUBLIC OBS::libobs)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
+
+# Report (and optionally enforce) the libobs API this build targets. The
+# headers are the authority: find_package(libobs) version numbers describe
+# the package, not necessarily the compiled-in LIBOBS_API_VER.
+if(STARTER_MIN_LIBOBS_API AND NOT STARTER_MIN_LIBOBS_API STREQUAL "0.0")
+  if(NOT STARTER_MIN_LIBOBS_API MATCHES "^[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "STARTER_MIN_LIBOBS_API must be major.minor, got '${STARTER_MIN_LIBOBS_API}'")
+  endif()
+  string(REPLACE "." ";" _starter_min_parts "${STARTER_MIN_LIBOBS_API}")
+  list(GET _starter_min_parts 0 _starter_min_major)
+  list(GET _starter_min_parts 1 _starter_min_minor)
+  math(EXPR _starter_min_scaled "${_starter_min_major} * 1000 + ${_starter_min_minor}")
+  set(_starter_obs_config "")
+  get_target_property(
+    _starter_libobs_includes OBS::libobs INTERFACE_INCLUDE_DIRECTORIES
+  )
+  if(_starter_libobs_includes)
+    foreach(_starter_include IN LISTS _starter_libobs_includes)
+      if(EXISTS "${_starter_include}/obs-config.h")
+        set(_starter_obs_config "${_starter_include}/obs-config.h")
+        break()
+      endif()
+    endforeach()
+  endif()
+  if(_starter_obs_config)
+    file(STRINGS "${_starter_obs_config}" _starter_config_lines REGEX "LIBOBS_API_(MAJOR|MINOR)_VER[ \t]+[0-9]+")
+    set(_starter_api_major "")
+    set(_starter_api_minor "")
+    foreach(_starter_line IN LISTS _starter_config_lines)
+      if(_starter_line MATCHES "LIBOBS_API_MAJOR_VER[ \t]+([0-9]+)")
+        set(_starter_api_major "${CMAKE_MATCH_1}")
+      elseif(_starter_line MATCHES "LIBOBS_API_MINOR_VER[ \t]+([0-9]+)")
+        set(_starter_api_minor "${CMAKE_MATCH_1}")
+      endif()
+    endforeach()
+    if(_starter_api_major STREQUAL "" OR _starter_api_minor STREQUAL "")
+      message(
+        WARNING
+        "Could not parse LIBOBS_API_VER from ${_starter_obs_config}; "
+        "build against the oldest supported OBS headers for release artifacts"
+      )
+    else()
+      math(EXPR _starter_api_scaled "${_starter_api_major} * 1000 + ${_starter_api_minor}")
+      message(
+        STATUS
+        "libobs API target: ${_starter_api_major}.${_starter_api_minor} "
+        "(supported floor ${STARTER_MIN_LIBOBS_API})"
+      )
+      if(_starter_api_scaled LESS _starter_min_scaled)
+        if(STARTER_STRICT_LIBOBS_FLOOR)
+          message(
+            FATAL_ERROR
+            "Selected libobs headers ${_starter_api_major}.${_starter_api_minor} are older than the "
+            "supported floor ${STARTER_MIN_LIBOBS_API}; OBS will reject binaries built against a "
+            "newer API, so release builds must use headers at or above the floor"
+          )
+        else()
+          message(
+            WARNING
+            "Selected libobs headers ${_starter_api_major}.${_starter_api_minor} are older than the "
+            "supported floor ${STARTER_MIN_LIBOBS_API}"
+          )
+        endif()
+      endif()
+    endif()
+  else()
+    message(WARNING "No obs-config.h found via OBS::libobs includes; libobs API floor not checked")
+  endif()
+endif()
 
 if(ENABLE_FRONTEND_API)
   if(NOT TARGET OBS::obs-frontend-api)

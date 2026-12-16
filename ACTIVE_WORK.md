@@ -1,3 +1,19 @@
+# Current state (read this first)
+
+As of 2026-12-15: starter is locally qualified on Linux OBS 32.2.0
+(headers 32.2; default build is feature-empty, so the module is the
+minimal template). Hosted/shared-CI pins exact OBS 32.2.0 and 33.0.3;
+legacy upstream 31.1.1 path retained. CMake now reports the selected
+libobs API and enforces `STARTER_MIN_LIBOBS_API` (default `31.1`) under
+`STARTER_STRICT_LIBOBS_FLOOR=ON` for release builds; README explains the
+two-pin story and `tests/test_libobs_version_gate.py` guards drift.
+Local pytest run: generator/manifest/version-gate/evals tests pass;
+`test_native_adapter.py` skips cleanly without `OBS_CI_ENGINE_ROOT`.
+Open: hosted run at current HEAD, native Windows/macOS qualification,
+independent skill-agent evaluations (designed only in
+`skills/EVALS.md`). Older dated checkpoints below are historical
+evidence, not current instructions.
+
 # Current checkpoint — 2026-11-30
 
 Goal: turn the original OBS plugin template into Loam's maintained starter,

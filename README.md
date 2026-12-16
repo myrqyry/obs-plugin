@@ -36,6 +36,21 @@ remains separate. Rust, ONNX, and CUDA/OpenGL are opt-in, not requirements
 of a minimal plugin. The original upstream OBS 31.1.1
 dependency path remains available.
 
+**Which OBS to build against.** OBS rejects plugins compiled against a
+newer libobs major/minor than the running OBS, and the failure surfaces as
+a module load error rather than a render error. Two distinct pins exist
+on purpose: `buildspec.json` retains the legacy upstream **31.1.1**
+dependency path, while shared CI exact-pins **32.2.0** and **33.0.3**
+(headers with `LIBOBS_API` 32.2 / 33.0). The CMake floor
+`STARTER_MIN_LIBOBS_API` defaults to the legacy pin's `31.1` and is
+reported at configure time from the selected `obs-config.h`; set
+`STARTER_STRICT_LIBOBS_FLOOR=ON` for release builds to fail configure when
+headers fall below the floor. In practice, build release artifacts against
+the **oldest** OBS version you intend to support, and qualify each claimed
+version separately — a 33-built binary does not load on 32 or 31.
+`python3 tests/test_libobs_version_gate.py` guards this story against
+drift.
+
 ## Supported Build Environments
 
 | Platform  | Tool   |
@@ -206,8 +221,12 @@ two-feature pipeline. Select a specific feature name with
 select `all` for exhaustive qualification. The equivalent local
 environment variable is `OBS_TEMPLATE_MATRIX_FOCUS` (unset or
 `pairwise` selects the default). Exhaustive runs can exceed hosted
-job time limits. Set `linux-rust-pixels: true` in manual dispatch
-to install the pinned Rust 1.93.1 toolchain and test opt-in generated
+job time limits. Pairwise is the shipped default because the starter's
+risk is feature-composition breakage (missing registration, leaked
+optional dependency), which pairwise witnesses directly; higher-order
+interactions remain the explicit `all` opt-in and are not claimed by
+the default. Set `linux-rust-pixels: true` in manual dispatch to
+install the pinned Rust 1.93.1 toolchain and test opt-in generated
 modules; the base package remains dependency-free C++.
 ONNX/CUDA hardware qualification stays separate and explicitly local,
 with trusted model and runtime paths.
@@ -279,6 +298,9 @@ See [skills/README.md](skills/README.md) for seven portable OBS development
 skills. The canonical starter also has maintenance and fleet-pinning skills;
 the generator inherits only the seven portable skills and routes agents
 through the generated AGENTS.md.
+`tests/test_evals_consistency.py` keeps the designed cases in
+`skills/EVALS.md` aligned with the repository-local skills that actually
+exist.
 This is a repository-local convention, not a global skill installation.
 
 ### Composable native starter features
