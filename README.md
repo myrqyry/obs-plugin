@@ -42,10 +42,13 @@ a module load error rather than a render error. Two distinct pins exist
 on purpose: `buildspec.json` retains the legacy upstream **31.1.1**
 dependency path, while shared CI exact-pins **32.2.0** and **33.0.3**
 (headers with `LIBOBS_API` 32.2 / 33.0). The CMake floor
-`STARTER_MIN_LIBOBS_API` defaults to the legacy pin's `31.1` and is
-reported at configure time from the selected `obs-config.h`; set
-`STARTER_STRICT_LIBOBS_FLOOR=ON` for release builds to fail configure when
-headers fall below the floor. In practice, build release artifacts against
+`STARTER_MIN_LIBOBS_API` defaults to the legacy `buildspec.json`
+obs-studio major.minor (`31.1`) and is reported at configure time from the
+selected `obs-config.h`. For release builds,
+`STARTER_STRICT_LIBOBS_FLOOR=ON` fails configure unless the selected
+headers match that floor exactly: older headers are below the supported
+floor, and newer headers produce a binary that OBS rejects on older
+versions. In practice, build release artifacts against
 the **oldest** OBS version you intend to support, and qualify each claimed
 version separately — a 33-built binary does not load on 32 or 31.
 `python3 tests/test_libobs_version_gate.py` guards this story against
@@ -130,7 +133,10 @@ The generator copies the tracked starter files (not build products or
 repository history) into a private temporary directory alongside the
 destination, validates the manifest, sets English locale strings and
 shared workflow identity, then publishes the complete directory with an
-atomic no-replace rename. An existing destination, including a dangling
+atomic no-replace rename. Untracked files inside inherited template roots
+are not copied; the generator prints a warning listing them so a
+pre-commit smoke run does not silently diverge from committed generation.
+Template-only skill-evaluation coverage stays with the starter. An existing destination, including a dangling
 symlink or a directory created concurrently, is never replaced. Copy
 failures leave no partial destination. The destination parent must exist
 and be trusted; unsupported no-replace rename APIs fail closed. Windows

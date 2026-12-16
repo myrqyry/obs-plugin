@@ -3,10 +3,16 @@
 As of 2026-12-15: starter is locally qualified on Linux OBS 32.2.0
 (headers 32.2; default build is feature-empty, so the module is the
 minimal template). Hosted/shared-CI pins exact OBS 32.2.0 and 33.0.3;
-legacy upstream 31.1.1 path retained. CMake now reports the selected
-libobs API and enforces `STARTER_MIN_LIBOBS_API` (default `31.1`) under
-`STARTER_STRICT_LIBOBS_FLOOR=ON` for release builds; README explains the
-two-pin story and `tests/test_libobs_version_gate.py` guards drift.
+legacy upstream 31.1.1 path retained. CMake reports the selected libobs
+API and enforces `STARTER_MIN_LIBOBS_API` (derived from buildspec
+obs-studio major.minor, default `31.1`) under
+`STARTER_STRICT_LIBOBS_FLOOR=ON`, which requires exact header-floor match
+for release builds; README explains the two-pin story and
+`tests/test_libobs_version_gate.py` guards drift without duplicating pin
+literals. The generator warns about untracked inherited template files
+and excludes template-only EVALS coverage. Runtime primitives include
+deterministic model-property tests for rings, planar queues, mailboxes,
+weighted handoff and snapshots.
 Local pytest run: generator/manifest/version-gate/evals tests pass;
 `test_native_adapter.py` skips cleanly without `OBS_CI_ENGINE_ROOT`.
 Open: hosted run at current HEAD, native Windows/macOS qualification,

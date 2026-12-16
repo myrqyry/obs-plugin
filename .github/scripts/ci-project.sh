@@ -62,6 +62,10 @@ ci_test(){
     python3 "$CI_ROOT/tests/test_matrix_plan.py"
     python3 "$CI_ROOT/tests/test_init.py"
     python3 "$CI_ROOT/tests/test_buildspec.py"
+    python3 "$CI_ROOT/tests/test_libobs_version_gate.py"
+    if [[ -f "$CI_ROOT/tests/test_evals_consistency.py" ]]; then
+        python3 "$CI_ROOT/tests/test_evals_consistency.py"
+    fi
     python3 "$CI_ROOT/tests/test_dependency_cache.py"
     python3 "$CI_ROOT/tests/test_native_adapter.py"
     OBS_TEMPLATE_LIBOBS_DIR="$CI_SDK/lib/cmake/libobs" python3 "$CI_ROOT/tests/test_source_package.py"

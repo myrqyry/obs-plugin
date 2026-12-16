@@ -60,6 +60,8 @@ class InitPluginTests(unittest.TestCase):
             for name in ("runtime.cpp", "runtime-obs.cpp", "onnx-model.cpp", "onnx-readback.cpp", "cuda-gl-probe.cu", "verify-cuda-gl.sh", "benchmark-reduced-staging.cpp", "benchmark-reduced-staging.sh", "modnet-reference.py", "animegan-reference.py", "iat-reference.py", "verify-iat-output-order.py"):
                 test = Path("tests") / name
                 self.assertEqual((dest / test).read_bytes(), (ROOT / test).read_bytes())
+            self.assertTrue((dest / "tests/test_libobs_version_gate.py").is_file())
+            self.assertFalse((dest / "tests/test_evals_consistency.py").exists())
             portable = {"obs-module-lifecycle", "obs-gpu-filter", "obs-realtime-worker",
                         "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification", "obs-visual-showcase"}
             actual = {p.parent.name for p in (dest / "skills").glob("*/SKILL.md")}
@@ -197,6 +199,18 @@ class InitPluginTests(unittest.TestCase):
             self.assertTrue(dest.is_dir())
             self.assertEqual(list(dest.iterdir()), [])
             self.assertEqual(list(Path(tmp).iterdir()), [dest])
+
+    def test_untracked_template_scan_reports_only_inherited_paths(self):
+        spec = importlib.util.spec_from_file_location("starter_generator", GENERATOR)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(
+            module.untracked_template_files([
+                "", "notes.md", "build_local/x.so", "tests/new_probe.py",
+                "tests/test_evals_consistency.py", "data/extra.ini", "CMakeLists.txt",
+            ]),
+            ["CMakeLists.txt", "data/extra.ini", "tests/new_probe.py"],
+        )
 
     def test_version_and_unicode_identity(self):
         with tempfile.TemporaryDirectory() as tmp:

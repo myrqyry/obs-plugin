@@ -27,12 +27,23 @@ set(STARTER_EXTERNAL_SDK_VERSION "" CACHE STRING "Exact OBS SDK version supplied
 # Oldest supported libobs API (major.minor). OBS rejects plugins compiled
 # against a newer API (libobs/obs-module.c), so release artifacts must be
 # built against the OLDEST supported headers, not the newest installed SDK.
-# Matching two-digit numbers are compared as major*1000+minor; an empty or
-# "0.0" value disables the floor check (legacy upstream path).
-set(STARTER_MIN_LIBOBS_API "31.1" CACHE STRING "Oldest supported libobs API as major.minor (empty disables the check)")
+# The default follows buildspec.json's legacy obs-studio pin; matching
+# digits are compared as major*1000+minor. An empty or "0.0" value disables
+# the floor check (legacy upstream path).
+string(JSON _starter_buildspec_obs_version GET "${buildspec}" dependencies obs-studio version)
+string(REGEX MATCH "^[0-9]+\\.[0-9]+" _starter_buildspec_obs_api "${_starter_buildspec_obs_version}")
+if(NOT _starter_buildspec_obs_api)
+  message(FATAL_ERROR "buildspec obs-studio version must begin with major.minor: '${_starter_buildspec_obs_version}'")
+endif()
+set(
+  STARTER_MIN_LIBOBS_API
+  "${_starter_buildspec_obs_api}"
+  CACHE STRING
+  "Oldest supported libobs API as major.minor (empty disables the check; defaults to buildspec obs-studio major.minor)"
+)
 option(
   STARTER_STRICT_LIBOBS_FLOOR
-  "Fail configure when the selected libobs headers are older than STARTER_MIN_LIBOBS_API (release builds)"
+  "Fail configure unless selected libobs headers match STARTER_MIN_LIBOBS_API exactly (release builds)"
   OFF
 )
 option(STARTER_SHARED_PACKAGE "Install only the module and resources for shared package staging" OFF)
@@ -101,16 +112,23 @@ if(STARTER_MIN_LIBOBS_API AND NOT STARTER_MIN_LIBOBS_API STREQUAL "0.0")
           message(
             FATAL_ERROR
             "Selected libobs headers ${_starter_api_major}.${_starter_api_minor} are older than the "
-            "supported floor ${STARTER_MIN_LIBOBS_API}; OBS will reject binaries built against a "
-            "newer API, so release builds must use headers at or above the floor"
+            "declared floor ${STARTER_MIN_LIBOBS_API}"
           )
         else()
           message(
             WARNING
             "Selected libobs headers ${_starter_api_major}.${_starter_api_minor} are older than the "
-            "supported floor ${STARTER_MIN_LIBOBS_API}"
+            "declared floor ${STARTER_MIN_LIBOBS_API}"
           )
         endif()
+      elseif(STARTER_STRICT_LIBOBS_FLOOR AND NOT _starter_api_scaled EQUAL _starter_min_scaled)
+        message(
+          FATAL_ERROR
+          "Selected libobs headers ${_starter_api_major}.${_starter_api_minor} are newer than the "
+          "declared floor ${STARTER_MIN_LIBOBS_API}. OBS rejects binaries built against a newer "
+          "libobs API on older hosts; build with headers matching the floor or declare the target "
+          "floor explicitly"
+        )
       endif()
     endif()
   else()

@@ -23,6 +23,9 @@ ROOT_DIRS = {".github", "build-aux", "cmake", "data", "src", "tests", "scripts"}
 PORTABLE_SKILLS = ("obs-module-lifecycle", "obs-gpu-filter", "obs-realtime-worker",
                    "obs-native-dock", "obs-optional-interop", "obs-plugin-qualification", "obs-visual-showcase")
 ROOT_FILES.update({"skills/README.md", *(f"skills/{name}/SKILL.md" for name in PORTABLE_SKILLS)})
+# Template-only tests reference files that are not inherited (for example
+# skills/EVALS.md); keep them out of generated projects explicitly.
+TEMPLATE_ONLY_PATHS = {"tests/test_evals_consistency.py"}
 FEATURES = tuple(json.loads((ROOT / "buildspec.schema.json").read_text(encoding="utf-8"))
                  ["properties"]["starter"]["properties"]["features"]["items"]["enum"])
 RESERVED = {"all", "clean", "help", "install", "test", "package",
@@ -47,6 +50,18 @@ def unique_object(pairs):
             raise ValueError(f"Duplicate JSON key: {key!r}")
         result[key] = value
     return result
+
+
+def untracked_template_files(paths):
+    """Inherited template paths that would be copied if they were tracked."""
+    skipped = []
+    for name in paths:
+        if not name or name in TEMPLATE_ONLY_PATHS:
+            continue
+        path = Path(name)
+        if path.parts[0] in ROOT_DIRS or name in ROOT_FILES:
+            skipped.append(name)
+    return sorted(skipped)
 
 
 def publish_new_directory(source, destination):
@@ -104,12 +119,21 @@ def generate(args):
         spec["version"] = args.version
     spec["platformConfig"]["macos"]["bundleId"] = args.bundle_id
     files = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"]).decode().split("\0")
+    untracked = subprocess.check_output(
+        ["git", "-C", str(ROOT), "ls-files", "--others", "--exclude-standard", "-z"]
+    ).decode().split("\0")
+    skipped_untracked = untracked_template_files(untracked)
+    if skipped_untracked:
+        print("warning: untracked template files are not inherited: " + ", ".join(skipped_untracked),
+              file=sys.stderr)
     paths = {}
     for name in files:
         if not name:
             continue
         path = Path(name)
         if path.parts[0] not in ROOT_DIRS and name not in ROOT_FILES:
+            continue
+        if name in TEMPLATE_ONLY_PATHS:
             continue
         src = ROOT / path
         # The upstream formatter aliases are symlinks on Unix and may be

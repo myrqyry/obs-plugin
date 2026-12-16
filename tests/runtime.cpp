@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <thread>
@@ -1358,6 +1359,261 @@ static bool asset_worker()
 	return true;
 }
 
+static bool property_models()
+{
+	auto next = [](uint32_t &seed) {
+		seed = seed * 1664525u + 1013904223u;
+		return seed;
+	};
+
+	const auto ring_model = [&](auto &queue) {
+		const size_t capacity = queue.capacity();
+		std::deque<uint32_t> model;
+		std::vector<uint32_t> input(capacity), output(capacity + 1);
+		uint32_t value = 1, seed = 0x51a7u;
+		for (int step = 0; step < 4000; ++step) {
+			const uint32_t roll = next(seed);
+			const uint32_t op = (roll >> 24) % 4;
+			const size_t want = (roll >> 16) % (capacity + 1);
+			if (op == 0) {
+				for (size_t i = 0; i < want; ++i)
+					input[i] = value++;
+				const size_t accepted = queue.write(input.data(), want);
+				const size_t expected = std::min(want, capacity - model.size());
+				CHECK(accepted == expected);
+				for (size_t i = 0; i < accepted; ++i)
+					model.push_back(input[i]);
+			} else if (op == 1) {
+				for (size_t i = 0; i < want; ++i)
+					input[i] = value++;
+				const bool accepted = queue.write_exact(input.data(), want);
+				const bool expected = want && want <= capacity && model.size() + want <= capacity;
+				CHECK(accepted == expected);
+				if (accepted)
+					for (size_t i = 0; i < want; ++i)
+						model.push_back(input[i]);
+			} else if (op == 2) {
+				const size_t got = queue.read(output.data(), want);
+				CHECK(got == std::min(want, model.size()));
+				for (size_t i = 0; i < got; ++i) {
+					CHECK(output[i] == model.front());
+					model.pop_front();
+				}
+			} else if (model.empty() && (roll & 1)) {
+				queue.reset_stopped();
+			} else {
+				CHECK(queue.discard_available() == model.size());
+				model.clear();
+			}
+			CHECK(queue.available() == model.size());
+		}
+		const size_t remaining = queue.read(output.data(), capacity);
+		CHECK(remaining == model.size());
+		for (size_t i = 0; i < remaining; ++i) {
+			CHECK(output[i] == model.front());
+			model.pop_front();
+		}
+		CHECK(queue.available() == 0);
+		return true;
+	};
+	SpscRing<uint32_t, 8> fixed_ring;
+	DynamicSpscRing<uint32_t> dynamic_ring(5);
+	CHECK(ring_model(fixed_ring));
+	CHECK(ring_model(dynamic_ring));
+
+	const auto planar_model = [&](PlanarSpsc<uint32_t> &queue) {
+		const size_t capacity = queue.capacity(), channels = queue.channels();
+		std::deque<std::vector<uint32_t>> model;
+		std::vector<uint32_t> input(capacity * channels), output(capacity * channels);
+		std::vector<const uint32_t *> src(channels);
+		std::vector<uint32_t *> dst(channels);
+		uint32_t value = 1, seed = 0x9e37u;
+		for (int step = 0; step < 1500; ++step) {
+			const uint32_t roll = next(seed);
+			const uint32_t op = (roll >> 24) % 3;
+			const size_t want = (roll >> 16) % (capacity + 1);
+			if (op == 0) {
+				for (size_t f = 0; f < want; ++f)
+					for (size_t c = 0; c < channels; ++c)
+						input[c * capacity + f] = value++;
+				for (size_t c = 0; c < channels; ++c)
+					src[c] = input.data() + c * capacity;
+				const bool pushed = queue.push(src.data(), want);
+				CHECK(pushed == (want && want <= capacity && model.size() + want <= capacity));
+				if (pushed)
+					for (size_t f = 0; f < want; ++f) {
+						std::vector<uint32_t> frame(channels);
+						for (size_t c = 0; c < channels; ++c)
+							frame[c] = input[c * capacity + f];
+						model.push_back(std::move(frame));
+					}
+			} else if (op == 1) {
+				for (size_t c = 0; c < channels; ++c)
+					dst[c] = output.data() + c * capacity;
+				const bool popped = queue.pop(dst.data(), want);
+				CHECK(popped == (want && want <= capacity && model.size() >= want));
+				if (popped)
+					for (size_t f = 0; f < want; ++f) {
+						for (size_t c = 0; c < channels; ++c)
+							CHECK(output[c * capacity + f] == model.front()[c]);
+						model.pop_front();
+					}
+			} else {
+				CHECK(queue.discard_available() == model.size());
+				model.clear();
+			}
+			CHECK(queue.available() == model.size());
+		}
+		CHECK(queue.discard_available() == model.size() && queue.available() == 0);
+		return true;
+	};
+	PlanarSpsc<uint32_t> planar_queue(5, 3);
+	CHECK(planar_model(planar_queue));
+
+	LatestMailbox<uint32_t> mailbox;
+	bool pending = false;
+	uint32_t latest = 0, counter = 1, seed = 0x73a1u;
+	for (int step = 0; step < 2000; ++step) {
+		const uint32_t roll = next(seed);
+		const uint32_t op = (roll >> 24) % 4;
+		if (op == 0) {
+			const uint32_t candidate = counter++;
+			bool superseded = false;
+			CHECK(mailbox.try_publish(
+				[candidate](uint32_t &v) noexcept {
+					v = candidate;
+					return true;
+				},
+				superseded));
+			CHECK(superseded == pending);
+			pending = true;
+			latest = candidate;
+		} else if (op == 1) {
+			bool superseded = true;
+			CHECK(!mailbox.try_publish(
+				[](uint32_t &v) noexcept {
+					v = 0xdeadbeefu;
+					return false;
+				},
+				superseded));
+			CHECK(!superseded);
+		} else if (op == 2) {
+			uint32_t seen = 0;
+			const bool got = mailbox.consume([&seen](const uint32_t &v) noexcept { seen = v; });
+			CHECK(got == pending);
+			if (got) {
+				CHECK(seen == latest);
+				pending = false;
+			}
+		} else {
+			const uint32_t candidate = counter++;
+			const bool superseded = mailbox.publish([candidate](uint32_t &v) noexcept { v = candidate; });
+			CHECK(superseded == pending);
+			pending = true;
+			latest = candidate;
+		}
+	}
+	{
+		uint32_t seen = 0;
+		const bool got = mailbox.consume([&seen](const uint32_t &v) noexcept { seen = v; });
+		CHECK(got == pending);
+		if (got)
+			CHECK(seen == latest);
+	}
+
+	constexpr size_t handoff_capacity = 4;
+	constexpr uint64_t handoff_budget = 12;
+	WeightedHandoff<uint32_t, handoff_capacity, handoff_budget> handoff([](uint32_t &v) { v = 0; });
+	handoff.reset(7);
+	struct Queued {
+		uint32_t value;
+		uint64_t weight;
+	};
+	std::deque<Queued> model_queue;
+	uint64_t generation = 7, expected_weight = 0, expected_drops = 0;
+	counter = 1;
+	seed = 0x1f3du;
+	for (int step = 0; step < 1500; ++step) {
+		const uint32_t roll = next(seed);
+		const uint32_t op = (roll >> 24) % 6;
+		if (op < 3) {
+			const uint64_t weight = (roll >> 8) % (handoff_budget + 2);
+			const uint32_t candidate = counter++;
+			const bool expected = weight != 0 && weight <= handoff_budget;
+			if (expected) {
+				while (!model_queue.empty() && (model_queue.size() == handoff_capacity ||
+								expected_weight > handoff_budget - weight)) {
+					expected_weight -= model_queue.front().weight;
+					model_queue.pop_front();
+					++expected_drops;
+				}
+				model_queue.push_back({candidate, weight});
+				expected_weight += weight;
+			}
+			const bool pushed = handoff.try_push(generation, weight,
+							     [candidate](uint32_t &v) noexcept { v = candidate; });
+			CHECK(pushed == expected);
+		} else if (op == 3 && !model_queue.empty()) {
+			uint32_t item = 0;
+			CHECK(handoff.wait_take(item));
+			CHECK(item == model_queue.front().value);
+			expected_weight -= model_queue.front().weight;
+			model_queue.pop_front();
+		} else if (op == 4) {
+			handoff.reset(++generation);
+			model_queue.clear();
+			expected_weight = 0;
+		} else if (op == 5) {
+			CHECK(!handoff.try_push(generation + 1, 1, [](uint32_t &v) noexcept { v = 0; }));
+		}
+		const auto health = handoff.health();
+		CHECK(health.weight == expected_weight && health.overflow_drops == expected_drops);
+	}
+	while (!model_queue.empty()) {
+		uint32_t item = 0;
+		CHECK(handoff.wait_take(item));
+		CHECK(item == model_queue.front().value);
+		expected_weight -= model_queue.front().weight;
+		model_queue.pop_front();
+	}
+	CHECK(handoff.health().weight == 0 && handoff.health().overflow_drops == expected_drops);
+
+	RealtimeSnapshot<uint32_t> snapshot;
+	bool has = false;
+	latest = 0;
+	counter = 1;
+	seed = 0x2c4bu;
+	for (int step = 0; step < 1200; ++step) {
+		const uint32_t roll = next(seed);
+		const uint32_t op = (roll >> 24) % 4;
+		if (op == 0) {
+			const uint32_t candidate = counter++;
+			CHECK(snapshot.publish(candidate));
+			has = true;
+			latest = candidate;
+		} else if (op == 1) {
+			const bool accepted =
+				snapshot.visit_if([&latest](const uint32_t &v) noexcept { return v == latest; });
+			CHECK(accepted == has);
+		} else if (op == 2) {
+			CHECK(!snapshot.visit_if([](const uint32_t &) noexcept { return false; }));
+		} else {
+			uint32_t seen = 0;
+			const bool got = snapshot.read(seen);
+			CHECK(got == has);
+			if (got)
+				CHECK(seen == latest);
+		}
+		uint32_t observed = 0;
+		const bool got = snapshot.read(observed);
+		CHECK(got == has);
+		if (got)
+			CHECK(observed == latest);
+	}
+	std::puts("Runtime property models: PASS (ring, planar, mailbox, weighted handoff, snapshot)");
+	return true;
+}
+
 int main()
 {
 #ifdef STARTER_RUST_PIXELS
@@ -1365,9 +1621,11 @@ int main()
 		return 1;
 #endif
 	if (!perceptual_color() || !geometry_storage() || !geometry_failure() || !geometry_leased_resize() ||
-	    !realtime_handoff() || !asset_worker() || !model_contract() || !ring() || !planar_ring() || !audio_epoch() || !snapshots() || !mailbox() || !shared_handoffs() || !worker_state() ||
+	    !realtime_handoff() || !asset_worker() || !model_contract() || !ring() || !planar_ring() ||
+	    !audio_epoch() || !snapshots() || !mailbox() || !shared_handoffs() || !worker_state() ||
 	    !audio_analysis() || !async_frame_processing() || !native_yuv() || !async_frame_concurrent() ||
-	    !captured_frame_meter() || !pixel_preprocessing() || !compact_output() || !rendered_frame_processor())
+	    !captured_frame_meter() || !pixel_preprocessing() || !compact_output() || !rendered_frame_processor() ||
+	    !property_models())
 		return 1;
 	std::puts(
 		"Runtime primitives: PASS (FIFO, pinned snapshots, latest-frame lease, epoch, retry, monotonic health)");
