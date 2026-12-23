@@ -38,8 +38,9 @@ public:
 		slots_[publisher_] = std::move(value);
 		const unsigned old = exchange_.exchange(publisher_ | pending, std::memory_order_acq_rel);
 		publisher_ = old & index_mask;
-		// This slot now belongs exclusively to the publisher, even if it
-		// formerly held the consumer's active packet.
+		// This slot is either a superseded pending packet or one the
+		// consumer already retired via exchange_; it is never the
+		// consumer's active slot.
 		slots_[publisher_].reset();
 	}
 

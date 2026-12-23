@@ -20,7 +20,7 @@ template<class T> class RealtimeSnapshot {
 	static_assert(std::atomic<unsigned>::is_always_lock_free);
 	static constexpr unsigned count = 3;
 	static constexpr unsigned writing = std::numeric_limits<unsigned>::max();
-	struct Slot {
+	struct alignas(64) Slot {
 		std::atomic<unsigned> owners{0};
 		T value{};
 	};

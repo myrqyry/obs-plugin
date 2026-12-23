@@ -121,7 +121,9 @@ public:
 };
 
 // Runtime-sized sample storage. Preserve the existing Sound contract:
-// next power-of-two storage, one reserved slot, minimum usable capacity 1.
+// next power-of-two storage, one reserved slot (usable capacity 2^k - 1,
+// minimum 1), kept for compatibility even though SpscStorage uses monotonic
+// cursors and does not need a sentinel slot.
 // Allocation occurs only on construction, never in a queue operation.
 template<class T> class DynamicSpscRing : public detail::SpscStorage<T, std::vector<T>, true> {
 	using Base = detail::SpscStorage<T, std::vector<T>, true>;
