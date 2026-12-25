@@ -428,7 +428,8 @@ static bool shared_handoffs()
 	LeasedMailbox<int, 2> frames;
 	auto put = [&](int n) {
 		return frames.try_publish([&](std::shared_ptr<int> &slot) {
-			if (!slot) slot = std::make_shared<int>(0);
+			if (!slot)
+				slot = std::make_shared<int>(0);
 			*slot = n;
 			return true;
 		});

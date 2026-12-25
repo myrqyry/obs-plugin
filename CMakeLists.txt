@@ -72,9 +72,7 @@ if(STARTER_MIN_LIBOBS_API AND NOT STARTER_MIN_LIBOBS_API STREQUAL "0.0")
   list(GET _starter_min_parts 1 _starter_min_minor)
   math(EXPR _starter_min_scaled "${_starter_min_major} * 1000 + ${_starter_min_minor}")
   set(_starter_obs_config "")
-  get_target_property(
-    _starter_libobs_includes OBS::libobs INTERFACE_INCLUDE_DIRECTORIES
-  )
+  get_target_property(_starter_libobs_includes OBS::libobs INTERFACE_INCLUDE_DIRECTORIES)
   if(_starter_libobs_includes)
     foreach(_starter_include IN LISTS _starter_libobs_includes)
       if(EXISTS "${_starter_include}/obs-config.h")

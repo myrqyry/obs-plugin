@@ -219,7 +219,7 @@ bool weak_tap()
 	ok = captures.load() == 1 && ok;
 	ok = tap.attach(input, receive, &captures) && ok;
 	obs_source_remove(input);
-	std::fprintf(stderr,"remove observed=%d captures=%u\n",tap.removed(),captures.load());
+	std::fprintf(stderr, "remove observed=%d captures=%u\n", tap.removed(), captures.load());
 	ok = tap.removed() && ok;
 	ok = tap.detach() && ok;
 	obs_source_release(input);
@@ -234,14 +234,17 @@ bool weak_tap()
 	obs_wait_for_destroy_queue();
 	auto *strong = obs_weak_source_get_source(weak);
 	ok = !strong && ok;
-	if (strong) obs_source_release(strong);
+	if (strong)
+		obs_source_release(strong);
 	obs_weak_source_release(weak);
 	const auto deadline = std::chrono::steady_clock::now() + 2s;
 	while (!tap.detach() && std::chrono::steady_clock::now() < deadline)
 		std::this_thread::sleep_for(1ms);
 	ok = !tap.attached() && tap.removed() && ok;
-	std::fprintf(stderr,"destroy observed=%d attached=%d captures=%u\n",tap.removed(),tap.attached(),captures.load());
-	std::fprintf(stderr, "Weak audio tap: %s (capture, detach, remove, non-owning destroy)\n", ok ? "PASS" : "FAIL");
+	std::fprintf(stderr, "destroy observed=%d attached=%d captures=%u\n", tap.removed(), tap.attached(),
+		     captures.load());
+	std::fprintf(stderr, "Weak audio tap: %s (capture, detach, remove, non-owning destroy)\n",
+		     ok ? "PASS" : "FAIL");
 	return ok;
 }
 
